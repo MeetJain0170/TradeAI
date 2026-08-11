@@ -8,6 +8,8 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://tradeai:tradeai@postgres:5432/tradeai
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,7 +39,7 @@ services:
       POSTGRES_PASSWORD: tradeai
       POSTGRES_DB: tradeai
     ports:
-      - "5432:5432"
+    - "55432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

@@ -1,103 +1,336 @@
-import Image from "next/image";
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  API_URL,
+  ApiError,
+  fetchHealth,
+  fetchHistory,
+  fetchIndices,
+  fetchProfile,
+  fetchQuote,
+  getAccessToken,
+  getRefreshToken,
+  logoutUser,
+  refreshAccessToken,
+  type HistoryResponse,
+  type IndexItem,
+  type ProfileResponse,
+  type QuoteResponse,
+} from "@/lib/api";
+import { useWatchlist } from "@/lib/useWatchlist";
+import AuthScreen from "@/components/AuthScreen";
+import TradingHeader from "@/components/TradingHeader";
+import MarketOverview from "@/components/MarketOverview";
+import CandlestickChart from "@/components/CandlestickChart";
+import QuotePanel from "@/components/QuotePanel";
+import Watchlist from "@/components/Watchlist";
+import AISignalPanel from "@/components/AISignalPanel";
+import PortfolioPanel from "@/components/PortfolioPanel";
+
+const QUOTE_POLL_MS = 30_000;
+const INDICES_POLL_MS = 60_000;
+const DEFAULT_SYMBOL = "RELIANCE.NS";
+
+function messageFor(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 404) return "Market data unavailable for this symbol.";
+    return error.message;
+  }
+  if (error instanceof Error) return error.message;
+  return fallback;
+}
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [profile, setProfile] = useState<ProfileResponse | null>(null);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
+
+  const [indices, setIndices] = useState<IndexItem[]>([]);
+  const [indicesLoading, setIndicesLoading] = useState(true);
+  const [indicesError, setIndicesError] = useState<string | null>(null);
+
+  const [selectedSymbol, setSelectedSymbol] = useState(DEFAULT_SYMBOL);
+  const [period, setPeriod] = useState("1mo");
+
+  const [quote, setQuote] = useState<QuoteResponse | null>(null);
+  const [history, setHistory] = useState<HistoryResponse | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const watchlist = useWatchlist();
+
+  // Guards against race conditions when the user rapidly switches symbols:
+  // only the response matching the latest requested symbol is applied.
+  const quoteRequestRef = useRef(0);
+  const historyRequestRef = useRef(0);
+
+  // ---------------------------------------------------------------------
+  // Auth bootstrap
+  // ---------------------------------------------------------------------
+  useEffect(() => {
+    let mounted = true;
+
+    async function initializeAuthentication() {
+      const accessToken = getAccessToken();
+
+      if (accessToken) {
+        if (mounted) setAuthenticated(true);
+        return;
+      }
+
+      const refreshToken = getRefreshToken();
+
+      if (!refreshToken) {
+        if (mounted) setAuthenticated(false);
+        return;
+      }
+
+      const newAccessToken = await refreshAccessToken();
+      if (mounted) setAuthenticated(Boolean(newAccessToken));
+    }
+
+    initializeAuthentication();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    function handleAuthExpired() {
+      setAuthenticated(false);
+      setProfile(null);
+      setQuote(null);
+      setHistory(null);
+      setIndices([]);
+    }
+
+    window.addEventListener("tradeai-auth-expired", handleAuthExpired);
+    return () => window.removeEventListener("tradeai-auth-expired", handleAuthExpired);
+  }, []);
+
+  // ---------------------------------------------------------------------
+  // Backend health — public, runs regardless of auth state
+  // ---------------------------------------------------------------------
+  const checkBackend = useCallback(async () => {
+    setHealth("checking");
+    try {
+      const data = await fetchHealth();
+      setHealth(data.status === "ok" ? "online" : "offline");
+    } catch {
+      setHealth("offline");
+    }
+  }, []);
+
+  useEffect(() => {
+    checkBackend();
+    const interval = setInterval(checkBackend, INDICES_POLL_MS);
+    return () => clearInterval(interval);
+  }, [checkBackend]);
+
+  // ---------------------------------------------------------------------
+  // Profile + indices once authenticated
+  // ---------------------------------------------------------------------
+  useEffect(() => {
+    if (!authenticated) return;
+
+    fetchProfile()
+      .then(setProfile)
+      .catch((error) => console.error("Failed to load profile:", error));
+  }, [authenticated]);
+
+  const loadIndices = useCallback(async () => {
+    setIndicesLoading(true);
+    setIndicesError(null);
+    try {
+      const data = await fetchIndices();
+      setIndices(data.indices);
+    } catch (error) {
+      setIndicesError(messageFor(error, "Unable to load market indices."));
+    } finally {
+      setIndicesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    loadIndices();
+
+    function handleVisibility() {
+      if (document.visibilityState === "visible") loadIndices();
+    }
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") loadIndices();
+    }, INDICES_POLL_MS);
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [authenticated, loadIndices]);
+
+  // ---------------------------------------------------------------------
+  // Quote + history for the selected symbol, with race-condition guards
+  // and visibility-aware polling for the quote.
+  // ---------------------------------------------------------------------
+  const loadQuote = useCallback(async (symbol: string) => {
+    const requestId = ++quoteRequestRef.current;
+    setQuoteLoading(true);
+    setQuoteError(null);
+
+    try {
+      const data = await fetchQuote(symbol);
+      if (quoteRequestRef.current === requestId) {
+        setQuote(data);
+      }
+    } catch (error) {
+      if (quoteRequestRef.current === requestId) {
+        setQuoteError(messageFor(error, "Unable to load quote."));
+        setQuote(null);
+      }
+    } finally {
+      if (quoteRequestRef.current === requestId) {
+        setQuoteLoading(false);
+      }
+    }
+  }, []);
+
+  const loadHistory = useCallback(async (symbol: string, selectedPeriod: string) => {
+    const requestId = ++historyRequestRef.current;
+    setHistoryLoading(true);
+    setHistoryError(null);
+
+    try {
+      const data = await fetchHistory(symbol, selectedPeriod, "1d");
+      if (historyRequestRef.current === requestId) {
+        setHistory(data);
+      }
+    } catch (error) {
+      if (historyRequestRef.current === requestId) {
+        setHistoryError(messageFor(error, "Unable to load historical market data."));
+        setHistory(null);
+      }
+    } finally {
+      if (historyRequestRef.current === requestId) {
+        setHistoryLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    loadQuote(selectedSymbol);
+    loadHistory(selectedSymbol, period);
+  }, [authenticated, selectedSymbol, period, loadQuote, loadHistory]);
+
+  useEffect(() => {
+    if (!authenticated) return;
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") loadQuote(selectedSymbol);
+    }, QUOTE_POLL_MS);
+
+    return () => clearInterval(interval);
+  }, [authenticated, selectedSymbol, loadQuote]);
+
+  // ---------------------------------------------------------------------
+  // Handlers
+  // ---------------------------------------------------------------------
+  function handleLogout() {
+    logoutUser();
+    setAuthenticated(false);
+    setProfile(null);
+    setQuote(null);
+    setHistory(null);
+    setIndices([]);
+  }
+
+  // ---------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------
+  if (authenticated === null) {
+    return (
+      <main className="relative flex min-h-screen items-center justify-center text-white">
+        <div className="tr-ambient" />
+        <div className="relative z-10 text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
+          <p className="mt-4 text-sm text-gray-500">Initializing TraderAI…</p>
         </div>
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
+    );
+  }
+
+  if (!authenticated) {
+    return <AuthScreen apiUrl={API_URL} health={health} onAuthenticated={() => setAuthenticated(true)} />;
+  }
+
+  const currentPrice = quote ? Number(quote.price) : null;
+
+  return (
+    <main className="relative min-h-screen text-white">
+      <div className="tr-ambient" />
+
+      <div className="relative z-10">
+        <TradingHeader
+          apiUrl={API_URL}
+          health={health}
+          profile={profile}
+          onSelectSymbol={setSelectedSymbol}
+          onLogout={handleLogout}
+        />
+
+        <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
+          <MarketOverview
+            indices={indices}
+            loading={indicesLoading}
+            error={indicesError}
+            onSelect={setSelectedSymbol}
           />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            <CandlestickChart
+              symbol={quote?.symbol ?? selectedSymbol}
+              history={history}
+              loading={historyLoading}
+              error={historyError}
+              period={period}
+              onPeriodChange={setPeriod}
+              currentPrice={currentPrice}
+            />
+
+            <QuotePanel
+              symbol={selectedSymbol}
+              quote={quote}
+              loading={quoteLoading}
+              error={quoteError}
+              onSymbolChange={setSelectedSymbol}
+              onRefresh={() => loadQuote(selectedSymbol)}
+              onAddToWatchlist={() => watchlist.add(selectedSymbol)}
+              isInWatchlist={watchlist.symbols.includes(selectedSymbol)}
+            />
+          </div>
+
+          <Watchlist
+            symbols={watchlist.symbols}
+            selectedSymbol={selectedSymbol}
+            onSelect={setSelectedSymbol}
+            onRemove={watchlist.remove}
           />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+
+          <AISignalPanel />
+
+          <PortfolioPanel />
+
+          <footer className="border-t border-white/10 py-6 text-center text-xs text-gray-600">
+            TraderAI • Live market data via the TraderAI API
+          </footer>
+        </div>
+      </div>
+    </main>
   );
 }

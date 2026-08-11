@@ -20,9 +20,11 @@ tests
 README.md
 *.md
 
-# Vendored ML repos (large; not used in Phase 0)
-external
-
 # Local environment files
 .env
 .env.*
+
+#external dependencies
+reference
+
+

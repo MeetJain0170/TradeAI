@@ -42,3 +42,6 @@ build/
 backend/external/chronos-forecasting/
 backend/external/FinRL/
 backend/external/timesfm/
+
+#external dependencies
+reference
