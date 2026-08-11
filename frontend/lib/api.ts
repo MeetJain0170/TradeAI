@@ -51,6 +51,20 @@ export type HistoryResponse = {
   bars: OHLCVBar[];
 };
 
+export type IndicatorBar = {
+  timestamp: string;
+  close: number;
+  indicators: Record<string, number | null>;
+};
+
+export type IndicatorsResponse = {
+  symbol: string;
+  interval: string;
+  period: string;
+  count: number;
+  bars: IndicatorBar[];
+};
+
 export type QuoteResponse = {
   symbol: string;
   price: string;
@@ -205,8 +219,9 @@ export async function apiFetch<T>(
   options: RequestInit = {},
 ): Promise<T> {
   let accessToken = getAccessToken();
+    
+    const makeRequest = async (token: string | null): Promise<Response> => {
 
-  const makeRequest = async (token: string | null): Promise<Response> => {
     const headers = new Headers(options.headers);
     headers.set("Content-Type", "application/json");
     if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -366,6 +381,22 @@ export async function fetchHistory(
     `/api/v1/market-data/history/${encodeURIComponent(symbol)}?period=${encodeURIComponent(
       period,
     )}&interval=${encodeURIComponent(interval)}`,
+  );
+}
+
+export async function fetchIndicators(
+  symbol: string,
+  period: string,
+  interval: string = "1d",
+): Promise<IndicatorsResponse> {
+  return apiFetch<IndicatorsResponse>(
+    `/api/v1/analytics/indicators/${encodeURIComponent(
+      symbol,
+    )}?period=${encodeURIComponent(
+      period,
+    )}&interval=${encodeURIComponent(
+      interval,
+    )}`,
   );
 }
 

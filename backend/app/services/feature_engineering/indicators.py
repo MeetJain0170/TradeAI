@@ -191,16 +191,24 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     # ADX / TREND STRENGTH
     # ---------------------------------------------------------
 
-    adx = ADXIndicator(
-        high=df["high"],
-        low=df["low"],
-        close=df["close"],
-        window=14,
-    )
+    # ADX requires sufficient historical candles.
+    # For short periods such as 1mo/1d, the returned dataset may
+    # be too small for the ta implementation to calculate ADX.
+    if len(df) >= 30:
+        adx = ADXIndicator(
+            high=df["high"],
+            low=df["low"],
+            close=df["close"],
+            window=14,
+        )
 
-    df["ADX14"] = adx.adx()
-    df["ADX_POSITIVE"] = adx.adx_pos()
-    df["ADX_NEGATIVE"] = adx.adx_neg()
+        df["ADX14"] = adx.adx()
+        df["ADX_POSITIVE"] = adx.adx_pos()
+        df["ADX_NEGATIVE"] = adx.adx_neg()
+    else:
+        df["ADX14"] = float("nan")
+        df["ADX_POSITIVE"] = float("nan")
+        df["ADX_NEGATIVE"] = float("nan")
 
     # ---------------------------------------------------------
     # VOLUME

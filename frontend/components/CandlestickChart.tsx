@@ -1,22 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { HistoryResponse } from "@/lib/api";
+import {
+  fetchIndicators,
+  type HistoryResponse,
+  type IndicatorsResponse,
+} from "@/lib/api";
+
 import TechnicalAnalysis from "@/components/TechnicalAnalysis";
 
-import {
-  computeEMASeries,
-  computeSMASeries,
-  computeBollingerBands,
-  computeVWAP,
-  computeATR,
-  computeOBV,
-  computeStochastic,
-  computeCCI,
-  computeROC,
-  computeRSISeries,
-  computeMACDSeries,
-} from "@/lib/indicators";
 
 /* ============================================================
    TIME PERIODS
@@ -188,14 +180,6 @@ type ChartProps = {
   currentPrice: number | null;
 };
 
-type IndicatorBar = {
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
-};
-
 /* ============================================================
    COMPONENT
    ============================================================ */
@@ -298,6 +282,78 @@ export default function CandlestickChart({
     setIndicatorMenuOpen,
   ] = useState(false);
 
+  const [
+    indicatorsData,
+    setIndicatorsData,
+  ] = useState<IndicatorsResponse | null>(null);
+  
+  const [
+    indicatorsLoading,
+    setIndicatorsLoading,
+  ] = useState(false);
+  
+  const [
+    indicatorsError,
+    setIndicatorsError,
+  ] = useState<string | null>(null);
+
+  /* ==========================================================
+   FETCH BACKEND INDICATORS
+   ========================================================== */
+
+useEffect(() => {
+  let cancelled = false;
+
+  async function loadIndicators() {
+    if (!symbol || !history) {
+      return;
+    }
+
+    setIndicatorsLoading(true);
+    setIndicatorsError(null);
+
+    try {
+      const result = await fetchIndicators(
+        symbol,
+        period,
+        history.interval || "1d",
+      );
+
+      if (cancelled) {
+        return;
+      }
+
+      setIndicatorsData(result);
+    } catch (error) {
+      if (cancelled) {
+        return;
+      }
+
+      console.error(
+        "Failed to load technical indicators:",
+        error,
+      );
+
+      setIndicatorsError(
+        error instanceof Error
+          ? error.message
+          : "Unable to load technical indicators.",
+      );
+
+      setIndicatorsData(null);
+    } finally {
+      if (!cancelled) {
+        setIndicatorsLoading(false);
+      }
+    }
+  }
+
+  void loadIndicators();
+
+  return () => {
+    cancelled = true;
+  };
+}, [symbol, period, history]);
   /* ==========================================================
      CREATE MAIN CHART
      ========================================================== */
@@ -660,1078 +716,903 @@ export default function CandlestickChart({
   }, [history]);
 
   /* ============================================================
-     RENDER INDICATORS
-     ============================================================ */
+   RENDER BACKEND INDICATORS
+   ============================================================ */
 
-     useEffect(() => {
+useEffect(() => {
+  let cancelled = false;
 
-      const currentHistory: HistoryResponse | null = history;
-      if (currentHistory === null) {
-        return;
-      }
+  async function renderIndicators() {
+    const chart = chartRef.current;
 
-      const safeHistory = currentHistory;
-    
-      let cancelled = false;
-    
-      async function renderIndicators() {
-        const {
-          createChart,
-          ColorType,
-        } = await import("lightweight-charts");
-    
-        if (cancelled) {
-          return;
-        }
-    
-        const mainChart = chartRef.current;
+    if (
+      chart === null ||
+      indicatorsData === null
+    ) {
+      return;
+    }
 
-        if (mainChart === null) {
-          return;
-        }
+    const mainChart = chart;
 
-        const safeMainChart = mainChart;
-    
-        const bars = [...safeHistory.bars].sort(
-          (a, b) =>
-            new Date(a.timestamp).getTime() -
-            new Date(b.timestamp).getTime(),
-        );
+    const {
+      createChart,
+      ColorType,
+    } = await import(
+      "lightweight-charts"
+    );
 
-      if (bars.length === 0) {
-        return;
-      }
+    if (cancelled) {
+      return;
+    }
 
-      const closes =
-        bars.map((bar) =>
-          Number(bar.close),
-        );
+    const bars = [
+      ...indicatorsData.bars,
+    ].sort(
+      (a, b) =>
+        new Date(
+          a.timestamp,
+        ).getTime() -
+        new Date(
+          b.timestamp,
+        ).getTime(),
+    );
 
-      const indicatorBars: IndicatorBar[] =
-        bars.map((bar) => ({
-          open: Number(
-            bar.open,
-          ),
+    if (bars.length === 0) {
+      return;
+    }
 
-          high: Number(
-            bar.high,
-          ),
+    /* ========================================================
+       TIMESTAMPS
+       ======================================================== */
 
-          low: Number(
-            bar.low,
-          ),
+    const timestamps =
+      bars.map(
+        (bar) =>
+          Math.floor(
+            new Date(
+              bar.timestamp,
+            ).getTime() / 1000,
+          ) as import(
+            "lightweight-charts"
+          ).UTCTimestamp,
+      );
 
-          close: Number(
-            bar.close,
-          ),
+    /* ========================================================
+       BACKEND INDICATOR → LINE DATA
+       ======================================================== */
 
-          volume:
-            bar.volume ?? 0,
-        }));
+    function backendLineData(
+      key: string,
+    ): {
+      time: import(
+        "lightweight-charts"
+      ).UTCTimestamp;
+      value: number;
+    }[] {
+      return bars
+        .map((bar, index) => {
+          const raw =
+            bar.indicators[key];
 
-      const timestamps =
-        bars.map(
-          (bar) =>
-            Math.floor(
-              new Date(
-                bar.timestamp,
-              ).getTime() / 1000,
-            ) as import(
+          if (
+            raw === null ||
+            raw === undefined
+          ) {
+            return null;
+          }
+
+          const value =
+            Number(raw);
+
+          if (
+            !Number.isFinite(value)
+          ) {
+            return null;
+          }
+
+          return {
+            time: timestamps[index],
+            value,
+          };
+        })
+        .filter(
+          (
+            item,
+          ): item is {
+            time: import(
               "lightweight-charts"
-            ).UTCTimestamp,
+            ).UTCTimestamp;
+            value: number;
+          } =>
+            item !== null,
+        );
+    }
+
+    /* ========================================================
+       REMOVE OLD MAIN-CHART SERIES
+       ======================================================== */
+
+    Object.values(
+      indicatorSeriesRef.current,
+    ).forEach((series) => {
+      try {
+        mainChart.removeSeries(
+          series,
+        );
+      } catch {
+        // Ignore chart lifecycle race.
+      }
+    });
+
+    indicatorSeriesRef.current = {};
+
+    /* ========================================================
+       CREATE MAIN CHART LINE
+       ======================================================== */
+
+    function createMainLine(
+      id: string,
+      color: string,
+      lineWidth: 1 | 2 = 2,
+    ) {
+      const series =
+        mainChart.addLineSeries({
+          color,
+          lineWidth,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: true,
+        });
+
+      indicatorSeriesRef.current[
+        id
+      ] = series;
+
+      return series;
+    }
+
+    /* ========================================================
+       EMA 9
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "ema9",
+      )
+    ) {
+      const series =
+        createMainLine(
+          "ema9",
+          "#f472b6",
+          2,
         );
 
-      /* ========================================================
-         CONVERT INDICATOR ARRAY TO CHART DATA
-         ======================================================== */
+      series.setData(
+        backendLineData(
+          "EMA9",
+        ),
+      );
+    }
 
-      function toLineData(
-        values: (
-          | number
-          | null
-        )[],
-      ): {
-        time: import(
-          "lightweight-charts"
-        ).UTCTimestamp;
-        value: number;
-      }[] {
-        return values
-          .map(
-            (
-              value,
-              index,
-            ) => {
-              if (
-                value === null ||
-                !Number.isFinite(
-                  value,
-                )
-              ) {
-                return null;
-              }
+    /* ========================================================
+       EMA 20
+       ======================================================== */
 
-              return {
-                time:
-                  timestamps[
-                    index
-                  ],
-                value,
-              };
-            },
-          )
-          .filter(
-            (
-              item,
-            ): item is {
-              time: import(
-                "lightweight-charts"
-              ).UTCTimestamp;
-              value: number;
-            } =>
-              item !== null,
-          );
+    if (
+      selectedIndicators.includes(
+        "ema20",
+      )
+    ) {
+      const series =
+        createMainLine(
+          "ema20",
+          "#22d3ee",
+          2,
+        );
+
+      series.setData(
+        backendLineData(
+          "EMA20",
+        ),
+      );
+    }
+
+    /* ========================================================
+       EMA 50
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "ema50",
+      )
+    ) {
+      const series =
+        createMainLine(
+          "ema50",
+          "#a78bfa",
+          2,
+        );
+
+      series.setData(
+        backendLineData(
+          "EMA50",
+        ),
+      );
+    }
+
+    /* ========================================================
+       EMA 200
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "ema200",
+      )
+    ) {
+      const series =
+        createMainLine(
+          "ema200",
+          "#f59e0b",
+          2,
+        );
+
+      series.setData(
+        backendLineData(
+          "EMA200",
+        ),
+      );
+    }
+
+    /* ========================================================
+       SMA 20
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "sma20",
+      )
+    ) {
+      const series =
+        createMainLine(
+          "sma20",
+          "#fbbf24",
+          2,
+        );
+
+      series.setData(
+        backendLineData(
+          "SMA20",
+        ),
+      );
+    }
+
+    /* ========================================================
+       SMA 50
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "sma50",
+      )
+    ) {
+      const series =
+        createMainLine(
+          "sma50",
+          "#f97316",
+          2,
+        );
+
+      series.setData(
+        backendLineData(
+          "SMA50",
+        ),
+      );
+    }
+
+    /* ========================================================
+       BOLLINGER BANDS
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "bollinger",
+      )
+    ) {
+      const middle =
+        createMainLine(
+          "bollinger-middle",
+          "rgba(148,163,184,0.8)",
+          1,
+        );
+
+      const upper =
+        createMainLine(
+          "bollinger-upper",
+          "rgba(59,130,246,0.8)",
+          1,
+        );
+
+      const lower =
+        createMainLine(
+          "bollinger-lower",
+          "rgba(59,130,246,0.8)",
+          1,
+        );
+
+      middle.setData(
+        backendLineData(
+          "BB_MIDDLE",
+        ),
+      );
+
+      upper.setData(
+        backendLineData(
+          "BB_UPPER",
+        ),
+      );
+
+      lower.setData(
+        backendLineData(
+          "BB_LOWER",
+        ),
+      );
+    }
+
+    /* ========================================================
+       VWAP
+
+       Backend does not currently expose VWAP.
+       Do not calculate it in the frontend.
+       ======================================================== */
+
+    if (
+      selectedIndicators.includes(
+        "vwap",
+      )
+    ) {
+      console.warn(
+        "VWAP is selected but is not currently provided by the backend.",
+      );
+    }
+
+    /* ========================================================
+       OSCILLATORS
+       ======================================================== */
+
+    const oscillatorIds: IndicatorId[] =
+      [
+        "rsi",
+        "macd",
+        "atr",
+        "obv",
+        "stochastic",
+        "roc",
+      ];
+
+    const selectedOscillators =
+      oscillatorIds.filter(
+        (id) =>
+          selectedIndicators.includes(
+            id,
+          ),
+      );
+
+    /* ========================================================
+       DESTROY OLD OSCILLATOR CHARTS
+       ======================================================== */
+
+    Object.values(
+      oscillatorChartsRef.current,
+    ).forEach(
+      (oscillatorChart) => {
+        try {
+          oscillatorChart.remove();
+        } catch {
+          // Ignore.
+        }
+      },
+    );
+
+    oscillatorChartsRef.current =
+      {};
+
+    oscillatorSeriesRef.current =
+      {};
+
+    /* ========================================================
+       CREATE OSCILLATOR PANELS
+       ======================================================== */
+
+    for (
+      const id of selectedOscillators
+    ) {
+      if (cancelled) {
+        return;
       }
 
-      /* ========================================================
-         REMOVE OLD MAIN-CHART SERIES
-         ======================================================== */
+      const container =
+        oscillatorContainersRef.current[
+          id
+        ];
 
-         const chart = chartRef.current;
+      if (!container) {
+        continue;
+      }
 
-         if (chart) {
-           Object.values(
-             indicatorSeriesRef.current,
-           ).forEach((series) => {
-             try {
-               chart.removeSeries(series);
-             } catch {
-               // Ignore.
-             }
-           });
-         }
+      const oscillatorChart =
+        createChart(
+          container,
+          {
+            width:
+              container.clientWidth ||
+              600,
 
-      indicatorSeriesRef.current =
-        {};
+            height: 130,
 
-      /* ========================================================
-         CREATE MAIN-CHART LINE
-         ======================================================== */
+            layout: {
+              background: {
+                type:
+                  ColorType.Solid,
 
-      function createMainLine(
-        id: string,
+                color:
+                  "transparent",
+              },
+
+              textColor:
+                "#64748b",
+
+              fontFamily:
+                "IBM Plex Mono, ui-monospace, SFMono-Regular, monospace",
+            },
+
+            grid: {
+              vertLines: {
+                color:
+                  "rgba(255,255,255,0.025)",
+              },
+
+              horzLines: {
+                color:
+                  "rgba(255,255,255,0.025)",
+              },
+            },
+
+            rightPriceScale: {
+              borderColor:
+                "rgba(255,255,255,0.05)",
+
+              textColor:
+                "#64748b",
+            },
+
+            timeScale: {
+              borderColor:
+                "rgba(255,255,255,0.05)",
+
+              timeVisible:
+                true,
+
+              secondsVisible:
+                false,
+
+              rightOffset: 6,
+
+              barSpacing: 8,
+
+              minBarSpacing: 2,
+            },
+
+            handleScroll: {
+              mouseWheel: true,
+              pressedMouseMove: true,
+              horzTouchDrag: true,
+              vertTouchDrag: true,
+            },
+
+            handleScale: {
+              axisPressedMouseMove: true,
+              mouseWheel: true,
+              pinch: true,
+            },
+          },
+        );
+
+      oscillatorChartsRef.current[
+        id
+      ] = oscillatorChart;
+
+      oscillatorSeriesRef.current[
+        id
+      ] = [];
+
+      function createOscillatorLine(
         color: string,
-        lineWidth: 1 | 2 = 2,
+        width: 1 | 2 = 2,
       ) {
         const series =
-          safeMainChart.addLineSeries({
-            color,
+          oscillatorChart.addLineSeries(
+            {
+              color,
+              lineWidth: width,
+              priceLineVisible: false,
+              lastValueVisible: false,
+              crosshairMarkerVisible: true,
+            },
+          );
 
-            lineWidth,
-
-            priceLineVisible:
-              false,
-
-            lastValueVisible:
-              false,
-
-            crosshairMarkerVisible:
-              true,
-          });
-
-        indicatorSeriesRef.current[
+        oscillatorSeriesRef.current[
           id
-        ] = series;
+        ].push(series);
 
         return series;
       }
 
-      /* ========================================================
-         EMA 9
-         ======================================================== */
+      /* ======================================================
+         RSI
+         ====================================================== */
 
-      if (
-        selectedIndicators.includes(
-          "ema9",
-        )
-      ) {
-        const series =
-          createMainLine(
-            "ema9",
-            "#f472b6",
+      if (id === "rsi") {
+        const rsiSeries =
+          createOscillatorLine(
+            "#38bdf8",
             2,
           );
 
-        series.setData(
-          toLineData(
-            computeEMASeries(
-              closes,
-              9,
-            ),
+        rsiSeries.setData(
+          backendLineData(
+            "RSI14",
+          ),
+        );
+
+        const overbought =
+          createOscillatorLine(
+            "rgba(251,113,133,0.45)",
+            1,
+          );
+
+        const oversold =
+          createOscillatorLine(
+            "rgba(52,211,153,0.45)",
+            1,
+          );
+
+        overbought.setData(
+          timestamps.map(
+            (time) => ({
+              time,
+              value: 70,
+            }),
+          ),
+        );
+
+        oversold.setData(
+          timestamps.map(
+            (time) => ({
+              time,
+              value: 30,
+            }),
           ),
         );
       }
 
-      /* ========================================================
-         EMA 20
-         ======================================================== */
+      /* ======================================================
+         MACD
+         ====================================================== */
 
-      if (
-        selectedIndicators.includes(
-          "ema20",
-        )
-      ) {
-        const series =
-          createMainLine(
-            "ema20",
-            "#22d3ee",
-            2,
-          );
-
-        series.setData(
-          toLineData(
-            computeEMASeries(
-              closes,
-              20,
-            ),
-          ),
-        );
-      }
-
-      /* ========================================================
-         EMA 50
-         ======================================================== */
-
-      if (
-        selectedIndicators.includes(
-          "ema50",
-        )
-      ) {
-        const series =
-          createMainLine(
-            "ema50",
+      if (id === "macd") {
+        const macdSeries =
+          createOscillatorLine(
             "#a78bfa",
             2,
           );
 
-        series.setData(
-          toLineData(
-            computeEMASeries(
-              closes,
-              50,
-            ),
-          ),
-        );
-      }
-
-      /* ========================================================
-         EMA 200
-         ======================================================== */
-
-      if (
-        selectedIndicators.includes(
-          "ema200",
-        )
-      ) {
-        const series =
-          createMainLine(
-            "ema200",
-            "#f59e0b",
-            2,
-          );
-
-        series.setData(
-          toLineData(
-            computeEMASeries(
-              closes,
-              200,
-            ),
-          ),
-        );
-      }
-
-      /* ========================================================
-         SMA 20
-         ======================================================== */
-
-      if (
-        selectedIndicators.includes(
-          "sma20",
-        )
-      ) {
-        const series =
-          createMainLine(
-            "sma20",
+        const signalSeries =
+          createOscillatorLine(
             "#fbbf24",
+            1,
+          );
+
+        const zeroSeries =
+          createOscillatorLine(
+            "rgba(148,163,184,0.35)",
+            1,
+          );
+
+        macdSeries.setData(
+          backendLineData(
+            "MACD",
+          ),
+        );
+
+        signalSeries.setData(
+          backendLineData(
+            "MACD_SIGNAL",
+          ),
+        );
+
+        zeroSeries.setData(
+          timestamps.map(
+            (time) => ({
+              time,
+              value: 0,
+            }),
+          ),
+        );
+      }
+
+      /* ======================================================
+         ATR
+         ====================================================== */
+
+      if (id === "atr") {
+        const series =
+          createOscillatorLine(
+            "#fb923c",
             2,
           );
 
         series.setData(
-          toLineData(
-            computeSMASeries(
-              closes,
-              20,
-            ),
+          backendLineData(
+            "ATR14",
           ),
         );
       }
 
-      /* ========================================================
-         SMA 50
-         ======================================================== */
+      /* ======================================================
+         OBV
+         ====================================================== */
 
-      if (
-        selectedIndicators.includes(
-          "sma50",
-        )
-      ) {
+      if (id === "obv") {
         const series =
-          createMainLine(
-            "sma50",
-            "#f97316",
-            2,
-          );
-
-        series.setData(
-          toLineData(
-            computeSMASeries(
-              closes,
-              50,
-            ),
-          ),
-        );
-      }
-
-      /* ========================================================
-         BOLLINGER BANDS
-         ======================================================== */
-
-      if (
-        selectedIndicators.includes(
-          "bollinger",
-        )
-      ) {
-        const bands =
-          computeBollingerBands(
-            closes,
-            20,
-            2,
-          );
-
-        const middle =
-          createMainLine(
-            "bollinger-middle",
-            "rgba(148,163,184,0.8)",
-            1,
-          );
-
-        const upper =
-          createMainLine(
-            "bollinger-upper",
-            "rgba(59,130,246,0.8)",
-            1,
-          );
-
-        const lower =
-          createMainLine(
-            "bollinger-lower",
-            "rgba(59,130,246,0.8)",
-            1,
-          );
-
-        middle.setData(
-          toLineData(
-            bands.map(
-              (point) =>
-                point.middle,
-            ),
-          ),
-        );
-
-        upper.setData(
-          toLineData(
-            bands.map(
-              (point) =>
-                point.upper,
-            ),
-          ),
-        );
-
-        lower.setData(
-          toLineData(
-            bands.map(
-              (point) =>
-                point.lower,
-            ),
-          ),
-        );
-      }
-
-      /* ========================================================
-         VWAP
-         ======================================================== */
-
-      if (
-        selectedIndicators.includes(
-          "vwap",
-        )
-      ) {
-        const series =
-          createMainLine(
-            "vwap",
+          createOscillatorLine(
             "#34d399",
             2,
           );
 
         series.setData(
-          toLineData(
-            computeVWAP(
-              indicatorBars,
-            ),
+          backendLineData(
+            "OBV",
           ),
         );
       }
 
-      /* ========================================================
-         OSCILLATORS
-         ======================================================== */
+      /* ======================================================
+         STOCHASTIC
+         ====================================================== */
 
-      const oscillatorIds: IndicatorId[] =
-        [
-          "rsi",
-          "macd",
-          "atr",
-          "obv",
-          "stochastic",
-          "cci",
-          "roc",
-        ];
+      if (
+        id ===
+        "stochastic"
+      ) {
+        const kSeries =
+          createOscillatorLine(
+            "#22d3ee",
+            2,
+          );
 
-      const selectedOscillators =
-        oscillatorIds.filter(
-          (id) =>
-            selectedIndicators.includes(
-              id,
-            ),
+        const dSeries =
+          createOscillatorLine(
+            "#f472b6",
+            1,
+          );
+
+        const overbought =
+          createOscillatorLine(
+            "rgba(251,113,133,0.35)",
+            1,
+          );
+
+        const oversold =
+          createOscillatorLine(
+            "rgba(52,211,153,0.35)",
+            1,
+          );
+
+        kSeries.setData(
+          backendLineData(
+            "STOCH_K",
+          ),
         );
 
-      /* ========================================================
-         DESTROY OLD OSCILLATOR CHARTS
-         ======================================================== */
+        dSeries.setData(
+          backendLineData(
+            "STOCH_D",
+          ),
+        );
 
-      Object.values(
-        oscillatorChartsRef.current,
-      ).forEach(
-        (oscillatorChart) => {
-          try {
-            oscillatorChart.remove();
-          } catch {
-            // Ignore.
-          }
-        },
-      );
+        overbought.setData(
+          timestamps.map(
+            (time) => ({
+              time,
+              value: 80,
+            }),
+          ),
+        );
 
-      oscillatorChartsRef.current =
-        {};
+        oversold.setData(
+          timestamps.map(
+            (time) => ({
+              time,
+              value: 20,
+            }),
+          ),
+        );
+      }
 
-      oscillatorSeriesRef.current =
-        {};
+      /* ======================================================
+         ROC
+         ====================================================== */
 
-      /* ========================================================
-         CREATE OSCILLATOR PANELS
-         ======================================================== */
+      if (id === "roc") {
+        const series =
+          createOscillatorLine(
+            "#facc15",
+            2,
+          );
 
-      for (const id of selectedOscillators) {
-        if (cancelled) {
+        const zeroSeries =
+          createOscillatorLine(
+            "rgba(148,163,184,0.35)",
+            1,
+          );
+
+        series.setData(
+          backendLineData(
+            "ROC",
+          ),
+        );
+
+        zeroSeries.setData(
+          timestamps.map(
+            (time) => ({
+              time,
+              value: 0,
+            }),
+          ),
+        );
+      }
+
+      oscillatorChart
+        .timeScale()
+        .fitContent();
+    }
+
+    /* ========================================================
+       SYNCHRONIZE TIME AXES
+       ======================================================== */
+
+    const mainTimeScale =
+      mainChart.timeScale();
+
+    const syncOscillators =
+      (
+        range: import(
+          "lightweight-charts"
+        ).LogicalRange | null,
+      ) => {
+        if (!range) {
           return;
         }
 
+        Object.values(
+          oscillatorChartsRef.current,
+        ).forEach(
+          (oscillatorChart) => {
+            try {
+              oscillatorChart
+                .timeScale()
+                .setVisibleLogicalRange(
+                  range,
+                );
+            } catch {
+              // Ignore lifecycle race.
+            }
+          },
+        );
+      };
+
+    mainTimeScale.subscribeVisibleLogicalRangeChange(
+      syncOscillators,
+    );
+
+    const currentRange =
+      mainTimeScale.getVisibleLogicalRange();
+
+    if (currentRange) {
+      syncOscillators(
+        currentRange,
+      );
+    }
+
+    /* ========================================================
+       RESIZE OSCILLATORS
+       ======================================================== */
+
+    const oscillatorResizeObservers:
+      ResizeObserver[] = [];
+
+    Object.entries(
+      oscillatorChartsRef.current,
+    ).forEach(
+      ([id, oscillatorChart]) => {
         const container =
           oscillatorContainersRef.current[
             id
           ];
 
         if (!container) {
-          continue;
+          return;
         }
 
-        const oscillatorChart =
-          createChart(
-            container,
-            {
-              width:
-                container.clientWidth ||
-                600,
-
-              height: 130,
-
-              layout: {
-                background: {
-                  type:
-                    ColorType.Solid,
-
-                  color:
-                    "transparent",
-                },
-
-                textColor:
-                  "#64748b",
-
-                fontFamily:
-                  "IBM Plex Mono, ui-monospace, SFMono-Regular, monospace",
-              },
-
-              grid: {
-                vertLines: {
-                  color:
-                    "rgba(255,255,255,0.025)",
-                },
-
-                horzLines: {
-                  color:
-                    "rgba(255,255,255,0.025)",
-                },
-              },
-
-              rightPriceScale: {
-                borderColor:
-                  "rgba(255,255,255,0.05)",
-
-                textColor:
-                  "#64748b",
-              },
-
-              timeScale: {
-                borderColor:
-                  "rgba(255,255,255,0.05)",
-
-                timeVisible:
-                  true,
-
-                secondsVisible:
-                  false,
-
-                rightOffset: 6,
-
-                barSpacing: 8,
-
-                minBarSpacing: 2,
-              },
-
-              handleScroll: {
-                mouseWheel: true,
-
-                pressedMouseMove:
-                  true,
-
-                horzTouchDrag:
-                  true,
-
-                vertTouchDrag:
-                  true,
-              },
-
-              handleScale: {
-                axisPressedMouseMove:
-                  true,
-
-                mouseWheel: true,
-
-                pinch: true,
-              },
+        const observer =
+          new ResizeObserver(
+            () => {
+              oscillatorChart.resize(
+                container.clientWidth,
+                130,
+              );
             },
           );
 
-        oscillatorChartsRef.current[
-          id
-        ] = oscillatorChart;
+        observer.observe(
+          container,
+        );
 
-        oscillatorSeriesRef.current[
-          id
-        ] = [];
+        oscillatorResizeObservers.push(
+          observer,
+        );
+      },
+    );
 
-        /* ======================================================
-           OSCILLATOR LINE HELPER
-           ====================================================== */
+    mainChart
+      .timeScale()
+      .fitContent();
 
-        function createOscillatorLine(
-          color: string,
-          width: 1 | 2 = 2,
-        ) {
-          const series =
-            oscillatorChart.addLineSeries(
-              {
-                color,
-
-                lineWidth:
-                  width,
-
-                priceLineVisible:
-                  false,
-
-                lastValueVisible:
-                  false,
-
-                crosshairMarkerVisible:
-                  true,
-              },
-            );
-
-          oscillatorSeriesRef.current[
-            id
-          ].push(series);
-
-          return series;
-        }
-
-        /* ======================================================
-           RSI
-           ====================================================== */
-
-        if (id === "rsi") {
-          const rsiSeries =
-            createOscillatorLine(
-              "#38bdf8",
-              2,
-            );
-
-          rsiSeries.setData(
-            toLineData(
-              computeRSISeries(
-                closes,
-                14,
-              ),
-            ),
-          );
-
-          const overbought =
-            createOscillatorLine(
-              "rgba(251,113,133,0.45)",
-              1,
-            );
-
-          const oversold =
-            createOscillatorLine(
-              "rgba(52,211,153,0.45)",
-              1,
-            );
-
-          overbought.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 70,
-              }),
-            ),
-          );
-
-          oversold.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 30,
-              }),
-            ),
-          );
-        }
-
-        /* ======================================================
-           MACD
-           ====================================================== */
-
-        if (id === "macd") {
-          const macd =
-            computeMACDSeries(
-              closes,
-              12,
-              26,
-              9,
-            );
-
-          const macdSeries =
-            createOscillatorLine(
-              "#a78bfa",
-              2,
-            );
-
-          const signalSeries =
-            createOscillatorLine(
-              "#fbbf24",
-              1,
-            );
-
-          const zeroSeries =
-            createOscillatorLine(
-              "rgba(148,163,184,0.35)",
-              1,
-            );
-
-          macdSeries.setData(
-            toLineData(
-              macd.map(
-                (point) =>
-                  point.macd,
-              ),
-            ),
-          );
-
-          signalSeries.setData(
-            toLineData(
-              macd.map(
-                (point) =>
-                  point.signal,
-              ),
-            ),
-          );
-
-          zeroSeries.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 0,
-              }),
-            ),
-          );
-        }
-
-        /* ======================================================
-           ATR
-           ====================================================== */
-
-        if (id === "atr") {
-          const series =
-            createOscillatorLine(
-              "#fb923c",
-              2,
-            );
-
-          series.setData(
-            toLineData(
-              computeATR(
-                indicatorBars,
-                14,
-              ),
-            ),
-          );
-        }
-
-        /* ======================================================
-           OBV
-           ====================================================== */
-
-        if (id === "obv") {
-          const series =
-            createOscillatorLine(
-              "#34d399",
-              2,
-            );
-
-          series.setData(
-            toLineData(
-              computeOBV(
-                indicatorBars,
-              ),
-            ),
-          );
-        }
-
-        /* ======================================================
-           STOCHASTIC
-           ====================================================== */
-
-        if (id === "stochastic") {
-          const stochastic =
-            computeStochastic(
-              indicatorBars,
-              14,
-              3,
-              3,
-            );
-
-          const kSeries =
-            createOscillatorLine(
-              "#22d3ee",
-              2,
-            );
-
-          const dSeries =
-            createOscillatorLine(
-              "#f472b6",
-              1,
-            );
-
-          const overbought =
-            createOscillatorLine(
-              "rgba(251,113,133,0.35)",
-              1,
-            );
-
-          const oversold =
-            createOscillatorLine(
-              "rgba(52,211,153,0.35)",
-              1,
-            );
-
-          kSeries.setData(
-            toLineData(
-              stochastic.map(
-                (point) =>
-                  point.k,
-              ),
-            ),
-          );
-
-          dSeries.setData(
-            toLineData(
-              stochastic.map(
-                (point) =>
-                  point.d,
-              ),
-            ),
-          );
-
-          overbought.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 80,
-              }),
-            ),
-          );
-
-          oversold.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 20,
-              }),
-            ),
-          );
-        }
-
-        /* ======================================================
-           CCI
-           ====================================================== */
-
-        if (id === "cci") {
-          const series =
-            createOscillatorLine(
-              "#c084fc",
-              2,
-            );
-
-          const zeroSeries =
-            createOscillatorLine(
-              "rgba(148,163,184,0.35)",
-              1,
-            );
-
-          series.setData(
-            toLineData(
-              computeCCI(
-                indicatorBars,
-                20,
-              ),
-            ),
-          );
-
-          zeroSeries.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 0,
-              }),
-            ),
-          );
-        }
-
-        /* ======================================================
-           ROC
-           ====================================================== */
-
-        if (id === "roc") {
-          const series =
-            createOscillatorLine(
-              "#facc15",
-              2,
-            );
-
-          const zeroSeries =
-            createOscillatorLine(
-              "rgba(148,163,184,0.35)",
-              1,
-            );
-
-          series.setData(
-            toLineData(
-              computeROC(
-                closes,
-                12,
-              ),
-            ),
-          );
-
-          zeroSeries.setData(
-            timestamps.map(
-              (time) => ({
-                time,
-                value: 0,
-              }),
-            ),
-          );
-        }
-
-        oscillatorChart
-          .timeScale()
-          .fitContent();
-      }
-
-      /* ========================================================
-         SYNCHRONIZE HORIZONTAL TIME AXES
-         ======================================================== */
-
-      const mainTimeScale =
-        safeMainChart.timeScale();
-
-      const syncOscillators =
-        (
-          range: import(
-            "lightweight-charts"
-          ).LogicalRange | null,
-        ) => {
-          if (!range) {
-            return;
-          }
-
-          Object.values(
-            oscillatorChartsRef.current,
-          ).forEach(
-            (
-              oscillatorChart,
-            ) => {
-              try {
-                oscillatorChart
-                  .timeScale()
-                  .setVisibleLogicalRange(
-                    range,
-                  );
-              } catch {
-                // Ignore chart lifecycle race.
-              }
-            },
-          );
-        };
-
-      mainTimeScale.subscribeVisibleLogicalRangeChange(
+    return () => {
+      mainTimeScale.unsubscribeVisibleLogicalRangeChange(
         syncOscillators,
       );
 
-      const currentRange =
-        mainTimeScale.getVisibleLogicalRange();
-
-      if (currentRange) {
-        syncOscillators(
-          currentRange,
-        );
-      }
-
-      /* ========================================================
-         RESIZE OSCILLATOR CHARTS
-         ======================================================== */
-
-      const oscillatorResizeObservers:
-        ResizeObserver[] = [];
-
-      Object.entries(
-        oscillatorChartsRef.current,
-      ).forEach(
-        ([id, oscillatorChart]) => {
-          const container =
-            oscillatorContainersRef.current[
-              id
-            ];
-
-          if (!container) {
-            return;
-          }
-
-          const observer =
-            new ResizeObserver(
-              () => {
-                oscillatorChart.resize(
-                  container.clientWidth,
-                  130,
-                );
-              },
-            );
-
-          observer.observe(
-            container,
-          );
-
-          oscillatorResizeObservers.push(
-            observer,
-          );
-        },
+      oscillatorResizeObservers.forEach(
+        (observer) =>
+          observer.disconnect(),
       );
+    };
+  }
 
-      /* ========================================================
-         FIT MAIN CHART
-         ======================================================== */
+  void renderIndicators();
 
-      safeMainChart
-        .timeScale()
-        .fitContent();
+  return () => {
+    cancelled = true;
 
-      /* ========================================================
-         CLEANUP
-         ======================================================== */
+    Object.values(
+      oscillatorChartsRef.current,
+    ).forEach(
+      (oscillatorChart) => {
+        try {
+          oscillatorChart.remove();
+        } catch {
+          // Ignore.
+        }
+      },
+    );
 
-      if (cancelled) {
-        return;
-      }
+    oscillatorChartsRef.current =
+      {};
 
-      return () => {
-        mainTimeScale.unsubscribeVisibleLogicalRangeChange(
-          syncOscillators,
-        );
+    oscillatorSeriesRef.current =
+      {};
 
-        oscillatorResizeObservers.forEach(
-          (observer) =>
-            observer.disconnect(),
-        );
-      };
-    }
+    const mainChart =
+      chartRef.current;
 
-    void renderIndicators();
-
-    return () => {
-      cancelled = true;
-
-      Object.values(
-        oscillatorChartsRef.current,
-      ).forEach(
-        (oscillatorChart) => {
-          try {
-            oscillatorChart.remove();
-          } catch {
-            // Ignore.
-          }
-        },
-      );
-
-      oscillatorChartsRef.current =
-        {};
-
-      oscillatorSeriesRef.current =
-        {};
-
+    if (mainChart) {
       Object.values(
         indicatorSeriesRef.current,
       ).forEach(
         (series) => {
           try {
-            chartRef.current?.removeSeries(
+            mainChart.removeSeries(
               series,
             );
           } catch {
@@ -1739,14 +1620,15 @@ export default function CandlestickChart({
           }
         },
       );
+    }
 
-      indicatorSeriesRef.current =
-        {};
-    };
-  }, [
-    history,
-    selectedIndicators,
-  ]);
+    indicatorSeriesRef.current =
+      {};
+  };
+}, [
+  indicatorsData,
+  selectedIndicators,
+]);
 
   /* ============================================================
      LIVE PRICE LINE
