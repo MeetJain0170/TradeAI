@@ -105,6 +105,48 @@ export type AuthTokenData = {
   refresh_token: string;
 };
 
+export type SymbolSearchResult = {
+  symbol: string;
+  name: string;
+  exchange: string | null;
+  quote_type: string | null;
+  exchange_display: string | null;
+};
+
+export type SymbolSearchResponse = {
+  query: string;
+  count: number;
+  results: SymbolSearchResult[];
+};
+
+// ---------------------------------------------------------------------------
+// Symbol Search
+// ---------------------------------------------------------------------------
+
+export async function searchMarketSymbols(
+  query: string,
+  limit = 12,
+): Promise<SymbolSearchResponse> {
+  const trimmed = query.trim();
+
+  if (!trimmed) {
+    return {
+      query: "",
+      count: 0,
+      results: [],
+    };
+  }
+
+  const params = new URLSearchParams({
+    q: trimmed,
+    limit: String(limit),
+  });
+
+  return apiFetch<SymbolSearchResponse>(
+    `/api/v1/market-data/search?${params.toString()}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // API Error
 // ---------------------------------------------------------------------------
@@ -126,11 +168,13 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.requestId = requestId;
+
+    Object.setPrototypeOf(this, ApiError.prototype);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Token storage
+// Token Storage
 // ---------------------------------------------------------------------------
 
 let refreshPromise: Promise<string | null> | null = null;
@@ -187,7 +231,7 @@ export function notifyAuthExpired(): void {
 }
 
 // ---------------------------------------------------------------------------
-// URL helper
+// URL Helper
 // ---------------------------------------------------------------------------
 
 function buildUrl(path: string): string {
@@ -203,7 +247,7 @@ function buildUrl(path: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Response parsing
+// Response Parsing
 // ---------------------------------------------------------------------------
 
 async function parseJson<T>(
@@ -212,7 +256,11 @@ async function parseJson<T>(
   const contentType =
     response.headers.get("content-type") ?? "";
 
-  if (!contentType.toLowerCase().includes("application/json")) {
+  if (
+    !contentType
+      .toLowerCase()
+      .includes("application/json")
+  ) {
     return null;
   }
 
@@ -224,17 +272,9 @@ async function parseJson<T>(
 }
 
 // ---------------------------------------------------------------------------
-// Authentication refresh
+// Authentication Refresh
 // ---------------------------------------------------------------------------
 
-/**
- * Refresh the access token.
- *
- * The backend rotates the refresh token, so both returned tokens
- * are stored together.
- *
- * Only one refresh request can run at a time.
- */
 export async function refreshAccessToken(): Promise<string | null> {
   if (typeof window === "undefined") {
     return null;
@@ -291,6 +331,13 @@ export async function refreshAccessToken(): Promise<string | null> {
 
       return body.data.access_token;
     } catch (error) {
+      if (
+        error instanceof DOMException &&
+        error.name === "AbortError"
+      ) {
+        throw error;
+      }
+
       console.error(
         "[TraderAI] Token refresh failed:",
         error,
@@ -309,25 +356,13 @@ export async function refreshAccessToken(): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
-// Generic API request
+// Generic API Request
 // ---------------------------------------------------------------------------
 
 type ApiFetchOptions = RequestInit & {
   skipAuthRefresh?: boolean;
 };
 
-/**
- * Generic API request.
- *
- * Behaviour:
- *
- * 1. Attach access token.
- * 2. Send request.
- * 3. If 401, refresh token.
- * 4. Retry exactly once.
- * 5. Parse the standard TraderAI response envelope.
- * 6. Throw ApiError for backend errors.
- */
 export async function apiFetch<T>(
   path: string,
   options: ApiFetchOptions = {},
@@ -345,20 +380,17 @@ export async function apiFetch<T>(
     const headers = new Headers(
       requestOptions.headers,
     );
-
-    /*
-     * Most TraderAI API endpoints use JSON.
-     */
-    if (!headers.has("Content-Type")) {
+  
+    if (
+      requestOptions.body != null &&
+      !headers.has("Content-Type")
+    ) {
       headers.set(
         "Content-Type",
         "application/json",
       );
     }
-
-    /*
-     * Attach authentication when available.
-     */
+  
     if (token) {
       headers.set(
         "Authorization",
@@ -367,52 +399,114 @@ export async function apiFetch<T>(
     } else {
       headers.delete("Authorization");
     }
-
+  
     const url = buildUrl(path);
-
+  
+    console.log("[TraderAI] API REQUEST", {
+      url,
+      method: requestOptions.method ?? "GET",
+      hasToken: Boolean(token),
+    });
+  
     try {
-      return await fetch(url, {
+      const response = await fetch(url, {
         ...requestOptions,
         headers,
         cache: "no-store",
       });
-    } catch (error) {
+  
+      console.log("[TraderAI] API RESPONSE", {
+        url,
+        status: response.status,
+        ok: response.ok,
+      });
+  
+      return response;
+    } catch (error: unknown) {
       /*
-       * Native fetch errors normally mean:
+       * React/Next.js may cancel requests when:
        *
-       * - backend unavailable
-       * - CORS failure
-       * - browser/network failure
-       * - invalid URL
-       * - connection refused
+       * - the component unmounts
+       * - the symbol changes
+       * - the period changes
+       * - Fast Refresh runs
+       *
+       * Cancellation is NOT a backend failure.
+       */
+      if (
+        error instanceof DOMException &&
+        error.name === "AbortError"
+      ) {
+        console.debug(
+          "[TraderAI] Request cancelled:",
+          url,
+        );
+  
+        throw error;
+      }
+  
+      /*
+       * Some browsers/frameworks don't expose the
+       * native error as a normal DOMException.
+       */
+      if (
+        error instanceof Error &&
+        error.name === "AbortError"
+      ) {
+        console.debug(
+          "[TraderAI] Request cancelled:",
+          url,
+        );
+  
+        throw error;
+      }
+  
+      /*
+       * Log the actual error properties.
+       *
+       * Chromium often renders Error objects as {}
+       * when passed directly to console.error().
        */
       console.error(
-        "[TraderAI] Network request failed:",
+        "[TraderAI] NETWORK REQUEST FAILED",
         {
           url,
+          method: requestOptions.method ?? "GET",
+          hasToken: Boolean(token),
+          name:
+            error instanceof Error
+              ? error.name
+              : typeof error,
+          message:
+            error instanceof Error
+              ? error.message
+              : String(error),
+          stack:
+            error instanceof Error
+              ? error.stack
+              : undefined,
           error,
         },
       );
-
+  
       throw new ApiError(
-        `Unable to reach TraderAI backend at ${url}. ` +
-          "Check that the FastAPI server is running and that CORS allows the frontend origin.",
+        `Unable to reach TraderAI backend at ${url}.`,
       );
     }
   };
 
-  /*
-   * First request.
-   */
+  // -------------------------------------------------------------------------
+  // First request
+  // -------------------------------------------------------------------------
+
   let response = await makeRequest(
     accessToken,
   );
 
-  /*
-   * Access token expired.
-   *
-   * Refresh and retry exactly once.
-   */
+  // -------------------------------------------------------------------------
+  // Refresh on 401
+  // -------------------------------------------------------------------------
+
   if (
     response.status === 401 &&
     !skipAuthRefresh
@@ -432,9 +526,10 @@ export async function apiFetch<T>(
     );
   }
 
-  /*
-   * Backend HTTP error.
-   */
+  // -------------------------------------------------------------------------
+  // HTTP Error
+  // -------------------------------------------------------------------------
+
   if (!response.ok) {
     const errorBody =
       await parseJson<ApiResponse<unknown>>(
@@ -459,9 +554,10 @@ export async function apiFetch<T>(
     );
   }
 
-  /*
-   * Successful HTTP response.
-   */
+  // -------------------------------------------------------------------------
+  // Successful Response
+  // -------------------------------------------------------------------------
+
   const body =
     await parseJson<ApiResponse<T>>(
       response,
@@ -514,6 +610,13 @@ export async function loginUser(
       },
     );
   } catch (error) {
+    if (
+      error instanceof DOMException &&
+      error.name === "AbortError"
+    ) {
+      throw error;
+    }
+
     console.error(
       "[TraderAI] Login network error:",
       error,
@@ -577,6 +680,13 @@ export async function registerUser(
       },
     );
   } catch (error) {
+    if (
+      error instanceof DOMException &&
+      error.name === "AbortError"
+    ) {
+      throw error;
+    }
+
     console.error(
       "[TraderAI] Registration network error:",
       error,
@@ -602,9 +712,6 @@ export async function registerUser(
     );
   }
 
-  /*
-   * Some backends issue tokens immediately.
-   */
   if (
     body.data?.access_token &&
     body.data?.refresh_token
@@ -614,10 +721,6 @@ export async function registerUser(
     return body.data;
   }
 
-  /*
-   * Otherwise registration succeeded and
-   * we perform a real login.
-   */
   return loginUser(
     email,
     password,
@@ -645,10 +748,6 @@ export async function logoutUser(): Promise<void> {
       );
     }
   } catch (error) {
-    /*
-     * Local logout must still happen if
-     * the backend is unavailable.
-     */
     console.error(
       "[TraderAI] Backend logout failed:",
       error,
@@ -704,8 +803,7 @@ export async function fetchHealth(
     );
   }
 
-  const body =
-    await response.json();
+  const body = await response.json();
 
   return body as HealthStatus;
 }
@@ -723,10 +821,18 @@ export async function fetchIndices(): Promise<IndicesResponse> {
 export async function fetchQuote(
   symbol: string,
 ): Promise<QuoteResponse> {
-  const encodedSymbol =
-    encodeURIComponent(
-      symbol.trim(),
+  const trimmed = symbol.trim();
+
+  if (!trimmed) {
+    throw new ApiError(
+      "A stock symbol is required.",
+      400,
+      "INVALID_SYMBOL",
     );
+  }
+
+  const encodedSymbol =
+    encodeURIComponent(trimmed);
 
   return apiFetch<QuoteResponse>(
     `/api/v1/market-data/${encodedSymbol}`,
@@ -738,10 +844,18 @@ export async function fetchHistory(
   period: string,
   interval: string = "1d",
 ): Promise<HistoryResponse> {
-  const encodedSymbol =
-    encodeURIComponent(
-      symbol.trim(),
+  const trimmed = symbol.trim();
+
+  if (!trimmed) {
+    throw new ApiError(
+      "A stock symbol is required.",
+      400,
+      "INVALID_SYMBOL",
     );
+  }
+
+  const encodedSymbol =
+    encodeURIComponent(trimmed);
 
   const params = new URLSearchParams({
     period,
@@ -761,11 +875,20 @@ export async function fetchIndicators(
   symbol: string,
   period: string,
   interval: string = "1d",
+  signal?: AbortSignal,
 ): Promise<IndicatorsResponse> {
-  const encodedSymbol =
-    encodeURIComponent(
-      symbol.trim(),
+  const trimmed = symbol.trim();
+
+  if (!trimmed) {
+    throw new ApiError(
+      "A stock symbol is required.",
+      400,
+      "INVALID_SYMBOL",
     );
+  }
+
+  const encodedSymbol =
+    encodeURIComponent(trimmed);
 
   const params = new URLSearchParams({
     period,
@@ -774,6 +897,9 @@ export async function fetchIndicators(
 
   return apiFetch<IndicatorsResponse>(
     `/api/v1/analytics/indicators/${encodedSymbol}?${params.toString()}`,
+    {
+      signal,
+    },
   );
 }
 
@@ -781,18 +907,21 @@ export async function fetchIndicators(
 // Options
 // ---------------------------------------------------------------------------
 
-/**
- * The backend options response has not been pinned
- * to a frontend schema yet, so return the real response
- * without inventing fields.
- */
 export async function fetchOptionsRaw(
   symbol: string,
 ): Promise<unknown> {
-  const encodedSymbol =
-    encodeURIComponent(
-      symbol.trim(),
+  const trimmed = symbol.trim();
+
+  if (!trimmed) {
+    throw new ApiError(
+      "A stock symbol is required.",
+      400,
+      "INVALID_SYMBOL",
     );
+  }
+
+  const encodedSymbol =
+    encodeURIComponent(trimmed);
 
   return apiFetch<unknown>(
     `/api/v1/market-data/options/${encodedSymbol}`,

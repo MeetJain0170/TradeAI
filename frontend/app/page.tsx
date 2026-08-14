@@ -280,7 +280,11 @@ export default function Home() {
           apiUrl={API_URL}
           health={health}
           profile={profile}
-          onSelectSymbol={setSelectedSymbol}
+          onSelectSymbol={(symbol) => {
+            setQuote(null);
+            setQuoteError(null);
+            setSelectedSymbol(symbol);
+          }}
           onLogout={handleLogout}
         />
 
@@ -294,7 +298,7 @@ export default function Home() {
 
           <div className="grid gap-6 lg:grid-cols-3">
             <CandlestickChart
-              symbol={quote?.symbol ?? selectedSymbol}
+              symbol={selectedSymbol}
               history={history}
               loading={historyLoading}
               error={historyError}

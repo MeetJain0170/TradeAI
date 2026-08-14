@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { searchCatalog, type CatalogSymbol } from "@/lib/symbols";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
+
+import {
+  searchMarketSymbols,
+  type SymbolSearchResult,
+} from "@/lib/api";
 
 export default function StockSearch({
   onSelect,
@@ -9,106 +18,234 @@ export default function StockSearch({
   onSelect: (symbol: string) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [results, setResults] = useState<CatalogSymbol[]>([]);
+  const [results, setResults] = useState<SymbolSearchResult[]>([]);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [loading, setLoading] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Debounce user input before hitting the local catalog search.
+  /*
+   * Search Yahoo Finance after the user pauses typing.
+   */
   useEffect(() => {
-    const timeout = setTimeout(() => setDebouncedQuery(query), 150);
-    return () => clearTimeout(timeout);
+    const trimmed = query.trim();
+
+    if (!trimmed) {
+      setResults([]);
+      setLoading(false);
+      setActiveIndex(-1);
+      return;
+    }
+
+    const timeout = window.setTimeout(async () => {
+      setLoading(true);
+
+      try {
+        const response = await searchMarketSymbols(trimmed, 12);
+
+        setResults(response?.results ?? []);
+        setActiveIndex(-1);
+      } catch (error) {
+        console.error("Stock search failed:", error);
+        setResults([]);
+        setActiveIndex(-1);
+      } finally {
+        setLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timeout);
+    };
   }, [query]);
 
-  useEffect(() => {
-    setResults(searchCatalog(debouncedQuery));
-    setActiveIndex(-1);
-  }, [debouncedQuery]);
-
+  /*
+   * Close dropdown when clicking outside.
+   */
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
         setOpen(false);
       }
     }
 
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
   }, []);
 
-  function selectResult(item: CatalogSymbol) {
+  /*
+   * Select a stock.
+   */
+  function selectResult(item: SymbolSearchResult) {
     onSelect(item.symbol);
+
     setQuery("");
     setResults([]);
     setOpen(false);
     setActiveIndex(-1);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (!open || results.length === 0) return;
+  /*
+   * Keyboard navigation.
+   */
+  function handleKeyDown(
+    event: KeyboardEvent<HTMLInputElement>,
+  ) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      return;
+    }
+
+    if (!open || results.length === 0) {
+      return;
+    }
 
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((i) => (i + 1) % results.length);
-    } else if (event.key === "ArrowUp") {
+
+      setActiveIndex(
+        (index) => (index + 1) % results.length,
+      );
+
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((i) => (i <= 0 ? results.length - 1 : i - 1));
-    } else if (event.key === "Enter") {
+
+      setActiveIndex(
+        (index) =>
+          index <= 0
+            ? results.length - 1
+            : index - 1,
+      );
+
+      return;
+    }
+
+    if (event.key === "Enter") {
       event.preventDefault();
-      const chosen = results[activeIndex] ?? results[0];
-      if (chosen) selectResult(chosen);
-    } else if (event.key === "Escape") {
-      setOpen(false);
+
+      const selected =
+        results[activeIndex] ?? results[0];
+
+      if (selected) {
+        selectResult(selected);
+      }
     }
   }
 
   return (
-    <div ref={containerRef} className="relative">
+    <div
+      ref={containerRef}
+      className="relative"
+    >
+      {/* Search input */}
       <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#090c11] px-3 py-2.5 transition focus-within:border-blue-400/50">
-        <svg width="15" height="15" viewBox="0 0 15 15" fill="none" className="text-gray-600">
-          <circle cx="6.5" cy="6.5" r="4.5" stroke="currentColor" strokeWidth="1.3" />
-          <path d="M10 10l3.5 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        {/* Search icon */}
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 15 15"
+          fill="none"
+          className="shrink-0 text-gray-600"
+        >
+          <circle
+            cx="6.5"
+            cy="6.5"
+            r="4.5"
+            stroke="currentColor"
+            strokeWidth="1.3"
+          />
+
+          <path
+            d="M10 10l3.5 3.5"
+            stroke="currentColor"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+          />
         </svg>
+
+        {/* Input */}
         <input
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
+          onChange={(event) => {
+            setQuery(event.target.value);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true);
+          }}
           onKeyDown={handleKeyDown}
-          placeholder="Search stocks… (e.g. RELIANCE)"
+          placeholder="Search stocks… (e.g. NVDA)"
           className="w-full bg-transparent text-sm text-white outline-none placeholder:text-gray-700"
+          autoComplete="off"
         />
-        {query && (
-          <kbd className="hidden rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-gray-600 sm:inline">
+
+        {/* Loading indicator */}
+        {loading && (
+          <span className="shrink-0 text-xs text-gray-600">
+            Searching…
+          </span>
+        )}
+
+        {/* Escape hint */}
+        {query && !loading && (
+          <kbd className="hidden shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-gray-600 sm:inline">
             Esc
           </kbd>
         )}
       </div>
 
+      {/* Search results */}
       {open && results.length > 0 && (
         <div className="glass-panel absolute z-40 mt-2 w-full overflow-hidden p-1">
           {results.map((item, index) => (
             <button
-              key={item.symbol}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => selectResult(item)}
+              key={`${item.symbol}-${item.exchange ?? ""}-${index}`}
+              type="button"
+              onMouseEnter={() => {
+                setActiveIndex(index);
+              }}
+              onClick={() => {
+                selectResult(item);
+              }}
               className={`flex w-full items-center justify-between rounded-md px-3 py-2.5 text-left text-sm transition ${
-                index === activeIndex ? "bg-blue-400/10" : "hover:bg-white/5"
+                index === activeIndex
+                  ? "bg-blue-400/10"
+                  : "hover:bg-white/5"
               }`}
             >
-              <div>
-                <p className="font-medium text-white">{item.name}</p>
+              {/* Stock information */}
+              <div className="min-w-0">
+                <p className="truncate font-medium text-white">
+                  {item.name}
+                </p>
+
                 <p className="mt-0.5 text-xs text-gray-500">
-                  {item.symbol} · {item.exchange}
+                  {item.symbol}
+
+                  {item.exchange_display && (
+                    <>
+                      {" · "}
+                      {item.exchange_display}
+                    </>
+                  )}
                 </p>
               </div>
-              {!item.verified && (
-                <span className="rounded border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 text-[10px] text-amber-300">
-                  Unverified
+
+              {/* Security type */}
+              {item.quote_type && (
+                <span className="ml-3 shrink-0 rounded border border-white/10 px-1.5 py-0.5 text-[10px] text-gray-500">
+                  {item.quote_type}
                 </span>
               )}
             </button>
@@ -116,11 +253,22 @@ export default function StockSearch({
         </div>
       )}
 
-      {open && debouncedQuery && results.length === 0 && (
+      {/* Loading state */}
+      {open && loading && query.trim() && (
         <div className="glass-panel absolute z-40 mt-2 w-full p-4 text-center text-sm text-gray-500">
-          No matches in the local catalog.
+          Searching Yahoo Finance…
         </div>
       )}
+
+      {/* No results */}
+      {open &&
+        !loading &&
+        query.trim() &&
+        results.length === 0 && (
+          <div className="glass-panel absolute z-40 mt-2 w-full p-4 text-center text-sm text-gray-500">
+            No matching stocks found.
+          </div>
+        )}
     </div>
   );
 }

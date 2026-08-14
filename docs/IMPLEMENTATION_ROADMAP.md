@@ -20,8 +20,6 @@ Each phase is scoped so that, at the end of it, `docker compose up` (or the loca
 
 ---
 
-
-
 ## Phase 0 – Project Foundation
 
 **Goal:** Establish the empty-repo skeleton exactly matching the folder structure in `SYSTEM_DESIGN.md` §5, with a running (but empty) FastAPI app and Next.js app wired through Docker Compose.
@@ -64,8 +62,6 @@ Each phase is scoped so that, at the end of it, `docker compose up` (or the loca
 
 ---
 
-
-
 ## Phase 1 – Configuration & Logging Infrastructure
 
 **Goal:** Centralize all environment/config loading and structured logging so every later phase has a single, consistent way to read settings and emit logs.
@@ -95,17 +91,15 @@ Each phase is scoped so that, at the end of it, `docker compose up` (or the loca
 
 **Completion checklist:**
 
-- [ ] All env vars from `.env.example` load into a validated `Settings` object; missing required vars fail fast at startup.
-- [ ] Every request produces a structured log line with request ID, method, path, status, duration.
-- [ ] Uncaught exceptions return the standardized error JSON (never a raw stack trace) and are logged server-side.
-- [ ] No secrets ever appear in logs (verified by test).
+- [x] All env vars from `.env.example` load into a validated `Settings` object; missing required vars fail fast at startup.
+- [x] Every request produces a structured log line with request ID, method, path, status, duration.
+- [x] Uncaught exceptions return the standardized error JSON (never a raw stack trace) and are logged server-side.
+- [x] No secrets ever appear in logs (verified by test).
 
 **Estimated complexity:** Low.
 **Estimated implementation effort:** 1 day.
 
 ---
-
-
 
 ## Phase 2 – Database Foundation & Repository Layer
 
@@ -137,17 +131,15 @@ Each phase is scoped so that, at the end of it, `docker compose up` (or the loca
 
 **Completion checklist:**
 
-- [ ] `alembic upgrade head` / `alembic downgrade base` both succeed cleanly.
-- [ ] `UserRepository` CRUD operations covered by integration tests, isolated from prod DB.
-- [ ] Foreign keys, unique constraints, and indexes applied per §20 conventions.
-- [ ] No raw SQL used outside justified performance cases (per §7).
+- [x] `alembic upgrade head` / `alembic downgrade base` both succeed cleanly.
+- [x] `UserRepository` CRUD operations covered by integration tests, isolated from prod DB.
+- [x] Foreign keys, unique constraints, and indexes applied per §20 conventions.
+- [x] No raw SQL used outside justified performance cases (per §7).
 
 **Estimated complexity:** Medium.
 **Estimated implementation effort:** 1.5–2 days.
 
 ---
-
-
 
 ## Phase 3 – Authentication, Authorization & Core API Skeleton
 
@@ -372,11 +364,13 @@ RateLimiter(limit=100, window=60)
 
 Future endpoint-specific limits should be configurable, for example:
 
-| Endpoint | Limit |
-|----------|------:|
-| Login | 5 requests/minute |
-| Chat | 20 requests/minute |
+
+| Endpoint | Limit              |
+| -------- | ------------------ |
+| Login    | 5 requests/minute  |
+| Chat     | 20 requests/minute |
 | Forecast | 60 requests/minute |
+
 
 Do not hardcode rate limits.
 
@@ -548,22 +542,22 @@ Otherwise Redis alone is sufficient.
 
 ## Completion Checklist
 
-- [ ] User registration works successfully.
-- [ ] Email normalization implemented.
-- [ ] Password policy enforced.
-- [ ] Password confirmation enforced.
-- [ ] Login returns Access Token and Refresh Token.
-- [ ] Protected endpoints authenticate correctly.
-- [ ] Logout revokes Refresh Token JTI.
-- [ ] Expired and malformed JWTs are rejected.
-- [ ] Redis-backed rate limiting verified.
-- [ ] Swagger UI documents authentication correctly.
-- [ ] Standard response envelope applied to every endpoint.
-- [ ] Unit tests pass.
-- [ ] API tests pass.
-- [ ] Ruff passes.
-- [ ] MyPy passes.
-- [ ] Pytest passes.
+- [x] User registration works successfully.
+- [x] Email normalization implemented.
+- [x] Password policy enforced.
+- [x] Password confirmation enforced.
+- [x] Login returns Access Token and Refresh Token.
+- [x] Protected endpoints authenticate correctly.
+- [x] Logout revokes Refresh Token JTI.
+- [x] Expired and malformed JWTs are rejected.
+- [x] Redis-backed rate limiting verified.
+- [x] Swagger UI documents authentication correctly.
+- [x] Standard response envelope applied to every endpoint.
+- [x] Unit tests pass.
+- [x] API tests pass.
+- [x] Ruff passes.
+- [x] MyPy passes.
+- [x] Pytest passes.
 
 ---
 
@@ -770,17 +764,17 @@ Verify:
 
 # Completion Checklist
 
-- [ ] Live quote data retrievable through the API for at least one real symbol.
-- [ ] Historical OHLCV data retrievable through the API.
-- [ ] Indices endpoint returns normalized market index data.
-- [ ] Options chain endpoint returns normalized options data.
-- [ ] Data validation rejects malformed, duplicate, or invalid records before persistence.
-- [ ] Redis caching is implemented for frequently requested market data.
-- [ ] Background ingestion task runs on schedule and is independently testable.
-- [ ] `stocks` and `market_data` tables are created via Alembic migration.
+- [x] Live quote data retrievable through the API for at least one real symbol.
+- [x] Historical OHLCV data retrievable through the API.
+- [x] Indices endpoint returns normalized market index data.
+- [x] Options chain endpoint returns normalized options data.
+- [x] Data validation rejects malformed, duplicate, or invalid records before persistence.
+- [x] Redis caching is implemented for frequently requested market data.
+- [x] Background ingestion task runs on schedule and is independently testable.
+- [x] `stocks` and `market_data` tables are created via Alembic migration.
 - [ ] Business logic never imports the Yahoo Finance SDK directly—only through `MarketDataService`.
-- [ ] All unit, integration, and API tests pass.
-- [ ] Ruff, MyPy, Pytest, and GitHub Actions pass successfully.
+- [x] All unit, integration, and API tests pass.
+- [x] Ruff, MyPy, Pytest, and GitHub Actions pass successfully.
 
 ---
 
@@ -831,8 +825,6 @@ Verify:
 
 ---
 
-
-
 #### Model Registry
 
 The Model Registry provides a centralized mechanism for registering, discovering, loading, and managing all forecasting models used within TradeAI. Rather than allowing downstream services to instantiate forecasting models directly, every model must first be registered with the registry. This ensures loose coupling, simplifies model replacement, and enables future support for model versioning and dynamic model selection.
@@ -867,8 +859,6 @@ TimesFM Chronos LightGBM
 
 ---
 
-
-
 #### Prompt Management
 
 TradeAI relies on multiple AI agents, Retrieval-Augmented Generation (RAG), and LLM providers. To maintain consistency, all prompts must be centrally managed rather than embedded directly within services or agents.
@@ -897,8 +887,6 @@ A dedicated `PromptService` stores, versions, and retrieves prompts for every AI
 No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
-
-
 
 ## Phase 6 – Forecasting Layer (Model Wrappers)
 
@@ -948,8 +936,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 ## Phase 7 – Ensemble Engine
 
 **Goal:** Combine multiple model outputs into a single standardized ensemble prediction using a configurable strategy (starting with weighted averaging and confidence-weighted aggregation).
@@ -988,8 +974,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 2 days.
 
 ---
-
-
 
 ## Phase 8 – RAG Layer
 
@@ -1035,8 +1019,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 5 days.
 
 ---
-
-
 
 ## Phase 9 – Multi-Agent System
 
@@ -1094,8 +1076,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 ## Phase 10 – Decision Engine
 
 **Goal:** Implement the Decision Engine that synthesizes forecasting, technical, fundamental, news, macro, and (stubbed) portfolio/risk inputs into a final Buy/Sell/Hold recommendation with confidence, forecast price, risk score, evidence, and reasoning.
@@ -1136,8 +1116,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 3–4 days.
 
 ---
-
-
 
 ## Phase 11 – Risk Engine
 
@@ -1181,8 +1159,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 4–5 days.
 
 ---
-
-
 
 ## Phase 12 – Portfolio Engine (Data Model & Paper Trading Path)
 
@@ -1229,8 +1205,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 ## Phase 13 – Trade Logger
 
 **Goal:** Implement the append-only, auditable Trade Logger recording every stage of a trade's lifecycle — proposed, risk-evaluated (approved/rejected), submitted, confirmed/failed — linked to predictions, agent outputs, risk decisions, and portfolio snapshots.
@@ -1268,8 +1242,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 2 days.
 
 ---
-
-
 
 ## Phase 14 – Broker Layer (Paper & Live Trading)
 
@@ -1323,8 +1295,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 ## Phase 15 – Notification Service
 
 **Goal:** Implement the Notification Service delivering trade confirmations, risk alerts, AI recommendations, and system events to the frontend via in-app notifications (email/push deferred to Future Enhancements).
@@ -1363,8 +1333,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 1.5–2 days.
 
 ---
-
-
 
 ## Phase 16 – RLAIF & Continuous Learning Layer
 
@@ -1409,8 +1377,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 ## Phase 17 – Frontend Foundation (Dashboard, Auth, Core Shell)
 
 **Goal:** Build the Next.js application shell — authentication screens, layout/navigation, and the Dashboard module — consuming the backend APIs completed so far (auth, market data, portfolio, notifications).
@@ -1450,8 +1416,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 4–5 days.
 
 ---
-
-
 
 ## Phase 18 – Frontend Feature Modules
 
@@ -1495,8 +1459,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 7–8 days.
 
 ---
-
-
 
 ## Phase 19 – Chat API & Botpress Integration
 
@@ -1544,8 +1506,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 ## Phase 20 – Comprehensive Testing Hardening
 
 **Goal:** Close testing gaps left as "sufficient for shipping the phase" with the full testing matrix from §23: full E2E suite, performance testing, security testing, regression suite, and coverage targets (business logic 90%+, API layer 85%+, utilities 90%+, critical workflows 100%).
@@ -1586,8 +1546,6 @@ No prompt should be hardcoded inside business logic or agent implementations.
 **Estimated implementation effort:** 5–6 days.
 
 ---
-
-
 
 ## Phase 21 – Deployment & Production Readiness
 
@@ -1632,11 +1590,7 @@ No prompt should be hardcoded inside business logic or agent implementations.
 
 ---
 
-
-
 # Final Section
-
-
 
 ## 1. Dependency Graph
 
@@ -1716,8 +1670,6 @@ True parallelism (multiple people) would additionally allow Phase 6 (Forecasting
 - **Solo-developer time risk on Phase 18 (frontend feature modules)** and **Phase 9 (agents)**: these are the two highest-effort phases; consider splitting each into two working sub-milestones internally even though they are tracked as single phases here.
 - **Secrets/credential handling for four external integrations** (Upstox, Zerodha, LLM provider, Qdrant): a single mishandled `.env` commit is a real risk; enforce the CI secret-scanning step from Phase 21 starting in Phase 0, not just at the end.
 
-
-
 ## 5. Suggested Git Branch Strategy
 
 - `main` — always deployable; protected; merges only via reviewed PRs with passing CI.
@@ -1728,8 +1680,6 @@ True parallelism (multiple people) would additionally allow Phase 6 (Forecasting
 - `docs/<topic>` for documentation-only changes.
 - Tag production releases as `v0.<phase-number>.0` at the end of each phase that lands on `main` (see Milestone Release Plan).
 
-
-
 ## 6. Recommended Commit Strategy
 
 - Follow Conventional Commits throughout (per §7/§8): `feat:`, `fix:`, `refactor:`, `docs:`, `test:`.
@@ -1737,8 +1687,6 @@ True parallelism (multiple people) would additionally allow Phase 6 (Forecasting
 - Every commit that touches business logic should be accompanied by its tests in the same commit, not a follow-up one.
 - Squash-merge feature branches into `main` so `main`'s history reads as one commit per completed unit of work.
 - Never commit `.env`, credentials, generated build artifacts, or commented-out legacy code (per §7 Prohibited Practices).
-
-
 
 ## 7. Milestone Release Plan
 
