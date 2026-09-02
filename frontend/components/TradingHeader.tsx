@@ -5,35 +5,35 @@ import StockSearch from "./StockSearch";
 import type { ProfileResponse } from "@/lib/api";
 
 function useMarketSessionEstimate() {
-  const [label, setLabel] = useState("—");
   const [isLikelyOpen, setIsLikelyOpen] = useState(false);
 
   useEffect(() => {
     function update() {
-      // NSE/BSE session estimate only — not exchange-confirmed status.
       const now = new Date();
-      const istString = now.toLocaleString("en-US", { timeZone: "Asia/Kolkata" });
+
+      const istString = now.toLocaleString("en-US", {
+        timeZone: "Asia/Kolkata",
+      });
+
       const ist = new Date(istString);
 
-      const day = ist.getDay(); // 0 = Sunday, 6 = Saturday
+      const day = ist.getDay();
       const minutes = ist.getHours() * 60 + ist.getMinutes();
-      const openMinutes = 9 * 60 + 15;
-      const closeMinutes = 15 * 60 + 30;
 
-      const withinHours = minutes >= openMinutes && minutes <= closeMinutes;
-      const isWeekday = day >= 1 && day <= 5;
-      const likelyOpen = withinHours && isWeekday;
+      const withinHours =
+        minutes >= 9 * 60 + 15 && minutes <= 15 * 60 + 30;
 
-      setIsLikelyOpen(likelyOpen);
-      setLabel(likelyOpen ? "NSE/BSE" : "NSE/BSE");
+      setIsLikelyOpen(withinHours && day >= 1 && day <= 5);
     }
 
     update();
-    const interval = setInterval(update, 60_000);
-    return () => clearInterval(interval);
+
+    const interval = window.setInterval(update, 60_000);
+
+    return () => window.clearInterval(interval);
   }, []);
 
-  return { label, isLikelyOpen };
+  return isLikelyOpen;
 }
 
 export default function TradingHeader({
@@ -49,7 +49,7 @@ export default function TradingHeader({
   onSelectSymbol: (symbol: string) => void;
   onLogout: () => void;
 }) {
-  const { label: sessionLabel, isLikelyOpen } = useMarketSessionEstimate();
+  const isLikelyOpen = useMarketSessionEstimate();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const profileLabel =
@@ -57,75 +57,249 @@ export default function TradingHeader({
     (profile && (profile["username"] as string | undefined)) ??
     "Account";
 
+  const apiOnline = health === "online";
+
   return (
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#05070a]/80 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-blue-500 via-violet-500 to-cyan-400 text-sm font-extrabold text-black">
-            T
-          </span>
-          <div>
+    <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#05070a]/85 backdrop-blur-xl">
+      {/* subtle top highlight */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/[0.12] to-transparent" />
+
+      <div className="mx-auto flex max-w-[1500px] items-center gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        {/* ============================================================
+            BRAND
+        ============================================================= */}
+        <div className="flex shrink-0 items-center gap-3">
+          {/* Logo */}
+          <div className="relative flex h-10 w-10 items-center justify-center">
+            <div className="absolute inset-0 rounded-xl bg-emerald-400/[0.08]" />
+
+            <div className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/[0.18] bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4 17L8 13L12 15L19 7"
+                  stroke="#34d399"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                <path
+                  d="M16 7H19V10"
+                  stroke="#34d399"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+
+                <circle
+                  cx="8"
+                  cy="13"
+                  r="1.35"
+                  fill="#34d399"
+                />
+
+                <circle
+                  cx="12"
+                  cy="15"
+                  r="1.35"
+                  fill="#34d399"
+                />
+              </svg>
+            </div>
+          </div>
+
+          {/* Brand text */}
+          <div className="hidden sm:block">
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-extrabold tracking-tight">TraderAI</h1>
-              <span className="rounded-full border border-blue-400/30 bg-blue-400/10 px-2 py-0.5 text-[10px] text-blue-300">
+              <h1 className="text-[17px] font-semibold tracking-[-0.02em] text-white">
+                TraderAI
+              </h1>
+
+              <span className="rounded-md border border-white/[0.08] bg-white/[0.035] px-1.5 py-[3px] text-[8px] font-semibold tracking-[0.12em] text-white/35">
                 DEV
               </span>
             </div>
-            <p className="eyebrow">AI-powered market intelligence</p>
+
+            <p className="mt-0.5 text-[10px] text-white/30">
+              AI-powered market intelligence
+            </p>
           </div>
         </div>
 
-        <div className="w-full max-w-md lg:mx-4">
+        {/* ============================================================
+            SEARCH
+        ============================================================= */}
+        <div className="min-w-0 flex-1 lg:mx-4 lg:max-w-2xl">
           <StockSearch onSelect={onSelectSymbol} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
-            <span
-              className={`status-dot ${health === "online" ? "live" : ""} ${
-                health === "online"
-                  ? "bg-emerald-400"
-                  : health === "checking"
-                    ? "bg-amber-400"
-                    : "bg-red-400"
+        {/* ============================================================
+            STATUS + ACCOUNT
+        ============================================================= */}
+        <div className="flex shrink-0 items-center gap-2">
+          {/* API STATUS */}
+          <div
+            className={`hidden h-9 items-center gap-2 rounded-lg border px-3 sm:flex ${apiOnline
+                ? "border-emerald-400/[0.12] bg-emerald-400/[0.035]"
+                : health === "checking"
+                  ? "border-amber-400/[0.12] bg-amber-400/[0.035]"
+                  : "border-red-400/[0.12] bg-red-400/[0.035]"
               }`}
-            />
-            <span className="text-xs text-gray-300">
-              {health === "online" ? "API online" : health === "checking" ? "Checking…" : "API offline"}
+          >
+            <span className="relative flex h-1.5 w-1.5">
+              {apiOnline && (
+                <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/50" />
+              )}
+
+              <span
+                className={`relative h-1.5 w-1.5 rounded-full ${apiOnline
+                    ? "bg-emerald-400"
+                    : health === "checking"
+                      ? "bg-amber-400"
+                      : "bg-red-400"
+                  }`}
+              />
+            </span>
+
+            <span className="text-[10px] font-medium text-white/50">
+              {health === "online"
+                ? "API online"
+                : health === "checking"
+                  ? "Checking"
+                  : "API offline"}
             </span>
           </div>
 
+          {/* MARKET STATUS */}
           <div
-            className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2"
+            className={`hidden h-9 items-center gap-2 rounded-lg border px-3 md:flex ${isLikelyOpen
+                ? "border-emerald-400/[0.12] bg-emerald-400/[0.035]"
+                : "border-white/[0.07] bg-white/[0.025]"
+              }`}
             title="Estimated from a fixed 09:15–15:30 IST window — not confirmed by the exchange."
           >
-            <span className={`status-dot ${isLikelyOpen ? "bg-emerald-400" : "bg-gray-500"}`} />
-            <span className="text-xs text-gray-300">{sessionLabel}</span>
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${isLikelyOpen
+                  ? "bg-emerald-400"
+                  : "bg-white/20"
+                }`}
+            />
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-medium text-white/50">
+                NSE/BSE
+              </span>
+
+              <span
+                className={`text-[9px] ${isLikelyOpen
+                    ? "text-emerald-300/70"
+                    : "text-white/25"
+                  }`}
+              >
+                {isLikelyOpen ? "OPEN" : "CLOSED"}
+              </span>
+            </div>
           </div>
 
+          {/* DIVIDER */}
+          <div className="mx-1 hidden h-6 w-px bg-white/[0.07] lg:block" />
+
+          {/* ACCOUNT */}
           <div className="relative">
             <button
-              onClick={() => setMenuOpen((v) => !v)}
-              className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm text-gray-300 transition hover:bg-white/5 hover:text-white"
+              type="button"
+              onClick={() => setMenuOpen((value) => !value)}
+              className={`group flex h-9 items-center gap-2 rounded-lg border px-2.5 transition-all duration-200 ${menuOpen
+                  ? "border-white/[0.13] bg-white/[0.06]"
+                  : "border-white/[0.07] bg-white/[0.025] hover:border-white/[0.11] hover:bg-white/[0.045]"
+                }`}
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
             >
-              <span className="max-w-[140px] truncate">{profileLabel}</span>
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
-                <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" />
+              <span className="flex h-6 w-6 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.05] text-[9px] font-semibold text-white/55">
+                {profileLabel.charAt(0).toUpperCase()}
+              </span>
+
+              <span className="hidden max-w-[130px] truncate text-[10px] font-medium text-white/55 lg:block">
+                {profileLabel}
+              </span>
+
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 12 12"
+                fill="none"
+                aria-hidden="true"
+                className={`text-white/30 transition-transform duration-200 ${menuOpen ? "rotate-180" : ""
+                  }`}
+              >
+                <path
+                  d="M2 4L6 8L10 4"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
               </svg>
             </button>
 
             {menuOpen && (
               <div
-                className="glass-panel absolute right-0 z-40 mt-2 w-48 overflow-hidden p-1 text-sm"
-                onMouseLeave={() => setMenuOpen(false)}
+                className="tr-glass tr-slide-up !absolute right-0 top-full z-[100] mt-2 w-56 overflow-hidden rounded-xl p-1.5"
+                role="menu"
               >
-                <div className="px-3 py-2 text-xs text-gray-500">Signed in as</div>
-                <div className="truncate px-3 pb-2 text-gray-300">{profileLabel}</div>
-                <div className="border-t border-white/5" />
+                <div className="rounded-lg bg-white/[0.025] px-3 py-2.5">
+                  <div className="text-[9px] font-semibold uppercase tracking-[0.12em] text-white/25">
+                    Signed in as
+                  </div>
+
+                  <div className="mt-1 truncate text-[11px] font-medium text-white/65">
+                    {profileLabel}
+                  </div>
+                </div>
+
+                <div className="my-1.5 h-px bg-white/[0.06]" />
+
                 <button
+                  type="button"
                   onClick={onLogout}
-                  className="w-full px-3 py-2 text-left text-red-300 transition hover:bg-red-400/10"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-[11px] text-rose-300/80 transition-colors duration-150 hover:bg-rose-400/[0.07] hover:text-rose-300"
+                  role="menuitem"
                 >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10 17L15 12L10 7"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M15 12H3"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M20 4V20"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+
                   Logout
                 </button>
               </div>
@@ -134,7 +308,14 @@ export default function TradingHeader({
         </div>
       </div>
 
-      <p className="mx-auto max-w-7xl px-6 pb-3 text-[11px] text-gray-700">{apiUrl}</p>
+      {/* ================================================================
+          API URL — subtle developer information
+      ================================================================= */}
+      <div className="mx-auto hidden max-w-[1500px] px-6 pb-2 lg:px-8">
+        <p className="truncate font-mono text-[9px] text-white/[0.16]">
+          {apiUrl}
+        </p>
+      </div>
     </header>
   );
 }

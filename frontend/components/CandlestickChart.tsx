@@ -408,7 +408,7 @@ export default function CandlestickChart({
         const response = await fetchIndicators(
           symbol,
           period,
-          "id",
+          "1d",
           controller.signal,
         );
 
@@ -2492,7 +2492,7 @@ export default function CandlestickChart({
 
   return (
     <section className="glass-panel relative w-full overflow-hidden p-5 lg:col-span-2">
-      <div className="pointer-events-none absolute -right-32 -top-32 h-80 w-80 rounded-full bg-blue-500/10 blur-3xl" />
+      <div className="pointer-events-none absolute -right-32 -top-32 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
 
       <div className="pointer-events-none absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-cyan-400/[0.06] blur-3xl" />
 
@@ -2547,7 +2547,7 @@ export default function CandlestickChart({
               TIMEFRAME SELECTOR
           ================================================= */}
 
-          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-1 backdrop-blur-xl">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-1 backdrop-blur-md">
             {PERIODS.map(
               (p) => {
                 const active =
@@ -2566,12 +2566,12 @@ export default function CandlestickChart({
                       )
                     }
                     className={`relative rounded-lg px-3 py-1.5 text-[11px] font-medium transition-all duration-200 ${active
-                        ? "bg-blue-500/15 text-blue-300 shadow-[0_0_20px_rgba(59,130,246,0.12)]"
+                        ? "bg-emerald-500/15 text-emerald-300 shadow-[0_0_20px_rgba(59,130,246,0.12)]"
                         : "text-gray-500 hover:bg-white/[0.05] hover:text-gray-200"
                       }`}
                   >
                     {active && (
-                      <span className="absolute inset-0 rounded-lg border border-blue-400/20" />
+                      <span className="absolute inset-0 rounded-lg border border-emerald-400/20" />
                     )}
 
                     <span className="relative">
@@ -2664,7 +2664,7 @@ export default function CandlestickChart({
                       !open,
                   )
                 }
-                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2 text-[11px] text-gray-300 backdrop-blur-xl transition hover:border-blue-400/30 hover:bg-blue-400/[0.06]"
+                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2 text-[11px] text-gray-300 backdrop-blur-md transition hover:border-emerald-400/30 hover:bg-emerald-400/[0.06]"
               >
                 <span>
                   Indicators
@@ -2672,7 +2672,7 @@ export default function CandlestickChart({
 
                 {selectedIndicators.length >
                   0 && (
-                    <span className="rounded-full bg-blue-400/15 px-1.5 py-0.5 text-[9px] text-blue-300">
+                    <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[9px] text-emerald-300">
                       {
                         selectedIndicators.length
                       }
@@ -2764,13 +2764,13 @@ export default function CandlestickChart({
                                     )
                                   }
                                   className={`group flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${active
-                                      ? "bg-blue-400/[0.07]"
+                                      ? "bg-emerald-400/[0.07]"
                                       : "hover:bg-white/[0.035]"
                                     }`}
                                 >
                                   <span
                                     className={`flex h-4 w-4 items-center justify-center rounded border text-[9px] ${active
-                                        ? "border-blue-400/40 bg-blue-400/15 text-blue-300"
+                                        ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300"
                                         : "border-white/10 text-transparent"
                                       }`}
                                   >
@@ -2799,7 +2799,7 @@ export default function CandlestickChart({
                                   <span
                                     className={`rounded-full px-1.5 py-0.5 text-[8px] ${indicator.overlay
                                         ? "bg-emerald-400/10 text-emerald-400/70"
-                                        : "bg-violet-400/10 text-violet-400/70"
+                                        : "bg-cyan-400/10 text-cyan-400/70"
                                       }`}
                                   >
                                     {indicator.overlay
@@ -2848,13 +2848,13 @@ export default function CandlestickChart({
                             id,
                           )
                         }
-                        className="group flex items-center gap-1.5 rounded-full border border-blue-400/15 bg-blue-400/[0.06] px-2.5 py-1 text-[9px] text-blue-300 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300"
+                        className="group flex items-center gap-1.5 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-2.5 py-1 text-[9px] text-emerald-300 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300"
                       >
                         {
                           indicator.label
                         }
 
-                        <span className="text-blue-400/40 group-hover:text-red-400">
+                        <span className="text-emerald-400/40 group-hover:text-red-400">
                           ×
                         </span>
                       </button>
@@ -2870,13 +2870,13 @@ export default function CandlestickChart({
         ===================================================== */}
 
         <div className="relative mt-5 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#06090e]/80 shadow-inner shadow-black/20">
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-gradient-to-r from-transparent via-blue-400/40 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
 
           {/* Loading */}
 
           {loading && (
             <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#06090e]/80 backdrop-blur-sm">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/10 border-t-blue-400" />
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
 
               <p className="mt-4 text-xs text-gray-500">
                 Loading market
@@ -2958,7 +2958,7 @@ export default function CandlestickChart({
               >
                 <div className="flex items-center justify-between px-3 pt-2">
                   <div className="flex items-center gap-2">
-                    <span className="status-dot bg-violet-400" />
+                    <span className="status-dot bg-cyan-400" />
 
                     <span className="eyebrow">
                       {
@@ -2967,7 +2967,7 @@ export default function CandlestickChart({
                     </span>
                   </div>
 
-                  <span className="rounded-full border border-violet-400/10 bg-violet-400/[0.04] px-2 py-0.5 text-[8px] uppercase tracking-widest text-violet-400/50">
+                  <span className="rounded-full border border-cyan-400/10 bg-cyan-400/[0.04] px-2 py-0.5 text-[8px] uppercase tracking-widest text-cyan-400/50">
                     PANEL
                   </span>
                 </div>

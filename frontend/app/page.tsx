@@ -255,10 +255,10 @@ export default function Home() {
   // ---------------------------------------------------------------------
   if (authenticated === null) {
     return (
-      <main className="relative flex min-h-screen items-center justify-center text-white">
+      <main className="tr-shell relative flex min-h-screen items-center justify-center text-white">
         <div className="tr-ambient" />
         <div className="relative z-10 text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-blue-400" />
+          <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
           <p className="mt-4 text-sm text-gray-500">Initializing TraderAI…</p>
         </div>
       </main>
@@ -272,7 +272,7 @@ export default function Home() {
   const currentPrice = quote ? Number(quote.price) : null;
 
   return (
-    <main className="relative min-h-screen text-white">
+    <main className="tr-shell relative min-h-screen text-white">
       <div className="tr-ambient" />
 
       <div className="relative z-10">
@@ -288,7 +288,7 @@ export default function Home() {
           onLogout={handleLogout}
         />
 
-        <div className="mx-auto max-w-7xl space-y-6 px-6 py-8">
+        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
           <MarketOverview
             indices={indices}
             loading={indicesLoading}
@@ -330,7 +330,7 @@ export default function Home() {
 
           <PortfolioPanel />
 
-          <footer className="border-t border-white/10 py-6 text-center text-xs text-gray-600">
+          <footer className="border-t border-white/[0.06] py-6 text-center text-[10px] text-white/20">
             TraderAI • Live market data via the TraderAI API
           </footer>
         </div>

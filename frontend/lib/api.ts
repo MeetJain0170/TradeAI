@@ -661,6 +661,7 @@ export async function loginUser(
 export async function registerUser(
   email: string,
   password: string,
+  passwordConfirm: string,
 ): Promise<AuthTokenData> {
   let response: Response;
 
@@ -676,6 +677,7 @@ export async function registerUser(
         body: JSON.stringify({
           email,
           password,
+          password_confirm: passwordConfirm,
         }),
       },
     );

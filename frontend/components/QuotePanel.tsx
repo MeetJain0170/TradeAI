@@ -1,24 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { QuoteResponse } from "@/lib/api";
 
-function formatNumber(
-  value: string | number | null | undefined,
-): string {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
-
+function formatNumber(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
-
-  if (Number.isNaN(number)) {
-    return String(value);
-  }
-
-  return new Intl.NumberFormat("en-IN", {
-    maximumFractionDigits: 2,
-  }).format(number);
+  if (Number.isNaN(number)) return String(value);
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(number);
 }
 
 function QuoteRow({
@@ -31,18 +20,11 @@ function QuoteRow({
   accent?: boolean;
 }) {
   return (
-    <div className="group flex items-center justify-between border-b border-white/[0.055] py-3 transition-colors first:pt-0 last:border-b-0 hover:border-white/[0.10]">
-      <span className="text-[11px] uppercase tracking-wider text-gray-500 transition-colors group-hover:text-gray-400">
+    <div className="group flex items-center justify-between border-b border-white/[0.05] py-2.5 last:border-b-0">
+      <span className="text-[10px] uppercase tracking-wider text-white/35 transition-colors group-hover:text-white/50">
         {label}
       </span>
-
-      <span
-        className={`mono-num max-w-[60%] truncate text-right text-xs font-medium ${
-          accent
-            ? "text-cyan-300"
-            : "text-gray-300"
-        }`}
-      >
+      <span className={`mono-num max-w-[60%] truncate text-right text-xs font-medium ${accent ? "text-cyan-300/85" : "text-white/65"}`}>
         {value}
       </span>
     </div>
@@ -70,287 +52,132 @@ export default function QuotePanel({
 }) {
   const [draft, setDraft] = useState(symbol);
 
+  useEffect(() => {
+    setDraft(symbol);
+  }, [symbol]);
+
   return (
-    <section className="glass-panel relative w-full overflow-hidden p-5">
-      {/* Ambient glow */}
-      <div className="pointer-events-none absolute -right-24 -top-24 h-56 w-56 rounded-full bg-cyan-400/[0.07] blur-3xl" />
-
-      <div className="pointer-events-none absolute -bottom-32 -left-24 h-56 w-56 rounded-full bg-blue-500/[0.06] blur-3xl" />
-
-      <div className="relative">
-        {/* Header */}
-        <div className="flex items-start justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="status-dot live bg-emerald-400" />
-
-              <span className="eyebrow text-emerald-400/80">
-                Live quote
-              </span>
-            </div>
-
-            <div className="mt-3">
-              <h2 className="text-lg font-semibold tracking-tight text-white">
-                Market Data
-              </h2>
-
-              <p className="mt-1 text-xs text-gray-500">
-                Real-time quote from the market-data API
-              </p>
-            </div>
+    <section className="tr-glass w-full overflow-hidden p-5 tr-fade-in">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="status-dot live bg-emerald-400" />
+            <span className="eyebrow text-emerald-300/70">Live quote</span>
           </div>
-
-          <div className="rounded-full border border-blue-400/15 bg-blue-400/[0.07] px-2.5 py-1 text-[10px] font-medium uppercase tracking-wider text-blue-300">
-            API
-          </div>
+          <h2 className="mt-2 text-base font-semibold tracking-tight text-white">Market data</h2>
+          <p className="mt-1 text-xs text-white/30">Real-time quote from the market-data API</p>
         </div>
+        <span className="rounded-full border border-white/[0.07] bg-white/[0.025] px-2 py-1 text-[9px] uppercase tracking-wider text-white/35">
+          API
+        </span>
+      </div>
 
-        {/* Symbol input */}
-        <div className="mt-6">
-          <label className="eyebrow block">
-            Symbol
-          </label>
-
-          <div className="group relative mt-2">
-            <div className="pointer-events-none absolute inset-0 rounded-xl bg-blue-500/[0.04] opacity-0 blur-md transition-opacity group-focus-within:opacity-100" />
-
-            <input
-              value={draft}
-              onChange={(e) =>
-                setDraft(
-                  e.target.value.toUpperCase(),
-                )
-              }
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  onSymbolChange(draft);
-                }
-              }}
-              className="relative w-full rounded-xl border border-white/[0.08] bg-black/20 px-3.5 py-3 pr-16 font-mono text-sm text-white outline-none backdrop-blur-xl transition-all placeholder:text-gray-700 focus:border-blue-400/40 focus:bg-white/[0.035] focus:ring-1 focus:ring-blue-400/10"
-              placeholder="RELIANCE.NS"
-            />
-
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md border border-white/[0.06] bg-white/[0.025] px-2 py-1 text-[9px] uppercase tracking-wider text-gray-600">
-              Enter
-            </span>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="mt-3 flex gap-2">
+      <div className="mt-5">
+        <label className="eyebrow block">Symbol</label>
+        <div className="mt-2 flex gap-2">
+          <input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value.toUpperCase())}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") onSymbolChange(draft);
+            }}
+            className="tr-input rounded-lg px-3.5 py-2.5 font-mono text-sm"
+            placeholder="RELIANCE.NS"
+            aria-label="Stock symbol"
+          />
           <button
             type="button"
             onClick={() => onSymbolChange(draft)}
-            className="group relative flex-1 overflow-hidden rounded-xl border border-blue-400/20 bg-blue-500/10 px-4 py-2.5 text-xs font-medium text-blue-300 transition-all duration-200 hover:border-blue-400/35 hover:bg-blue-500/15 hover:text-blue-200"
+            className="tr-button tr-button-primary shrink-0 rounded-lg px-3 text-xs font-medium"
           >
-            <span className="relative z-10">
-              Refresh market data
-            </span>
-
-            <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/[0.06] to-transparent transition-transform duration-500 group-hover:translate-x-full" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onAddToWatchlist}
-            disabled={isInWatchlist}
-            title={
-              isInWatchlist
-                ? "Already on your watchlist"
-                : "Add to watchlist"
-            }
-            className={`flex h-10 w-11 items-center justify-center rounded-xl border text-lg transition-all duration-200 ${
-              isInWatchlist
-                ? "border-amber-400/20 bg-amber-400/[0.08] text-amber-300"
-                : "border-white/[0.08] bg-white/[0.025] text-gray-400 hover:border-amber-400/20 hover:bg-amber-400/[0.06] hover:text-amber-300"
-            } disabled:cursor-not-allowed`}
-          >
-            {isInWatchlist ? "★" : "☆"}
+            Load
           </button>
         </div>
+      </div>
 
-        {/* Divider */}
-        <div className="my-6 h-px bg-gradient-to-r from-transparent via-white/[0.08] to-transparent" />
+      <div className="my-5 h-px bg-white/[0.06]" />
 
-        {/* Loading */}
-        {loading && (
-          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-6">
-            <div className="flex flex-col items-center justify-center">
-              <div className="h-7 w-7 animate-spin rounded-full border-2 border-white/10 border-t-blue-400" />
+      {loading && (
+        <div className="tr-panel p-6 text-center">
+          <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
+          <p className="mt-3 text-xs text-white/40">Fetching market data…</p>
+          <p className="mt-1 text-[10px] text-white/20">Requesting live quote from backend</p>
+        </div>
+      )}
 
-              <p className="mt-4 text-xs text-gray-500">
-                Fetching market data…
-              </p>
-
-              <p className="mt-1 text-[10px] text-gray-700">
-                Requesting live quote from backend
-              </p>
+      {!loading && error && (
+        <div className="rounded-xl border border-rose-400/15 bg-rose-400/[0.035] p-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-rose-400/15 bg-rose-400/[0.06] text-xs text-rose-300">!</div>
+            <div>
+              <p className="text-xs font-medium text-rose-200/85">Unable to load quote</p>
+              <p className="mt-1 text-[11px] leading-5 text-rose-200/50">{error}</p>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Error */}
-        {!loading && error && (
-          <div className="rounded-xl border border-red-400/15 bg-red-400/[0.045] p-4">
-            <div className="flex items-start gap-3">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-red-400/15 bg-red-400/[0.08] text-xs text-red-400">
-                !
-              </div>
-
+      {!loading && !error && quote && (
+        <div className="tr-fade-in">
+          <div className="tr-panel p-4">
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-medium text-red-300">
-                  Unable to load quote
-                </p>
-
-                <p className="mt-1 text-[11px] leading-5 text-red-300/60">
-                  {error ===
-                  "Market data unavailable for this symbol."
-                    ? error
-                    : error}
-                </p>
+                <p className="eyebrow">Current price</p>
+                <p className="mono-num mt-2 text-3xl font-semibold tracking-tight text-white">{formatNumber(quote.price)}</p>
               </div>
+              <span className="rounded-full border border-emerald-400/15 bg-emerald-400/[0.045] px-2 py-1 text-[9px] uppercase tracking-wider text-emerald-300/75">
+                Live
+              </span>
             </div>
+            {quote.name && <p className="mt-2 truncate text-xs text-white/35">{quote.name}</p>}
           </div>
-        )}
 
-        {/* Quote */}
-        {!loading && !error && quote && (
-          <div>
-            {/* Current price */}
-            <div className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <p className="eyebrow">
-                    Current price
-                  </p>
+          <div className="mt-4">
+            <QuoteRow label="Open" value={formatNumber(quote.open)} />
+            <QuoteRow label="High" value={formatNumber(quote.high)} accent />
+            <QuoteRow label="Low" value={formatNumber(quote.low)} />
+            <QuoteRow label="Previous close" value={formatNumber(quote.prev_close)} />
+            <QuoteRow label="Volume" value={quote.volume == null ? "—" : formatNumber(quote.volume)} />
+            <QuoteRow label="Currency" value={quote.currency ?? "—"} />
+            <QuoteRow label="Exchange" value={quote.exchange ?? "—"} />
+            <QuoteRow label="Provider" value={quote.provider} />
+            <QuoteRow label="Provider symbol" value={quote.provider_symbol} />
+            <QuoteRow label="Fetched" value={new Date(quote.fetched_at).toLocaleTimeString()} />
+          </div>
 
-                  <p className="mono-num mt-2 text-3xl font-semibold tracking-tight text-white">
-                    {formatNumber(
-                      quote.price,
-                    )}
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-emerald-400/10 bg-emerald-400/[0.05] px-2 py-1">
-                  <span className="text-[9px] uppercase tracking-wider text-emerald-400/80">
-                    Live
-                  </span>
-                </div>
-              </div>
-
-              {quote.name && (
-                <p className="mt-2 truncate text-xs text-gray-500">
-                  {quote.name}
-                </p>
-              )}
-            </div>
-
-            {/* Quote details */}
-            <div className="mt-5">
-              <QuoteRow
-                label="Open"
-                value={formatNumber(
-                  quote.open,
-                )}
-              />
-
-              <QuoteRow
-                label="High"
-                value={formatNumber(
-                  quote.high,
-                )}
-                accent
-              />
-
-              <QuoteRow
-                label="Low"
-                value={formatNumber(
-                  quote.low,
-                )}
-              />
-
-              <QuoteRow
-                label="Previous close"
-                value={formatNumber(
-                  quote.prev_close,
-                )}
-              />
-
-              <QuoteRow
-                label="Volume"
-                value={
-                  quote.volume === null ||
-                  quote.volume === undefined
-                    ? "—"
-                    : formatNumber(
-                        quote.volume,
-                      )
-                }
-              />
-
-              <QuoteRow
-                label="Currency"
-                value={
-                  quote.currency ?? "—"
-                }
-              />
-
-              <QuoteRow
-                label="Exchange"
-                value={
-                  quote.exchange ?? "—"
-                }
-              />
-
-              <QuoteRow
-                label="Provider"
-                value={quote.provider}
-              />
-
-              <QuoteRow
-                label="Provider symbol"
-                value={
-                  quote.provider_symbol
-                }
-              />
-
-              <QuoteRow
-                label="Fetched"
-                value={new Date(
-                  quote.fetched_at,
-                ).toLocaleTimeString()}
-              />
-            </div>
-
-            {/* Refresh */}
+          <div className="mt-4 flex gap-2">
             <button
               type="button"
               onClick={onRefresh}
-              className="mt-5 w-full rounded-xl border border-white/[0.08] bg-white/[0.025] py-2.5 text-xs font-medium text-gray-400 transition-all duration-200 hover:border-blue-400/20 hover:bg-blue-400/[0.05] hover:text-blue-300"
+              className="tr-button tr-button-ghost flex-1 rounded-lg py-2.5 text-xs"
             >
-              ↻ &nbsp; Force refresh
+              ↻ Force refresh
+            </button>
+            <button
+              type="button"
+              onClick={onAddToWatchlist}
+              disabled={isInWatchlist}
+              className={`tr-button rounded-lg border px-3 text-base ${
+                isInWatchlist
+                  ? "border-amber-400/15 bg-amber-400/[0.05] text-amber-300"
+                  : "border-white/[0.07] bg-white/[0.025] text-white/45 hover:border-amber-400/20 hover:text-amber-300"
+              } disabled:cursor-not-allowed`}
+              title={isInWatchlist ? "Already on your watchlist" : "Add to watchlist"}
+              aria-label={isInWatchlist ? "Already on your watchlist" : "Add to watchlist"}
+            >
+              {isInWatchlist ? "★" : "☆"}
             </button>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Empty */}
-        {!loading && !error && !quote && (
-          <div className="rounded-xl border border-dashed border-white/[0.08] bg-white/[0.015] p-6 text-center">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.025] text-gray-600">
-              $
-            </div>
-
-            <p className="mt-3 text-sm text-gray-500">
-              No market data selected
-            </p>
-
-            <p className="mt-1 text-[11px] text-gray-700">
-              Enter a symbol above to retrieve
-              live market data.
-            </p>
-          </div>
-        )}
-      </div>
+      {!loading && !error && !quote && (
+        <div className="tr-panel p-6 text-center">
+          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.02] text-white/25">$</div>
+          <p className="mt-3 text-sm text-white/40">No market data selected</p>
+          <p className="mt-1 text-[11px] text-white/20">Enter a symbol above to retrieve live market data.</p>
+        </div>
+      )}
     </section>
   );
 }
