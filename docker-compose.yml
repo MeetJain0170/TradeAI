@@ -19,19 +19,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: ../docker/Dockerfile.frontend
-    ports:
-      - "3000:3000"
-    environment:
-      NEXT_PUBLIC_API_URL: http://localhost:8000
-    depends_on:
-      api:
-        condition: service_started
-    restart: unless-stopped
-
   postgres:
     image: postgres:16-alpine
     environment:
@@ -39,7 +26,7 @@ services:
       POSTGRES_PASSWORD: tradeai
       POSTGRES_DB: tradeai
     ports:
-    - "55432:5432"
+      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

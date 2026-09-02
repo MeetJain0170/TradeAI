@@ -288,7 +288,7 @@ export default function Home() {
           onLogout={handleLogout}
         />
 
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mx-auto w-full max-w-[1500px] space-y-5 px-3 py-5 sm:px-5 sm:py-7 lg:px-8 lg:py-8">
           <MarketOverview
             indices={indices}
             loading={indicesLoading}

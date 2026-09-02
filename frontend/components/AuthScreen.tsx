@@ -113,36 +113,11 @@ export default function AuthScreen({
         : "Offline";
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#05070a] px-4 py-12 text-white sm:px-6">
+    <main className="tr-shell relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-white sm:px-6 sm:py-12">
       {/* ================================================================
           AMBIENT BACKGROUND — grid texture + drifting glass-light orbs
       ================================================================= */}
-      <div className="pointer-events-none absolute inset-0">
-        <div
-          className="absolute inset-0 opacity-[0.05]"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)",
-            backgroundSize: "42px 42px",
-          }}
-        />
-        <div
-          className="orb-emerald absolute -left-24 top-[-10%] h-[26rem] w-[26rem] rounded-full opacity-30 blur-[110px]"
-          style={{ background: "radial-gradient(circle, #34d399, transparent 70%)" }}
-        />
-        <div
-          className="orb-cyan absolute bottom-[-15%] right-[-10%] h-[24rem] w-[24rem] rounded-full opacity-20 blur-[110px]"
-          style={{ background: "radial-gradient(circle, #22d3ee, transparent 70%)" }}
-        />
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              "radial-gradient(ellipse at 50% 40%, transparent 30%, #05070a 90%)",
-          }}
-        />
-      </div>
-
+      <div className="tr-ambient" />
       <div className="relative z-10 w-full max-w-md animate-card-in">
         {/* ==============================================================
             BRANDING

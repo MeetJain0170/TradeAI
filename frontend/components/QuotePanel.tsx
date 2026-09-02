@@ -67,9 +67,7 @@ export default function QuotePanel({
           <h2 className="mt-2 text-base font-semibold tracking-tight text-white">Market data</h2>
           <p className="mt-1 text-xs text-white/30">Real-time quote from the market-data API</p>
         </div>
-        <span className="rounded-full border border-white/[0.07] bg-white/[0.025] px-2 py-1 text-[9px] uppercase tracking-wider text-white/35">
-          API
-        </span>
+        <span className="tr-api-badge">API</span>
       </div>
 
       <div className="mt-5">

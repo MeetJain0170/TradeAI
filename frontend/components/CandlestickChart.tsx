@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+
 import {
   fetchIndicators,
   type HistoryResponse,
@@ -9,19 +10,48 @@ import {
 
 import TechnicalAnalysis from "@/components/TechnicalAnalysis";
 
+import { getChartTheme } from "@/lib/theme";
+
 /* ============================================================
    TIME PERIODS
    ============================================================ */
 
-const PERIODS: { value: string; label: string }[] = [
-  { value: "1d", label: "1D" },
-  { value: "5d", label: "5D" },
-  { value: "1mo", label: "1M" },
-  { value: "3mo", label: "3M" },
-  { value: "6mo", label: "6M" },
-  { value: "1y", label: "1Y" },
-  { value: "5y", label: "5Y" },
-  { value: "max", label: "MAX" },
+const PERIODS: {
+  value: string;
+  label: string;
+}[] = [
+  {
+    value: "1d",
+    label: "1D",
+  },
+  {
+    value: "5d",
+    label: "5D",
+  },
+  {
+    value: "1mo",
+    label: "1M",
+  },
+  {
+    value: "3mo",
+    label: "3M",
+  },
+  {
+    value: "6mo",
+    label: "6M",
+  },
+  {
+    value: "1y",
+    label: "1Y",
+  },
+  {
+    value: "5y",
+    label: "5Y",
+  },
+  {
+    value: "max",
+    label: "MAX",
+  },
 ];
 
 /* ============================================================
@@ -61,13 +91,15 @@ type IndicatorDefinition = {
   id: IndicatorId;
   label: string;
   description: string;
+
   category:
-  | "Trend"
-  | "Momentum"
-  | "Volatility"
-  | "Trend Strength"
-  | "Volume"
-  | "Returns / Price";
+    | "Trend"
+    | "Momentum"
+    | "Volatility"
+    | "Trend Strength"
+    | "Volume"
+    | "Returns / Price";
+
   overlay: boolean;
 };
 
@@ -75,189 +107,242 @@ const INDICATORS: IndicatorDefinition[] = [
   {
     id: "ema9",
     label: "EMA 9",
-    description: "9-period exponential moving average",
+    description:
+      "9-period exponential moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "ema20",
     label: "EMA 20",
-    description: "20-period exponential moving average",
+    description:
+      "20-period exponential moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "ema50",
     label: "EMA 50",
-    description: "50-period exponential moving average",
+    description:
+      "50-period exponential moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "ema200",
     label: "EMA 200",
-    description: "200-period exponential moving average",
+    description:
+      "200-period exponential moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "sma20",
     label: "SMA 20",
-    description: "20-period simple moving average",
+    description:
+      "20-period simple moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "sma50",
     label: "SMA 50",
-    description: "50-period simple moving average",
+    description:
+      "50-period simple moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "sma200",
     label: "SMA 200",
-    description: "200-period simple moving average",
+    description:
+      "200-period simple moving average",
     category: "Trend",
     overlay: true,
   },
+
   {
     id: "rsi",
     label: "RSI 14",
-    description: "Relative strength index",
+    description:
+      "Relative strength index",
     category: "Momentum",
     overlay: false,
   },
+
   {
     id: "stochastic",
     label: "Stochastic K/D",
-    description: "Stochastic oscillator %K and %D",
+    description:
+      "Stochastic oscillator %K and %D",
     category: "Momentum",
     overlay: false,
   },
+
   {
     id: "williamsR",
     label: "Williams %R",
-    description: "Williams percentage range",
+    description:
+      "Williams percentage range",
     category: "Momentum",
     overlay: false,
   },
+
   {
     id: "roc",
     label: "ROC",
-    description: "Rate of change",
+    description:
+      "Rate of change",
     category: "Momentum",
     overlay: false,
   },
+
   {
     id: "cci",
     label: "CCI 20",
-    description: "Commodity channel index",
+    description:
+      "Commodity channel index",
     category: "Momentum",
     overlay: false,
   },
+
   {
     id: "macd",
     label: "MACD",
-    description: "MACD, signal and histogram",
+    description:
+      "MACD, signal and histogram",
     category: "Momentum",
     overlay: false,
   },
+
   {
     id: "atr",
     label: "ATR 14",
-    description: "Average true range",
+    description:
+      "Average true range",
     category: "Volatility",
     overlay: false,
   },
+
   {
     id: "bollinger",
     label: "Bollinger Bands",
-    description: "Middle, upper and lower Bollinger Bands",
+    description:
+      "Middle, upper and lower Bollinger Bands",
     category: "Volatility",
     overlay: true,
   },
+
   {
     id: "bollingerWidth",
     label: "Bollinger Width",
-    description: "Bollinger Band width",
+    description:
+      "Bollinger Band width",
     category: "Volatility",
     overlay: false,
   },
+
   {
     id: "bollingerPercent",
     label: "Bollinger %",
-    description: "Bollinger Band percentage position",
+    description:
+      "Bollinger Band percentage position",
     category: "Volatility",
     overlay: false,
   },
+
   {
     id: "atrPercent",
     label: "ATR %",
-    description: "Average true range as a percentage of price",
+    description:
+      "Average true range as a percentage of price",
     category: "Volatility",
     overlay: false,
   },
+
   {
     id: "adx",
     label: "ADX 14",
-    description: "Average directional index with +DI and -DI",
+    description:
+      "Average directional index with +DI and -DI",
     category: "Trend Strength",
     overlay: false,
   },
+
   {
     id: "vwap",
     label: "VWAP",
-    description: "Volume weighted average price",
+    description:
+      "Volume weighted average price",
     category: "Volume",
     overlay: true,
   },
+
   {
     id: "obv",
     label: "OBV",
-    description: "On-balance volume",
+    description:
+      "On-balance volume",
     category: "Volume",
     overlay: false,
   },
+
   {
     id: "mfi",
     label: "MFI 14",
-    description: "Money flow index",
+    description:
+      "Money flow index",
     category: "Volume",
     overlay: false,
   },
+
   {
     id: "volumeSma20",
     label: "Volume SMA 20",
-    description: "20-period volume moving average",
+    description:
+      "20-period volume moving average",
     category: "Volume",
     overlay: false,
   },
+
   {
     id: "return1",
     label: "Return 1",
-    description: "One-period return",
+    description:
+      "One-period return",
     category: "Returns / Price",
     overlay: false,
   },
+
   {
     id: "return5",
     label: "Return 5",
-    description: "Five-period return",
+    description:
+      "Five-period return",
     category: "Returns / Price",
     overlay: false,
   },
+
   {
     id: "return20",
     label: "Return 20",
-    description: "Twenty-period return",
+    description:
+      "Twenty-period return",
     category: "Returns / Price",
     overlay: false,
   },
+
   {
     id: "highLowRange",
     label: "High-Low Range",
-    description: "Daily high minus low",
+    description:
+      "Daily high minus low",
     category: "Returns / Price",
     overlay: false,
   },
@@ -269,12 +354,26 @@ const INDICATORS: IndicatorDefinition[] = [
 
 type ChartProps = {
   symbol: string;
-  history: HistoryResponse | null;
+
+  history:
+    | HistoryResponse
+    | null;
+
   loading: boolean;
-  error: string | null;
+
+  error:
+    | string
+    | null;
+
   period: string;
-  onPeriodChange: (period: string) => void;
-  currentPrice: number | null;
+
+  onPeriodChange: (
+    period: string,
+  ) => void;
+
+  currentPrice:
+    | number
+    | null;
 };
 
 /* ============================================================
@@ -295,12 +394,14 @@ export default function CandlestickChart({
      ========================================================== */
 
   const containerRef =
-    useRef<HTMLDivElement | null>(null);
-
-  const chartRef =
-    useRef<import("lightweight-charts").IChartApi | null>(
+    useRef<HTMLDivElement | null>(
       null,
     );
+
+  const chartRef =
+    useRef<
+      import("lightweight-charts").IChartApi | null
+    >(null);
 
   const candleSeriesRef =
     useRef<
@@ -368,60 +469,83 @@ export default function CandlestickChart({
   const [
     selectedIndicators,
     setSelectedIndicators,
-  ] = useState<IndicatorId[]>([
-    "ema20",
-  ]);
+  ] =
+    useState<IndicatorId[]>([
+      "ema20",
+    ]);
 
   const [
     indicatorMenuOpen,
     setIndicatorMenuOpen,
-  ] = useState(false);
+  ] =
+    useState(false);
 
   const [
     indicatorsData,
     setIndicatorsData,
-  ] = useState<IndicatorsResponse | null>(null);
+  ] =
+    useState<IndicatorsResponse | null>(
+      null,
+    );
 
   const [
     indicatorsLoading,
     setIndicatorsLoading,
-  ] = useState(false);
+  ] =
+    useState(false);
 
   const [
     indicatorsError,
     setIndicatorsError,
-  ] = useState<string | null>(null);
+  ] =
+    useState<string | null>(
+      null,
+    );
 
-  /* ==========================================================
+  /* ============================================================
      FETCH BACKEND INDICATORS
-     ========================================================== */
+     ============================================================ */
 
   useEffect(() => {
     let cancelled = false;
-    const controller = new AbortController();
+
+    const controller =
+      new AbortController();
 
     async function loadIndicators() {
       try {
-        setIndicatorsLoading(true);
-        setIndicatorsError(null);
-
-        const response = await fetchIndicators(
-          symbol,
-          period,
-          "1d",
-          controller.signal,
+        setIndicatorsLoading(
+          true,
         );
 
-        if (cancelled || controller.signal.aborted) {
+        setIndicatorsError(
+          null,
+        );
+
+        const response =
+          await fetchIndicators(
+            symbol,
+            period,
+            "1d",
+            controller.signal,
+          );
+
+        if (
+          cancelled ||
+          controller.signal.aborted
+        ) {
           return;
         }
 
-        setIndicatorsData(response);
+        setIndicatorsData(
+          response,
+        );
       } catch (error) {
         if (
           controller.signal.aborted ||
           (error instanceof DOMException &&
-            error.name === "AbortError")
+            error.name ===
+            "AbortError")
         ) {
           return;
         }
@@ -430,10 +554,11 @@ export default function CandlestickChart({
           "[TraderAI] Indicator request failed:",
           error instanceof Error
             ? {
-              name: error.name,
-              message: error.message,
-              stack: error.stack,
-            }
+                name: error.name,
+                message:
+                  error.message,
+                stack: error.stack,
+              }
             : error,
         );
 
@@ -443,8 +568,13 @@ export default function CandlestickChart({
           );
         }
       } finally {
-        if (!cancelled && !controller.signal.aborted) {
-          setIndicatorsLoading(false);
+        if (
+          !cancelled &&
+          !controller.signal.aborted
+        ) {
+          setIndicatorsLoading(
+            false,
+          );
         }
       }
     }
@@ -453,16 +583,18 @@ export default function CandlestickChart({
 
     return () => {
       cancelled = true;
+
       controller.abort();
     };
   }, [symbol, period]);
 
-  /* ==========================================================
+  /* ============================================================
      CREATE MAIN CHART
-     ========================================================== */
+     ============================================================ */
 
   useEffect(() => {
     let disposed = false;
+
     let resizeObserver:
       | ResizeObserver
       | null = null;
@@ -476,9 +608,10 @@ export default function CandlestickChart({
         createChart,
         ColorType,
         CrosshairMode,
-      } = await import(
-        "lightweight-charts"
-      );
+      } =
+        await import(
+          "lightweight-charts"
+        );
 
       if (
         disposed ||
@@ -486,6 +619,9 @@ export default function CandlestickChart({
       ) {
         return;
       }
+
+      const chartTheme =
+        getChartTheme();
 
       const chart =
         createChart(
@@ -495,12 +631,13 @@ export default function CandlestickChart({
               background: {
                 type:
                   ColorType.Solid,
+
                 color:
                   "transparent",
               },
 
               textColor:
-                "#94a3b8",
+                chartTheme.text,
 
               fontFamily:
                 "IBM Plex Mono, ui-monospace, SFMono-Regular, monospace",
@@ -509,12 +646,12 @@ export default function CandlestickChart({
             grid: {
               vertLines: {
                 color:
-                  "rgba(255,255,255,0.035)",
+                  chartTheme.grid,
               },
 
               horzLines: {
                 color:
-                  "rgba(255,255,255,0.035)",
+                  chartTheme.grid,
               },
             },
 
@@ -524,40 +661,40 @@ export default function CandlestickChart({
 
               vertLine: {
                 color:
-                  "rgba(59,130,246,0.35)",
+                  chartTheme.crosshair,
 
                 width: 1,
 
                 style: 3,
 
                 labelBackgroundColor:
-                  "#111827",
+                  chartTheme.crosshairLabel,
               },
 
               horzLine: {
                 color:
-                  "rgba(59,130,246,0.35)",
+                  chartTheme.crosshair,
 
                 width: 1,
 
                 style: 3,
 
                 labelBackgroundColor:
-                  "#111827",
+                  chartTheme.crosshairLabel,
               },
             },
 
             rightPriceScale: {
               borderColor:
-                "rgba(255,255,255,0.07)",
+                chartTheme.border,
 
               textColor:
-                "#94a3b8",
+                chartTheme.text,
             },
 
             timeScale: {
               borderColor:
-                "rgba(255,255,255,0.07)",
+                chartTheme.border,
 
               timeVisible: true,
 
@@ -640,9 +777,7 @@ export default function CandlestickChart({
         });
 
       chart
-        .priceScale(
-          "volume",
-        )
+        .priceScale("volume")
         .applyOptions({
           scaleMargins: {
             top: 0.82,
@@ -676,7 +811,9 @@ export default function CandlestickChart({
 
       resizeObserver =
         new ResizeObserver(() => {
-          if (!containerRef.current) {
+          if (
+            !containerRef.current
+          ) {
             return;
           }
 
@@ -752,8 +889,13 @@ export default function CandlestickChart({
 
     if (bars.length === 0) {
       try {
-        candleSeriesRef.current.setData([]);
-        volumeSeriesRef.current.setData([]);
+        candleSeriesRef.current.setData(
+          [],
+        );
+
+        volumeSeriesRef.current.setData(
+          [],
+        );
       } catch {
         // Ignore disposed chart.
       }
@@ -769,7 +911,7 @@ export default function CandlestickChart({
           ).getTime() / 1000,
         ) as import(
           "lightweight-charts"
-          ).UTCTimestamp,
+        ).UTCTimestamp,
 
         open: Number(
           bar.open,
@@ -796,7 +938,7 @@ export default function CandlestickChart({
           ).getTime() / 1000,
         ) as import(
           "lightweight-charts"
-          ).UTCTimestamp,
+        ).UTCTimestamp,
 
         value:
           bar.volume ?? 0,
@@ -805,9 +947,9 @@ export default function CandlestickChart({
           Number(
             bar.close,
           ) >=
-            Number(
-              bar.open,
-            )
+          Number(
+            bar.open,
+          )
             ? "rgba(52,211,153,0.45)"
             : "rgba(251,113,133,0.45)",
       }));
@@ -836,14 +978,16 @@ export default function CandlestickChart({
   useEffect(() => {
     let cancelled = false;
 
-    let oscillatorResizeObservers: ResizeObserver[] = [];
+    let oscillatorResizeObservers:
+      ResizeObserver[] = [];
 
     let unsubscribeTimeScale:
       | (() => void)
       | null = null;
 
     async function renderIndicators() {
-      const chart = chartRef.current;
+      const chart =
+        chartRef.current;
 
       if (
         chart === null ||
@@ -852,14 +996,16 @@ export default function CandlestickChart({
         return;
       }
 
-      const mainChart = chart;
+      const mainChart =
+        chart;
 
       const {
         createChart,
         ColorType,
-      } = await import(
-        "lightweight-charts"
-      );
+      } =
+        await import(
+          "lightweight-charts"
+        );
 
       if (cancelled) {
         return;
@@ -893,7 +1039,7 @@ export default function CandlestickChart({
                 bar.timestamp,
               ).getTime() / 1000,
             ) as import(
-            "lightweight-charts"
+              "lightweight-charts"
             ).UTCTimestamp,
         );
 
@@ -905,43 +1051,58 @@ export default function CandlestickChart({
         key: string,
       ): {
         time: import(
-        "lightweight-charts"
+          "lightweight-charts"
         ).UTCTimestamp;
+
         value: number;
       }[] {
         return bars
-          .map((bar, index) => {
-            const raw =
-              bar.indicators[key];
+          .map(
+            (
+              bar,
+              index,
+            ) => {
+              const raw =
+                bar.indicators[
+                  key
+                ];
 
-            if (
-              raw === null ||
-              raw === undefined
-            ) {
-              return null;
-            }
+              if (
+                raw === null ||
+                raw === undefined
+              ) {
+                return null;
+              }
 
-            const value =
-              Number(raw);
+              const value =
+                Number(raw);
 
-            if (
-              !Number.isFinite(value)
-            ) {
-              return null;
-            }
+              if (
+                !Number.isFinite(
+                  value,
+                )
+              ) {
+                return null;
+              }
 
-            return {
-              time: timestamps[index],
-              value,
-            };
-          })
+              return {
+                time:
+                  timestamps[
+                    index
+                  ],
+
+                value,
+              };
+            },
+          )
           .filter(
             (
               item,
             ): item is {
               time: import(
-              "lightweight-charts"
+                "lightweight-charts"
               ).UTCTimestamp;
+
               value: number;
             } =>
               item !== null,
@@ -954,17 +1115,20 @@ export default function CandlestickChart({
 
       Object.values(
         indicatorSeriesRef.current,
-      ).forEach((series) => {
-        try {
-          mainChart.removeSeries(
-            series,
-          );
-        } catch {
-          // Ignore chart lifecycle race.
-        }
-      });
+      ).forEach(
+        (series) => {
+          try {
+            mainChart.removeSeries(
+              series,
+            );
+          } catch {
+            // Ignore chart lifecycle race.
+          }
+        },
+      );
 
-      indicatorSeriesRef.current = {};
+      indicatorSeriesRef.current =
+        {};
 
       /* ========================================================
          CREATE MAIN CHART LINE
@@ -978,10 +1142,17 @@ export default function CandlestickChart({
         const series =
           mainChart.addLineSeries({
             color,
+
             lineWidth,
-            priceLineVisible: false,
-            lastValueVisible: false,
-            crosshairMarkerVisible: true,
+
+            priceLineVisible:
+              false,
+
+            lastValueVisible:
+              false,
+
+            crosshairMarkerVisible:
+              true,
           });
 
         indicatorSeriesRef.current[
@@ -1228,26 +1399,27 @@ export default function CandlestickChart({
          OSCILLATOR IDS
          ======================================================== */
 
-      const oscillatorIds: IndicatorId[] = [
-        "rsi",
-        "macd",
-        "atr",
-        "stochastic",
-        "williamsR",
-        "cci",
-        "roc",
-        "bollingerWidth",
-        "bollingerPercent",
-        "atrPercent",
-        "adx",
-        "obv",
-        "mfi",
-        "volumeSma20",
-        "return1",
-        "return5",
-        "return20",
-        "highLowRange",
-      ];
+      const oscillatorIds:
+        IndicatorId[] = [
+          "rsi",
+          "macd",
+          "atr",
+          "stochastic",
+          "williamsR",
+          "cci",
+          "roc",
+          "bollingerWidth",
+          "bollingerPercent",
+          "atrPercent",
+          "adx",
+          "obv",
+          "mfi",
+          "volumeSma20",
+          "return1",
+          "return5",
+          "return20",
+          "highLowRange",
+        ];
 
       const selectedOscillators =
         oscillatorIds.filter(
@@ -1264,7 +1436,9 @@ export default function CandlestickChart({
       Object.values(
         oscillatorChartsRef.current,
       ).forEach(
-        (oscillatorChart) => {
+        (
+          oscillatorChart,
+        ) => {
           try {
             oscillatorChart.remove();
           } catch {
@@ -1292,12 +1466,15 @@ export default function CandlestickChart({
 
         const container =
           oscillatorContainersRef.current[
-          id
+            id
           ];
 
         if (!container) {
           continue;
         }
+
+        const chartTheme =
+          getChartTheme();
 
         const oscillatorChart =
           createChart(
@@ -1319,7 +1496,7 @@ export default function CandlestickChart({
                 },
 
                 textColor:
-                  "#64748b",
+                  chartTheme.textMuted,
 
                 fontFamily:
                   "IBM Plex Mono, ui-monospace, SFMono-Regular, monospace",
@@ -1328,26 +1505,34 @@ export default function CandlestickChart({
               grid: {
                 vertLines: {
                   color:
-                    "rgba(255,255,255,0.025)",
+                    chartTheme.grid,
                 },
 
                 horzLines: {
                   color:
-                    "rgba(255,255,255,0.025)",
+                    chartTheme.grid,
                 },
               },
 
+              /*
+               * IMPORTANT:
+               *
+               * These previously used hardcoded white borders.
+               *
+               * They now use the theme token so the oscillator
+               * automatically adapts to dark/light mode.
+               */
               rightPriceScale: {
                 borderColor:
-                  "rgba(255,255,255,0.05)",
+                  chartTheme.border,
 
                 textColor:
-                  "#64748b",
+                  chartTheme.textMuted,
               },
 
               timeScale: {
                 borderColor:
-                  "rgba(255,255,255,0.05)",
+                  chartTheme.border,
 
                 timeVisible:
                   true,
@@ -1364,14 +1549,20 @@ export default function CandlestickChart({
 
               handleScroll: {
                 mouseWheel: true,
+
                 pressedMouseMove: true,
+
                 horzTouchDrag: true,
+
                 vertTouchDrag: true,
               },
 
               handleScale: {
-                axisPressedMouseMove: true,
+                axisPressedMouseMove:
+                  true,
+
                 mouseWheel: true,
+
                 pinch: true,
               },
             },
@@ -1379,37 +1570,39 @@ export default function CandlestickChart({
 
         oscillatorChartsRef.current[
           id
-        ] = oscillatorChart;
+        ] =
+          oscillatorChart;
 
         oscillatorSeriesRef.current[
           id
         ] = [];
 
-        /*
-         * IMPORTANT:
-         *
-         * createOscillatorLine MUST remain inside this loop
-         * because it depends on both:
-         *
-         *   1. oscillatorChart
-         *   2. id
-         *
-         * This fixes the "Cannot find name createOscillatorLine"
-         * and "Cannot find name id" TypeScript errors.
-         */
+        /* ======================================================
+           CREATE OSCILLATOR LINE
+           ====================================================== */
 
         function createOscillatorLine(
           color: string,
           width: 1 | 2 = 2,
         ) {
           const series =
-            oscillatorChart.addLineSeries({
-              color,
-              lineWidth: width,
-              priceLineVisible: false,
-              lastValueVisible: false,
-              crosshairMarkerVisible: true,
-            });
+            oscillatorChart.addLineSeries(
+              {
+                color,
+
+                lineWidth:
+                  width,
+
+                priceLineVisible:
+                  false,
+
+                lastValueVisible:
+                  false,
+
+                crosshairMarkerVisible:
+                  true,
+              },
+            );
 
           oscillatorSeriesRef.current[
             id
@@ -1451,6 +1644,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 70,
               }),
             ),
@@ -1460,6 +1654,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 30,
               }),
             ),
@@ -1517,6 +1712,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 0,
               }),
             ),
@@ -1545,7 +1741,10 @@ export default function CandlestickChart({
            ATR %
            ====================================================== */
 
-        if (id === "atrPercent") {
+        if (
+          id ===
+          "atrPercent"
+        ) {
           const series =
             createOscillatorLine(
               "#fb923c",
@@ -1625,6 +1824,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 80,
               }),
             ),
@@ -1634,6 +1834,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 20,
               }),
             ),
@@ -1676,6 +1877,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: -20,
               }),
             ),
@@ -1685,6 +1887,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: -80,
               }),
             ),
@@ -1730,6 +1933,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 0,
               }),
             ),
@@ -1739,6 +1943,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 100,
               }),
             ),
@@ -1748,6 +1953,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: -100,
               }),
             ),
@@ -1781,6 +1987,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 0,
               }),
             ),
@@ -1838,6 +2045,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 0.5,
               }),
             ),
@@ -1940,6 +2148,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 80,
               }),
             ),
@@ -1949,6 +2158,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 20,
               }),
             ),
@@ -1986,29 +2196,33 @@ export default function CandlestickChart({
           id === "return20"
         ) {
           const keyMap: Record<
-            "return1" |
-            "return5" |
-            "return20",
+            | "return1"
+            | "return5"
+            | "return20",
             string
           > = {
             return1:
               "RETURN_1",
+
             return5:
               "RETURN_5",
+
             return20:
               "RETURN_20",
           };
 
           const colorMap: Record<
-            "return1" |
-            "return5" |
-            "return20",
+            | "return1"
+            | "return5"
+            | "return20",
             string
           > = {
             return1:
               "#38bdf8",
+
             return5:
               "#a78bfa",
+
             return20:
               "#f59e0b",
           };
@@ -2035,6 +2249,7 @@ export default function CandlestickChart({
             timestamps.map(
               (time) => ({
                 time,
+
                 value: 0,
               }),
             ),
@@ -2064,18 +2279,25 @@ export default function CandlestickChart({
         mainChart.timeScale();
 
       const syncOscillators = (
-        range: import(
-          "lightweight-charts"
-        ).LogicalRange | null,
+        range:
+          | import(
+              "lightweight-charts"
+            ).LogicalRange
+          | null,
       ) => {
-        if (!range || cancelled) {
+        if (
+          !range ||
+          cancelled
+        ) {
           return;
         }
 
         Object.values(
           oscillatorChartsRef.current,
         ).forEach(
-          (oscillatorChart) => {
+          (
+            oscillatorChart,
+          ) => {
             try {
               oscillatorChart
                 .timeScale()
@@ -2093,15 +2315,16 @@ export default function CandlestickChart({
         syncOscillators,
       );
 
-      unsubscribeTimeScale = () => {
-        try {
-          mainTimeScale.unsubscribeVisibleLogicalRangeChange(
-            syncOscillators,
-          );
-        } catch {
-          // Chart may already be disposed.
-        }
-      };
+      unsubscribeTimeScale =
+        () => {
+          try {
+            mainTimeScale.unsubscribeVisibleLogicalRangeChange(
+              syncOscillators,
+            );
+          } catch {
+            // Chart may already be disposed.
+          }
+        };
 
       const currentRange =
         mainTimeScale.getVisibleLogicalRange();
@@ -2119,10 +2342,13 @@ export default function CandlestickChart({
       Object.entries(
         oscillatorChartsRef.current,
       ).forEach(
-        ([oscillatorId, oscillatorChart]) => {
+        ([
+          oscillatorId,
+          oscillatorChart,
+        ]) => {
           const container =
             oscillatorContainersRef.current[
-            oscillatorId
+              oscillatorId
             ];
 
           if (!container) {
@@ -2130,20 +2356,22 @@ export default function CandlestickChart({
           }
 
           const observer =
-            new ResizeObserver(() => {
-              if (cancelled) {
-                return;
-              }
+            new ResizeObserver(
+              () => {
+                if (cancelled) {
+                  return;
+                }
 
-              try {
-                oscillatorChart.resize(
-                  container.clientWidth,
-                  130,
-                );
-              } catch {
-                // Chart was disposed during lifecycle transition.
-              }
-            });
+                try {
+                  oscillatorChart.resize(
+                    container.clientWidth,
+                    130,
+                  );
+                } catch {
+                  // Chart was disposed during lifecycle transition.
+                }
+              },
+            );
 
           observer.observe(
             container,
@@ -2162,21 +2390,6 @@ export default function CandlestickChart({
       } catch {
         // Ignore disposed chart.
       }
-
-      return () => {
-        try {
-          mainTimeScale.unsubscribeVisibleLogicalRangeChange(
-            syncOscillators,
-          );
-        } catch {
-          // Ignore disposed chart.
-        }
-
-        oscillatorResizeObservers.forEach(
-          (observer) =>
-            observer.disconnect(),
-        );
-      };
     }
 
     void renderIndicators();
@@ -2188,9 +2401,13 @@ export default function CandlestickChart({
          STOP TIME-SCALE LISTENER
          ====================================================== */
 
-      if (unsubscribeTimeScale) {
+      if (
+        unsubscribeTimeScale
+      ) {
         unsubscribeTimeScale();
-        unsubscribeTimeScale = null;
+
+        unsubscribeTimeScale =
+          null;
       }
 
       /* ======================================================
@@ -2207,7 +2424,8 @@ export default function CandlestickChart({
         },
       );
 
-      oscillatorResizeObservers = [];
+      oscillatorResizeObservers =
+        [];
 
       /* ======================================================
          REMOVE OSCILLATOR CHARTS
@@ -2216,7 +2434,9 @@ export default function CandlestickChart({
       Object.values(
         oscillatorChartsRef.current,
       ).forEach(
-        (oscillatorChart) => {
+        (
+          oscillatorChart,
+        ) => {
           try {
             oscillatorChart.remove();
           } catch {
@@ -2241,15 +2461,17 @@ export default function CandlestickChart({
       if (currentMainChart) {
         Object.values(
           indicatorSeriesRef.current,
-        ).forEach((series) => {
-          try {
-            currentMainChart.removeSeries(
-              series,
-            );
-          } catch {
-            // Ignore disposed charts.
-          }
-        });
+        ).forEach(
+          (series) => {
+            try {
+              currentMainChart.removeSeries(
+                series,
+              );
+            } catch {
+              // Ignore disposed charts.
+            }
+          },
+        );
       }
 
       indicatorSeriesRef.current =
@@ -2261,15 +2483,139 @@ export default function CandlestickChart({
   ]);
 
   /* ============================================================
+     UPDATE CHART THEME LIVE
+     ============================================================ */
+
+  useEffect(() => {
+    function updateChartTheme() {
+      const theme =
+        getChartTheme();
+
+      /*
+       * Main chart
+       */
+      chartRef.current?.applyOptions(
+        {
+          layout: {
+            textColor:
+              theme.text,
+          },
+
+          grid: {
+            vertLines: {
+              color:
+                theme.grid,
+            },
+
+            horzLines: {
+              color:
+                theme.grid,
+            },
+          },
+
+          rightPriceScale: {
+            borderColor:
+              theme.border,
+
+            textColor:
+              theme.text,
+          },
+
+          timeScale: {
+            borderColor:
+              theme.border,
+          },
+
+          crosshair: {
+            vertLine: {
+              color:
+                theme.crosshair,
+
+              labelBackgroundColor:
+                theme.crosshairLabel,
+            },
+
+            horzLine: {
+              color:
+                theme.crosshair,
+
+              labelBackgroundColor:
+                theme.crosshairLabel,
+            },
+          },
+        },
+      );
+
+      /*
+       * Oscillator charts
+       */
+      Object.values(
+        oscillatorChartsRef.current,
+      ).forEach(
+        (chart) => {
+          chart.applyOptions(
+            {
+              layout: {
+                textColor:
+                  theme.textMuted,
+              },
+
+              grid: {
+                vertLines: {
+                  color:
+                    theme.grid,
+                },
+
+                horzLines: {
+                  color:
+                    theme.grid,
+                },
+              },
+
+              rightPriceScale: {
+                borderColor:
+                  theme.border,
+
+                textColor:
+                  theme.textMuted,
+              },
+
+              timeScale: {
+                borderColor:
+                  theme.border,
+              },
+            },
+          );
+        },
+      );
+    }
+
+    window.addEventListener(
+      "traderai-theme-change",
+      updateChartTheme,
+    );
+
+    return () =>
+      window.removeEventListener(
+        "traderai-theme-change",
+        updateChartTheme,
+      );
+  }, []);
+
+  /* ============================================================
      LIVE PRICE LINE
      ============================================================ */
 
   useEffect(() => {
-    if (!candleSeriesRef.current) {
+    if (
+      !candleSeriesRef.current
+    ) {
       return;
     }
 
-    if (priceLineRef.current) {
+    if (
+      priceLineRef.current
+    ) {
       try {
         candleSeriesRef.current.removePriceLine(
           priceLineRef.current,
@@ -2328,13 +2674,13 @@ export default function CandlestickChart({
       (current) =>
         current.includes(id)
           ? current.filter(
-            (item) =>
-              item !== id,
-          )
+              (item) =>
+                item !== id,
+            )
           : [
-            ...current,
-            id,
-          ],
+              ...current,
+              id,
+            ],
     );
   }
 
@@ -2351,44 +2697,44 @@ export default function CandlestickChart({
   const latestBar =
     history?.bars?.length
       ? [
-        ...history.bars,
-      ].sort(
-        (a, b) =>
-          new Date(
-            b.timestamp,
-          ).getTime() -
-          new Date(
-            a.timestamp,
-          ).getTime(),
-      )[0]
+          ...history.bars,
+        ].sort(
+          (a, b) =>
+            new Date(
+              b.timestamp,
+            ).getTime() -
+            new Date(
+              a.timestamp,
+            ).getTime(),
+        )[0]
       : null;
 
   const latestClose =
     latestBar
       ? Number(
-        latestBar.close,
-      )
+          latestBar.close,
+        )
       : null;
 
   const latestOpen =
     latestBar
       ? Number(
-        latestBar.open,
-      )
+          latestBar.open,
+        )
       : null;
 
   const latestHigh =
     latestBar
       ? Number(
-        latestBar.high,
-      )
+          latestBar.high,
+        )
       : null;
 
   const latestLow =
     latestBar
       ? Number(
-        latestBar.low,
-      )
+          latestBar.low,
+        )
       : null;
 
   const latestVolume =
@@ -2400,7 +2746,7 @@ export default function CandlestickChart({
     latestClose !== null &&
     latestOpen !== null &&
     latestClose >=
-    latestOpen;
+      latestOpen;
 
   /* ============================================================
      FORMATTING
@@ -2474,7 +2820,7 @@ export default function CandlestickChart({
   }
 
   /* ============================================================
-     SELECTED OSCILLATORS FOR RENDERING
+     SELECTED OSCILLATORS
      ============================================================ */
 
   const selectedOscillators =
@@ -2492,6 +2838,10 @@ export default function CandlestickChart({
 
   return (
     <section className="glass-panel relative w-full overflow-hidden p-5 lg:col-span-2">
+      {/* =======================================================
+          SUBTLE AMBIENT ACCENTS
+      ======================================================= */}
+
       <div className="pointer-events-none absolute -right-32 -top-32 h-80 w-80 rounded-full bg-emerald-500/10 blur-3xl" />
 
       <div className="pointer-events-none absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-cyan-400/[0.06] blur-3xl" />
@@ -2528,12 +2878,12 @@ export default function CandlestickChart({
 
               {currentPrice !==
                 null && (
-                  <span className="mono-num text-lg font-medium text-cyan-300">
-                    {formatPrice(
-                      currentPrice,
-                    )}
-                  </span>
-                )}
+                <span className="mono-num text-lg font-medium text-cyan-300">
+                  {formatPrice(
+                    currentPrice,
+                  )}
+                </span>
+              )}
             </div>
 
             <p className="mt-1 text-xs text-gray-500">
@@ -2547,7 +2897,7 @@ export default function CandlestickChart({
               TIMEFRAME SELECTOR
           ================================================= */}
 
-          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-1 backdrop-blur-md">
+          <div className="tr-chart-control flex flex-wrap items-center gap-1 rounded-xl border p-1 backdrop-blur-md">
             {PERIODS.map(
               (p) => {
                 const active =
@@ -2565,13 +2915,14 @@ export default function CandlestickChart({
                         p.value,
                       )
                     }
-                    className={`relative rounded-lg px-3 py-1.5 text-[11px] font-medium transition-all duration-200 ${active
-                        ? "bg-emerald-500/15 text-emerald-300 shadow-[0_0_20px_rgba(59,130,246,0.12)]"
-                        : "text-gray-500 hover:bg-white/[0.05] hover:text-gray-200"
-                      }`}
+                    className={`tr-chart-control relative rounded-lg px-3 py-1.5 text-[11px] font-medium ${
+                      active
+                        ? "active"
+                        : ""
+                    }`}
                   >
                     {active && (
-                      <span className="absolute inset-0 rounded-lg border border-emerald-400/20" />
+                      <span className="pointer-events-none absolute inset-0 rounded-lg border border-emerald-400/20" />
                     )}
 
                     <span className="relative">
@@ -2664,7 +3015,7 @@ export default function CandlestickChart({
                       !open,
                   )
                 }
-                className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2 text-[11px] text-gray-300 backdrop-blur-md transition hover:border-emerald-400/30 hover:bg-emerald-400/[0.06]"
+                className="tr-chart-control flex items-center gap-2 rounded-xl border px-3 py-2 text-[11px] backdrop-blur-md"
               >
                 <span>
                   Indicators
@@ -2672,12 +3023,12 @@ export default function CandlestickChart({
 
                 {selectedIndicators.length >
                   0 && (
-                    <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[9px] text-emerald-300">
-                      {
-                        selectedIndicators.length
-                      }
-                    </span>
-                  )}
+                  <span className="rounded-full bg-emerald-400/15 px-1.5 py-0.5 text-[9px] text-emerald-300">
+                    {
+                      selectedIndicators.length
+                    }
+                  </span>
+                )}
 
                 <span className="text-gray-600">
                   {indicatorMenuOpen
@@ -2687,8 +3038,8 @@ export default function CandlestickChart({
               </button>
 
               {indicatorMenuOpen && (
-                <div className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border border-white/10 bg-[#0a0e15]/95 shadow-2xl shadow-black/50 backdrop-blur-2xl">
-                  <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3">
+                <div className="tr-chart-menu absolute right-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-2xl">
+                  <div className="tr-chart-divider flex items-center justify-between border-b px-4 py-3">
                     <div>
                       <p className="text-xs font-medium text-white">
                         Indicators
@@ -2763,26 +3114,29 @@ export default function CandlestickChart({
                                       indicator.id,
                                     )
                                   }
-                                  className={`group flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${active
+                                  className={`group flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition ${
+                                    active
                                       ? "bg-emerald-400/[0.07]"
                                       : "hover:bg-white/[0.035]"
-                                    }`}
+                                  }`}
                                 >
                                   <span
-                                    className={`flex h-4 w-4 items-center justify-center rounded border text-[9px] ${active
+                                    className={`flex h-4 w-4 items-center justify-center rounded border text-[9px] ${
+                                      active
                                         ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-300"
                                         : "border-white/10 text-transparent"
-                                      }`}
+                                    }`}
                                   >
                                     ✓
                                   </span>
 
                                   <span className="min-w-0 flex-1">
                                     <span
-                                      className={`block text-[11px] ${active
+                                      className={`block text-[11px] ${
+                                        active
                                           ? "text-white"
                                           : "text-gray-400"
-                                        }`}
+                                      }`}
                                     >
                                       {
                                         indicator.label
@@ -2797,10 +3151,11 @@ export default function CandlestickChart({
                                   </span>
 
                                   <span
-                                    className={`rounded-full px-1.5 py-0.5 text-[8px] ${indicator.overlay
+                                    className={`rounded-full px-1.5 py-0.5 text-[8px] ${
+                                      indicator.overlay
                                         ? "bg-emerald-400/10 text-emerald-400/70"
                                         : "bg-cyan-400/10 text-cyan-400/70"
-                                      }`}
+                                    }`}
                                   >
                                     {indicator.overlay
                                       ? "CHART"
@@ -2819,64 +3174,70 @@ export default function CandlestickChart({
             </div>
           </div>
 
-          {/* Selected indicator pills */}
+          {/* ===================================================
+              SELECTED INDICATOR PILLS
+          =================================================== */}
 
           {selectedIndicators.length >
             0 && (
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {selectedIndicators.map(
-                  (id) => {
-                    const indicator =
-                      INDICATORS.find(
-                        (
-                          item,
-                        ) =>
-                          item.id ===
-                          id,
-                      );
-
-                    if (!indicator) {
-                      return null;
-                    }
-
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() =>
-                          toggleIndicator(
-                            id,
-                          )
-                        }
-                        className="group flex items-center gap-1.5 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-2.5 py-1 text-[9px] text-emerald-300 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300"
-                      >
-                        {
-                          indicator.label
-                        }
-
-                        <span className="text-emerald-400/40 group-hover:text-red-400">
-                          ×
-                        </span>
-                      </button>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {selectedIndicators.map(
+                (id) => {
+                  const indicator =
+                    INDICATORS.find(
+                      (
+                        item,
+                      ) =>
+                        item.id ===
+                        id,
                     );
-                  },
-                )}
-              </div>
-            )}
+
+                  if (!indicator) {
+                    return null;
+                  }
+
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() =>
+                        toggleIndicator(
+                          id,
+                        )
+                      }
+                      className="group flex items-center gap-1.5 rounded-full border border-emerald-400/15 bg-emerald-400/[0.06] px-2.5 py-1 text-[9px] text-emerald-300 transition hover:border-red-400/20 hover:bg-red-400/[0.06] hover:text-red-300"
+                    >
+                      {
+                        indicator.label
+                      }
+
+                      <span className="text-emerald-400/40 group-hover:text-red-400">
+                        ×
+                      </span>
+                    </button>
+                  );
+                },
+              )}
+            </div>
+          )}
         </div>
 
         {/* =====================================================
             MAIN CHART + OSCILLATORS
         ===================================================== */}
 
-        <div className="relative mt-5 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#06090e]/80 shadow-inner shadow-black/20">
+        <div className="tr-chart-surface relative mt-5 overflow-hidden rounded-2xl border shadow-inner">
+          {/* Top chart accent */}
+
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-px bg-gradient-to-r from-transparent via-emerald-400/40 to-transparent" />
 
-          {/* Loading */}
+          {/* ===================================================
+              LOADING
+          =================================================== */}
 
           {loading && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#06090e]/80 backdrop-blur-sm">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
+            <div className="tr-chart-overlay absolute inset-0 z-20 flex flex-col items-center justify-center backdrop-blur-sm">
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-black/10 border-t-emerald-500 dark:border-white/10 dark:border-t-emerald-400" />
 
               <p className="mt-4 text-xs text-gray-500">
                 Loading market
@@ -2890,11 +3251,13 @@ export default function CandlestickChart({
             </div>
           )}
 
-          {/* Error */}
+          {/* ===================================================
+              ERROR
+          =================================================== */}
 
           {!loading &&
             error && (
-              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#06090e]/90 px-6 text-center backdrop-blur-sm">
+              <div className="tr-chart-overlay absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center backdrop-blur-sm">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full border border-red-400/20 bg-red-400/10 text-red-400">
                   !
                 </div>
@@ -2910,15 +3273,17 @@ export default function CandlestickChart({
               </div>
             )}
 
-          {/* Empty */}
+          {/* ===================================================
+              EMPTY
+          =================================================== */}
 
           {!loading &&
             !error &&
             history &&
             history.bars
               .length ===
-            0 && (
-              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#06090e]/90 text-center backdrop-blur-sm">
+              0 && (
+              <div className="tr-chart-overlay absolute inset-0 z-20 flex flex-col items-center justify-center text-center backdrop-blur-sm">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-gray-500">
                   —
                 </div>
@@ -2941,7 +3306,7 @@ export default function CandlestickChart({
 
           <div
             ref={containerRef}
-            className="h-[420px] w-full"
+            className="h-[clamp(300px,55vw,420px)] w-full min-w-0"
           />
 
           {/* ===================================================
@@ -2954,7 +3319,7 @@ export default function CandlestickChart({
                 key={
                   indicator.id
                 }
-                className="border-t border-white/[0.05] bg-[#05080d]/70"
+                className="tr-chart-panel tr-chart-divider border-t"
               >
                 <div className="flex items-center justify-between px-3 pt-2">
                   <div className="flex items-center gap-2">
@@ -2979,7 +3344,7 @@ export default function CandlestickChart({
                     ] =
                       element;
                   }}
-                  className="h-[130px] w-full"
+                  className="h-[clamp(105px,18vw,130px)] w-full min-w-0"
                 />
               </div>
             ),
@@ -2991,7 +3356,7 @@ export default function CandlestickChart({
         ===================================================== */}
 
         {history && (
-          <div className="mt-5 flex flex-col gap-3 border-t border-white/[0.06] pt-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="tr-chart-divider mt-5 flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap gap-x-5 gap-y-2 text-[10px] uppercase tracking-wider text-gray-600">
               <span>
                 Bars{" "}
@@ -3022,18 +3387,18 @@ export default function CandlestickChart({
 
               {history.bars[0]
                 ?.provider_symbol && (
-                  <span>
-                    Provider
-                    symbol{" "}
-                    <span className="mono-num ml-1 text-gray-400">
-                      {
-                        history
-                          .bars[0]
-                          .provider_symbol
-                      }
-                    </span>
+                <span>
+                  Provider
+                  symbol{" "}
+                  <span className="mono-num ml-1 text-gray-400">
+                    {
+                      history
+                        .bars[0]
+                        .provider_symbol
+                    }
                   </span>
-                )}
+                </span>
+              )}
             </div>
 
             {latestBar && (
@@ -3053,7 +3418,7 @@ export default function CandlestickChart({
             TECHNICAL ANALYSIS SUMMARY
         ===================================================== */}
 
-        <div className="mt-4 border-t border-white/[0.06] pt-4">
+        <div className="tr-chart-divider mt-4 border-t pt-4">
           <TechnicalAnalysis
             history={history}
           />
@@ -3073,8 +3438,12 @@ function ChartStat({
   accent,
 }: {
   label: string;
+
   value: string;
-  accent?: "green" | "red";
+
+  accent?:
+    | "green"
+    | "red";
 }) {
   const accentClass =
     accent === "green"
@@ -3084,7 +3453,7 @@ function ChartStat({
         : "text-gray-200";
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.025] px-3 py-2.5 backdrop-blur-md transition-colors hover:bg-white/[0.04]">
+    <div className="tr-chart-stat rounded-xl border px-3 py-2.5 backdrop-blur-md">
       <p className="eyebrow">
         {label}
       </p>

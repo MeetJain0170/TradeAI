@@ -11,16 +11,20 @@ type ItemState = {
 
 function formatNumber(value: string | number | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
+
   const number = Number(value);
-  if (Number.isNaN(number)) return String(value);
-  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(number);
+
+  return Number.isNaN(number)
+    ? String(value)
+    : new Intl.NumberFormat("en-IN", {
+      maximumFractionDigits: 2,
+    }).format(number);
 }
 
 function WatchlistCard({
   symbol,
   state,
   change,
-  positive,
   isSelected,
   onSelect,
   onRemove,
@@ -28,258 +32,110 @@ function WatchlistCard({
   symbol: string;
   state: ItemState | undefined;
   change: number | null;
-  positive: boolean;
   isSelected: boolean;
   onSelect: () => void;
   onRemove: () => void;
 }) {
+  const positive = change !== null && change > 0;
   const negative = change !== null && change < 0;
-  const neutral = change === null || change === 0;
 
-  const trendBorder = positive
-    ? "border-emerald-400/25"
+  const trendClass = positive
+    ? "tr-watch-positive"
     : negative
-      ? "border-rose-400/25"
-      : "border-white/[0.08]";
-
-  const trendBackground = positive
-    ? "bg-emerald-400/[0.035]"
-    : negative
-      ? "bg-rose-400/[0.035]"
-      : "bg-white/[0.025]";
-
-  const trendGlow = positive
-    ? "hover:shadow-[0_8px_30px_-18px_rgba(52,211,153,0.5)]"
-    : negative
-      ? "hover:shadow-[0_8px_30px_-18px_rgba(251,113,133,0.45)]"
-      : "hover:shadow-[0_8px_30px_-18px_rgba(255,255,255,0.12)]";
+      ? "tr-watch-negative"
+      : "tr-watch-neutral";
 
   return (
     <div
-      className={`tr-panel tr-panel-hover group relative overflow-hidden p-4 transition-all duration-200 ${isSelected
-          ? `border-emerald-400/35 ${trendBackground}`
-          : `${trendBorder} ${trendBackground}`
-        } ${trendGlow}`}
+      className={`tr-watch-card tr-panel-hover group relative ${trendClass} ${isSelected ? "tr-watch-selected" : ""
+        }`}
     >
-      {/* Very subtle trend accent */}
-      {!neutral && (
-        <div
-          className={`pointer-events-none absolute left-0 top-0 h-full w-[2px] ${positive ? "bg-emerald-400/60" : "bg-rose-400/60"
-            }`}
-        />
-      )}
-
       <button
         type="button"
         onClick={onSelect}
-        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/30"
+        className="block h-full w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/30"
       >
-        {/* =========================================================
-            HEADER
-        ========================================================= */}
-        <div className="flex items-start justify-between gap-2 pr-5">
-          <div className="min-w-0">
-            <p className="mono-num truncate text-xs font-semibold tracking-wide text-white/85">
-              {symbol}
-            </p>
+        <div className="flex h-full flex-col p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${positive
+                  ? "bg-emerald-400"
+                  : negative
+                    ? "bg-rose-400"
+                    : "bg-white/25"
+                  } ${state?.loading ? "animate-pulse" : ""}`}
+              />
 
-            {isSelected && (
-              <div className="mt-1 flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                <span className="text-[8px] uppercase tracking-wider text-emerald-300/60">
-                  Selected
-                </span>
-              </div>
-            )}
-          </div>
-
-          {state?.quote?.exchange && (
-            <span className="rounded border border-white/[0.06] bg-white/[0.02] px-1.5 py-0.5 text-[8px] uppercase tracking-wider text-white/25">
-              {state.quote.exchange}
-            </span>
-          )}
-        </div>
-
-        {/* =========================================================
-            LOADING
-        ========================================================= */}
-        {state?.loading && (
-          <div className="mt-5">
-            <div className="tr-skeleton h-6 w-20 rounded-md" />
-            <div className="tr-skeleton mt-2 h-3 w-12 rounded" />
-          </div>
-        )}
-
-        {/* =========================================================
-            ERROR
-        ========================================================= */}
-        {!state?.loading && state?.error && (
-          <div className="mt-4">
-            <div className="flex items-center gap-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-
-              <p className="text-[10px] uppercase tracking-wider text-rose-300/75">
-                Unavailable
+              <p className="mono-num truncate text-[10px] font-semibold tracking-wide text-white/80">
+                {symbol}
               </p>
             </div>
 
-            <p className="mt-1 text-[9px] text-white/20">
-              Market data unavailable
-            </p>
+            {isSelected && (
+              <span className="shrink-0 text-[7px] font-medium uppercase tracking-widest text-emerald-300/70">
+                Selected
+              </span>
+            )}
           </div>
-        )}
 
-        {/* =========================================================
-            PRICE + TREND
-        ========================================================= */}
-        {!state?.loading && !state?.error && state?.quote && (
-          <div className="mt-4">
-            <p className="mono-num text-xl font-semibold tracking-tight text-white">
-              {formatNumber(state.quote.price)}
-            </p>
+          {state?.quote ? (
+            <div className="mt-auto flex items-end justify-between gap-2 pt-3">
+              <p className="mono-num text-[17px] font-semibold tracking-tight text-white">
+                {formatNumber(state.quote.price)}
+              </p>
 
-            {change !== null && (
-              <div className="mt-1.5 flex items-center gap-2">
-                {/* Proper SVG trend arrow */}
-                <span
-                  className={`flex h-5 w-5 items-center justify-center rounded-md ${positive
-                      ? "bg-emerald-400/10 text-emerald-400"
-                      : negative
-                        ? "bg-rose-400/10 text-rose-400"
-                        : "bg-white/[0.05] text-white/40"
-                    }`}
-                >
-                  {positive ? (
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M5 19L19 5"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M10 5H19V14"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  ) : negative ? (
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M5 5L19 19"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                      />
-                      <path
-                        d="M10 19H19V10"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  ) : (
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      xmlns="http://www.w3.org/2000/svg"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M5 12H19"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                  )}
-                </span>
-
-                <span
-                  className={`mono-num text-[11px] font-medium ${positive
+              {change !== null && (
+                <div className="text-right">
+                  <p
+                    className={`mono-num text-[10px] font-semibold ${positive
                       ? "text-emerald-400"
                       : negative
                         ? "text-rose-400"
                         : "text-white/40"
-                    }`}
-                >
-                  {positive ? "+" : ""}
-                  {formatNumber(change)}
-                </span>
-              </div>
-            )}
+                      }`}
+                  >
+                    {positive ? "+" : ""}
+                    {formatNumber(change)}
+                  </p>
 
-            {state.quote.name && (
-              <p className="mt-3 truncate text-[10px] text-white/25">
-                {state.quote.name}
-              </p>
-            )}
-          </div>
-        )}
+                  <p
+                    className={`mono-num mt-0.5 text-[7px] uppercase tracking-wider ${positive
+                      ? "text-emerald-400/55"
+                      : negative
+                        ? "text-rose-400/55"
+                        : "text-white/25"
+                      }`}
+                  >
+                    {positive ? "Up" : negative ? "Down" : "Flat"}
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : state?.loading ? (
+            <div className="mt-auto flex items-end justify-between pt-3">
+              <div className="tr-skeleton h-5 w-20 rounded-md" />
+              <div className="tr-skeleton h-2.5 w-8 rounded" />
+            </div>
+          ) : (
+            <p className="mt-auto pt-3 text-[9px] text-rose-300/70">
+              Data unavailable
+            </p>
+          )}
+
+          <div className="mt-2.5 h-px w-full bg-white/[0.05]" />
+        </div>
       </button>
 
-      {/* ===========================================================
-          REMOVE
-      =========================================================== */}
       <button
         type="button"
         onClick={onRemove}
-        className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-md text-[10px] text-white/20 opacity-0 transition-all duration-150 hover:bg-rose-400/[0.07] hover:text-rose-300 group-hover:opacity-100 focus-visible:opacity-100"
+        className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-md text-[11px] text-white/20 opacity-0 transition-all duration-150 hover:bg-rose-400/[0.07] hover:text-rose-300 group-hover:opacity-100 focus-visible:opacity-100"
         title="Remove from watchlist"
         aria-label={`Remove ${symbol} from watchlist`}
       >
         ×
       </button>
-
-      {/* ===========================================================
-          FOOTER
-      =========================================================== */}
-      <div className="mt-4 flex items-center justify-between border-t border-white/[0.05] pt-3">
-        <span className="eyebrow text-[8px]">
-          {state?.quote?.provider ?? "Market API"}
-        </span>
-
-        {state?.quote && (
-          <span
-            className={`flex items-center gap-1.5 text-[8px] uppercase tracking-wider ${positive
-                ? "text-emerald-400/65"
-                : negative
-                  ? "text-rose-400/65"
-                  : "text-white/30"
-              }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${positive
-                  ? "bg-emerald-400"
-                  : negative
-                    ? "bg-rose-400"
-                    : "bg-white/30"
-                }`}
-            />
-
-            Live
-          </span>
-        )}
-      </div>
     </div>
   );
 }
@@ -304,6 +160,7 @@ export default function Watchlist({
     async function loadAll() {
       setItems((previous) => {
         const next = { ...previous };
+
         for (const symbol of symbols) {
           next[symbol] = {
             quote: next[symbol]?.quote ?? null,
@@ -311,17 +168,24 @@ export default function Watchlist({
             error: null,
           };
         }
+
         return next;
       });
 
       for (const symbol of symbols) {
         if (cancelled) return;
+
         try {
           const data = await fetchQuote(symbol);
+
           if (!cancelled) {
             setItems((previous) => ({
               ...previous,
-              [symbol]: { quote: data, loading: false, error: null },
+              [symbol]: {
+                quote: data,
+                loading: false,
+                error: null,
+              },
             }));
           }
         } catch (error) {
@@ -329,9 +193,12 @@ export default function Watchlist({
             setItems((previous) => ({
               ...previous,
               [symbol]: {
-                quote: null,
+                quote: previous[symbol]?.quote ?? null,
                 loading: false,
-                error: error instanceof Error ? error.message : "Unavailable",
+                error:
+                  error instanceof Error
+                    ? error.message
+                    : "Unavailable",
               },
             }));
           }
@@ -339,7 +206,9 @@ export default function Watchlist({
       }
     }
 
-    if (symbols.length > 0) loadAll();
+    if (symbols.length > 0) {
+      loadAll();
+    }
 
     return () => {
       cancelled = true;
@@ -347,38 +216,49 @@ export default function Watchlist({
   }, [symbolsKey]);
 
   return (
-    <section className="tr-glass w-full p-5 tr-fade-in">
-      <div className="mb-5 flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="status-dot live bg-emerald-400" />
-            <span className="eyebrow text-emerald-300/65">Watchlist</span>
-          </div>
-          <h2 className="mt-2 text-base font-semibold tracking-tight text-white">Your markets</h2>
-          <p className="mt-1 text-xs text-white/30">Live prices · symbols saved locally</p>
+    <section className="tr-glass w-full p-3.5 sm:p-4 tr-fade-in">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="status-dot live bg-emerald-400" />
+
+          <span className="eyebrow text-emerald-400/80">
+            WatchList
+          </span>
         </div>
 
-        <span className="rounded-full border border-white/[0.07] bg-white/[0.02] px-2.5 py-1">
-          <span className="mono-num text-[9px] text-white/30">
-            {symbols.length} {symbols.length === 1 ? "SYMBOL" : "SYMBOLS"}
+        <span className="tr-count-badge shrink-0">
+          <span className="mono-num text-sm font-semibold">
+            {symbols.length}
+          </span>
+          <span className="text-[12px] font-medium uppercase tracking-[0.16em]">
+            {symbols.length === 1 ? "Symbol" : "Symbols"}
           </span>
         </span>
       </div>
 
       {symbols.length === 0 ? (
-        <div className="tr-panel p-7 text-center">
-          <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.02] text-lg text-white/20">☆</div>
-          <p className="mt-3 text-sm text-white/40">Your watchlist is empty</p>
-          <p className="mt-1 text-xs text-white/20">Use the ☆ button on a quote to add a stock.</p>
+        <div className="tr-panel p-6 text-center">
+          <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.02] text-lg text-white/20">
+            ☆
+          </div>
+
+          <p className="mt-3 text-sm text-white/40">
+            Your watchlist is empty
+          </p>
+
+          <p className="mt-1 text-xs text-white/20">
+            Use the ☆ button on a quote to add a stock.
+          </p>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="tr-watch-grid">
           {symbols.map((symbol) => {
             const state = items[symbol];
+
             const change = state?.quote
-              ? Number(state.quote.price) - Number(state.quote.prev_close ?? state.quote.price)
+              ? Number(state.quote.price) -
+              Number(state.quote.prev_close ?? state.quote.price)
               : null;
-            const positive = change !== null && change >= 0;
 
             return (
               <WatchlistCard
@@ -386,7 +266,6 @@ export default function Watchlist({
                 symbol={symbol}
                 state={state}
                 change={change}
-                positive={positive}
                 isSelected={selectedSymbol === symbol}
                 onSelect={() => onSelect(symbol)}
                 onRemove={() => onRemove(symbol)}
