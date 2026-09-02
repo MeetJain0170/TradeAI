@@ -1,357 +1,222 @@
-"""Technical indicator calculations for TraderAI.
-
-All calculations operate on real OHLCV data supplied by the market-data
-pipeline. No prices or market values are fabricated here.
-"""
+"""Technical indicator and feature calculations for TraderAI."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
-from ta.momentum import (
-    ROCIndicator,
-    RSIIndicator,
-    StochasticOscillator,
-    WilliamsRIndicator,
-)
-from ta.trend import (
-    ADXIndicator,
-    CCIIndicator,
-    EMAIndicator,
-    MACD,
-    SMAIndicator,
-)
+from ta.momentum import ROCIndicator, RSIIndicator, StochasticOscillator, WilliamsRIndicator
+from ta.trend import ADXIndicator, CCIIndicator, EMAIndicator, IchimokuIndicator, MACD, SMAIndicator
 from ta.volatility import AverageTrueRange, BollingerBands
-from ta.volume import (
-    MFIIndicator,
-    OnBalanceVolumeIndicator,
-)
+from ta.volume import MFIIndicator, OnBalanceVolumeIndicator
 
 
-def build_dataframe(
-    bars: list[Any],
-) -> pd.DataFrame:
-    """Convert OHLCV schema objects into a pandas DataFrame."""
-
+def build_dataframe(bars: list[Any]) -> pd.DataFrame:
+    """Convert OHLCV schema objects into a sorted DataFrame."""
+    columns = ["timestamp", "open", "high", "low", "close", "volume"]
     if not bars:
-        return pd.DataFrame(
-            columns=[
-                "timestamp",
-                "open",
-                "high",
-                "low",
-                "close",
-                "volume",
-            ]
-        )
+        return pd.DataFrame(columns=columns)
 
-    rows = []
+    rows = [
+        {
+            "timestamp": bar.timestamp,
+            "open": float(bar.open),
+            "high": float(bar.high),
+            "low": float(bar.low),
+            "close": float(bar.close),
+            "volume": max(0, int(bar.volume)),
+        }
+        for bar in bars
+    ]
+    return pd.DataFrame(rows).sort_values("timestamp").drop_duplicates("timestamp").reset_index(drop=True)
 
-    for bar in bars:
-        rows.append(
-            {
-                "timestamp": bar.timestamp,
-                "open": float(bar.open),
-                "high": float(bar.high),
-                "low": float(bar.low),
-                "close": float(bar.close),
-                "volume": int(bar.volume),
-            }
-        )
 
-    df = pd.DataFrame(rows)
+def _nan_series(df: pd.DataFrame) -> pd.Series:
+    return pd.Series(np.nan, index=df.index, dtype="float64")
 
-    df = df.sort_values("timestamp").reset_index(drop=True)
 
+def _set_if_ready(df: pd.DataFrame, n: int, minimum: int, name: str, values: pd.Series) -> None:
+    df[name] = values if n >= minimum else _nan_series(df)
+
+
+def _volume_profile(window: pd.DataFrame, bins: int = 24) -> tuple[float, float, float]:
+    """Return POC, value-area-high and value-area-low for one rolling window."""
+    low = float(window["low"].min())
+    high = float(window["high"].max())
+    if not np.isfinite(low) or not np.isfinite(high):
+        return (np.nan, np.nan, np.nan)
+    if high <= low:
+        price = float(window["close"].iloc[-1])
+        return (price, price, price)
+
+    typical = ((window["high"] + window["low"] + window["close"]) / 3.0).to_numpy(dtype=float)
+    volume = window["volume"].to_numpy(dtype=float)
+    edges = np.linspace(low, high, bins + 1)
+    bucket = np.clip(np.digitize(typical, edges) - 1, 0, bins - 1)
+    profile = np.bincount(bucket, weights=volume, minlength=bins)
+    total = float(profile.sum())
+    if total <= 0:
+        return (np.nan, np.nan, np.nan)
+
+    poc_idx = int(np.argmax(profile))
+    included = {poc_idx}
+    accumulated = float(profile[poc_idx])
+    target = total * 0.70
+
+    while accumulated < target and len(included) < bins:
+        candidates = []
+        left = min(included) - 1
+        right = max(included) + 1
+        if left >= 0:
+            candidates.append(left)
+        if right < bins:
+            candidates.append(right)
+        if not candidates:
+            break
+        selected = max(candidates, key=lambda idx: profile[idx])
+        included.add(selected)
+        accumulated += float(profile[selected])
+
+    centers = (edges[:-1] + edges[1:]) / 2.0
+    return (
+        float(centers[poc_idx]),
+        float(edges[max(included) + 1]),
+        float(edges[min(included)]),
+    )
+
+
+def add_volume_profile(df: pd.DataFrame, window: int = 100) -> pd.DataFrame:
+    """Add rolling volume-profile POC/value-area features."""
+    if df.empty:
+        return df
+
+    pocs: list[float] = []
+    vahs: list[float] = []
+    vals: list[float] = []
+    positions: list[float] = []
+
+    for end in range(len(df)):
+        start = max(0, end - window + 1)
+        current = df.iloc[start : end + 1]
+        if len(current) < window:
+            pocs.append(np.nan)
+            vahs.append(np.nan)
+            vals.append(np.nan)
+            positions.append(np.nan)
+            continue
+        poc, vah, val = _volume_profile(current)
+        close = float(df["close"].iloc[end])
+        width = vah - val
+        position = (close - val) / width if np.isfinite(width) and width > 0 else np.nan
+        pocs.append(poc)
+        vahs.append(vah)
+        vals.append(val)
+        positions.append(position)
+
+    df["VP_POC"] = pocs
+    df["VP_VAH"] = vahs
+    df["VP_VAL"] = vals
+    df["VP_POSITION"] = positions
     return df
 
+
 def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
-    """Calculate technical indicators safely for available history.
-
-    Indicators that require more historical observations than are available
-    are left as NaN instead of causing the API request to fail.
-    """
-
+    """Calculate all Phase 5 technical and statistical features safely."""
     if df.empty:
         return df
 
     n = len(df)
+    close = df["close"]
+    high = df["high"]
+    low = df["low"]
+    volume = df["volume"]
 
-    # ---------------------------------------------------------
-    # TREND
-    # ---------------------------------------------------------
+    for window, prefix in ((20, "SMA20"), (50, "SMA50"), (200, "SMA200")):
+        _set_if_ready(df, n, window, prefix, SMAIndicator(close=close, window=window).sma_indicator())
+    for window, prefix in ((9, "EMA9"), (20, "EMA20"), (50, "EMA50"), (200, "EMA200")):
+        _set_if_ready(df, n, window, prefix, EMAIndicator(close=close, window=window).ema_indicator())
 
-    if n >= 20:
-        df["SMA20"] = SMAIndicator(
-            close=df["close"],
-            window=20,
-        ).sma_indicator()
-
-        df["EMA20"] = EMAIndicator(
-            close=df["close"],
-            window=20,
-        ).ema_indicator()
-
+    if n >= 52:
+        ichi = IchimokuIndicator(high=high, low=low, window1=9, window2=26, window3=52)
+        df["ICHIMOKU_CONVERSION"] = ichi.ichimoku_conversion_line()
+        df["ICHIMOKU_BASE"] = ichi.ichimoku_base_line()
+        df["ICHIMOKU_SPAN_A"] = ichi.ichimoku_a()
+        df["ICHIMOKU_SPAN_B"] = ichi.ichimoku_b()
     else:
-        df["SMA20"] = float("nan")
-        df["EMA20"] = float("nan")
-
-    if n >= 50:
-        df["SMA50"] = SMAIndicator(
-            close=df["close"],
-            window=50,
-        ).sma_indicator()
-
-        df["EMA50"] = EMAIndicator(
-            close=df["close"],
-            window=50,
-        ).ema_indicator()
-
-    else:
-        df["SMA50"] = float("nan")
-        df["EMA50"] = float("nan")
-
-    if n >= 200:
-        df["SMA200"] = SMAIndicator(
-            close=df["close"],
-            window=200,
-        ).sma_indicator()
-
-        df["EMA200"] = EMAIndicator(
-            close=df["close"],
-            window=200,
-        ).ema_indicator()
-
-    else:
-        df["SMA200"] = float("nan")
-        df["EMA200"] = float("nan")
-
-    # EMA9 only needs a short amount of history.
-    if n >= 9:
-        df["EMA9"] = EMAIndicator(
-            close=df["close"],
-            window=9,
-        ).ema_indicator()
-    else:
-        df["EMA9"] = float("nan")
-
-    # ---------------------------------------------------------
-    # MOMENTUM
-    # ---------------------------------------------------------
+        for name in ("ICHIMOKU_CONVERSION", "ICHIMOKU_BASE", "ICHIMOKU_SPAN_A", "ICHIMOKU_SPAN_B"):
+            df[name] = _nan_series(df)
 
     if n >= 14:
-        df["RSI14"] = RSIIndicator(
-            close=df["close"],
-            window=14,
-        ).rsi()
-
-        stochastic = StochasticOscillator(
-            high=df["high"],
-            low=df["low"],
-            close=df["close"],
-            window=14,
-            smooth_window=3,
-        )
-
+        df["RSI14"] = RSIIndicator(close=close, window=14).rsi()
+        stochastic = StochasticOscillator(high=high, low=low, close=close, window=14, smooth_window=3)
         df["STOCH_K"] = stochastic.stoch()
         df["STOCH_D"] = stochastic.stoch_signal()
-
-        df["WILLIAMS_R"] = WilliamsRIndicator(
-            high=df["high"],
-            low=df["low"],
-            close=df["close"],
-            lbp=14,
-        ).williams_r()
-
+        df["WILLIAMS_R"] = WilliamsRIndicator(high=high, low=low, close=close, lbp=14).williams_r()
+        df["MFI14"] = MFIIndicator(high=high, low=low, close=close, volume=volume, window=14).money_flow_index()
     else:
-        df["RSI14"] = float("nan")
-        df["STOCH_K"] = float("nan")
-        df["STOCH_D"] = float("nan")
-        df["WILLIAMS_R"] = float("nan")
+        for name in ("RSI14", "STOCH_K", "STOCH_D", "WILLIAMS_R", "MFI14"):
+            df[name] = _nan_series(df)
 
-    if n >= 13:
-        df["ROC"] = ROCIndicator(
-            close=df["close"],
-            window=12,
-        ).roc()
-    else:
-        df["ROC"] = float("nan")
+    df["ROC"] = ROCIndicator(close=close, window=12).roc() if n >= 13 else _nan_series(df)
+    df["CCI20"] = CCIIndicator(high=high, low=low, close=close, window=20).cci() if n >= 20 else _nan_series(df)
 
-    # ---------------------------------------------------------
-    # CCI
-    # ---------------------------------------------------------
-
-    # CCI is optional for now. Keep the column available so the
-    # frontend can consume it when implemented.
-    if n >= 20:
-        from ta.trend import CCIIndicator
-
-        df["CCI20"] = CCIIndicator(
-            high=df["high"],
-            low=df["low"],
-            close=df["close"],
-            window=20,
-        ).cci()
-    else:
-        df["CCI20"] = float("nan")
-
-    # ---------------------------------------------------------
-    # MACD
-    # ---------------------------------------------------------
-
-    # MACD uses 26-period slow EMA + 9-period signal.
-    # Give it enough history before calculating.
     if n >= 35:
-        macd = MACD(
-            close=df["close"],
-            window_fast=12,
-            window_slow=26,
-            window_sign=9,
-        )
-
+        macd = MACD(close=close, window_fast=12, window_slow=26, window_sign=9)
         df["MACD"] = macd.macd()
         df["MACD_SIGNAL"] = macd.macd_signal()
         df["MACD_HISTOGRAM"] = macd.macd_diff()
-
     else:
-        df["MACD"] = float("nan")
-        df["MACD_SIGNAL"] = float("nan")
-        df["MACD_HISTOGRAM"] = float("nan")
-
-    # ---------------------------------------------------------
-    # VOLATILITY
-    # ---------------------------------------------------------
+        for name in ("MACD", "MACD_SIGNAL", "MACD_HISTOGRAM"):
+            df[name] = _nan_series(df)
 
     if n >= 14:
-        atr = AverageTrueRange(
-            high=df["high"],
-            low=df["low"],
-            close=df["close"],
-            window=14,
-        )
-
+        atr = AverageTrueRange(high=high, low=low, close=close, window=14)
         df["ATR14"] = atr.average_true_range()
-
     else:
-        df["ATR14"] = float("nan")
+        df["ATR14"] = _nan_series(df)
 
     if n >= 20:
-        bollinger = BollingerBands(
-            close=df["close"],
-            window=20,
-            window_dev=2,
-        )
-
-        df["BB_MIDDLE"] = bollinger.bollinger_mavg()
-        df["BB_UPPER"] = bollinger.bollinger_hband()
-        df["BB_LOWER"] = bollinger.bollinger_lband()
-        df["BB_WIDTH"] = bollinger.bollinger_wband()
-        df["BB_PERCENT"] = bollinger.bollinger_pband()
-
+        bb = BollingerBands(close=close, window=20, window_dev=2)
+        df["BB_MIDDLE"] = bb.bollinger_mavg()
+        df["BB_UPPER"] = bb.bollinger_hband()
+        df["BB_LOWER"] = bb.bollinger_lband()
+        df["BB_WIDTH"] = bb.bollinger_wband()
+        df["BB_PERCENT"] = bb.bollinger_pband()
+        df["VOLUME_SMA20"] = volume.rolling(20).mean()
     else:
-        df["BB_MIDDLE"] = float("nan")
-        df["BB_UPPER"] = float("nan")
-        df["BB_LOWER"] = float("nan")
-        df["BB_WIDTH"] = float("nan")
-        df["BB_PERCENT"] = float("nan")
+        for name in ("BB_MIDDLE", "BB_UPPER", "BB_LOWER", "BB_WIDTH", "BB_PERCENT", "VOLUME_SMA20"):
+            df[name] = _nan_series(df)
 
-    # ---------------------------------------------------------
-    # ADX / TREND STRENGTH
-    # ---------------------------------------------------------
-
-    # ADX is more demanding than RSI/ATR.
-    # 30 observations gives the ta implementation enough room.
     if n >= 30:
-        adx = ADXIndicator(
-            high=df["high"],
-            low=df["low"],
-            close=df["close"],
-            window=14,
-        )
-
+        adx = ADXIndicator(high=high, low=low, close=close, window=14)
         df["ADX14"] = adx.adx()
         df["ADX_POSITIVE"] = adx.adx_pos()
         df["ADX_NEGATIVE"] = adx.adx_neg()
-
     else:
-        df["ADX14"] = float("nan")
-        df["ADX_POSITIVE"] = float("nan")
-        df["ADX_NEGATIVE"] = float("nan")
+        for name in ("ADX14", "ADX_POSITIVE", "ADX_NEGATIVE"):
+            df[name] = _nan_series(df)
 
-    # ---------------------------------------------------------
-    # VOLUME
-    # ---------------------------------------------------------
+    df["OBV"] = OnBalanceVolumeIndicator(close=close, volume=volume).on_balance_volume()
 
-    # OBV works with the available data.
-    df["OBV"] = OnBalanceVolumeIndicator(
-        close=df["close"],
-        volume=df["volume"],
-    ).on_balance_volume()
+    typical_price = (high + low + close) / 3.0
+    cumulative_volume = volume.cumsum()
+    df["VWAP"] = (typical_price * volume).cumsum() / cumulative_volume.replace(0, np.nan)
 
-    if n >= 14:
-        df["MFI14"] = MFIIndicator(
-            high=df["high"],
-            low=df["low"],
-            close=df["close"],
-            volume=df["volume"],
-            window=14,
-        ).money_flow_index()
-    else:
-        df["MFI14"] = float("nan")
+    df["RETURN_1"] = close.pct_change()
+    df["RETURN_5"] = close.pct_change(5) if n >= 6 else _nan_series(df)
+    df["RETURN_20"] = close.pct_change(20) if n >= 21 else _nan_series(df)
+    df["HIGH_LOW_RANGE"] = high - low
+    df["HIGH_LOW_RANGE_PCT"] = ((high - low) / close.replace(0, np.nan)) * 100.0
+    df["ATR_PERCENT"] = (df["ATR14"] / close.replace(0, np.nan)) * 100.0
 
-    if n >= 20:
-        df["VOLUME_SMA20"] = SMAIndicator(
-            close=df["volume"],
-            window=20,
-        ).sma_indicator()
-    else:
-        df["VOLUME_SMA20"] = float("nan")
+    rolling_mean = close.rolling(20)
+    rolling_std = close.rolling(20).std(ddof=1)
+    returns = close.pct_change()
+    df["ROLLING_MEAN_20"] = rolling_mean.mean()
+    df["ROLLING_STD_20"] = rolling_std
+    df["ROLLING_VOLATILITY_20"] = returns.rolling(20).std(ddof=1) * np.sqrt(252)
+    df["Z_SCORE_20"] = (close - rolling_mean.mean()) / rolling_std.replace(0, np.nan)
 
-    # ---------------------------------------------------------
-    # VWAP
-    # ---------------------------------------------------------
-
-    # Cumulative VWAP can be calculated from the available history.
-    typical_price = (
-        df["high"] +
-        df["low"] +
-        df["close"]
-    ) / 3.0
-
-    cumulative_volume = df["volume"].cumsum()
-
-    cumulative_value = (
-        typical_price * df["volume"]
-    ).cumsum()
-
-    df["VWAP"] = (
-        cumulative_value /
-        cumulative_volume.replace(0, float("nan"))
-    )
-
-    # ---------------------------------------------------------
-    # RETURNS / PRICE FEATURES
-    # ---------------------------------------------------------
-
-    df["RETURN_1"] = df["close"].pct_change()
-
-    if n >= 6:
-        df["RETURN_5"] = df["close"].pct_change(5)
-    else:
-        df["RETURN_5"] = float("nan")
-
-    if n >= 21:
-        df["RETURN_20"] = df["close"].pct_change(20)
-    else:
-        df["RETURN_20"] = float("nan")
-
-    df["HIGH_LOW_RANGE"] = (
-        df["high"] - df["low"]
-    )
-
-    df["ATR_PERCENT"] = (
-        df["ATR14"] / df["close"]
-    ) * 100
-
-    return df 
+    add_volume_profile(df, window=100)
+    return df
