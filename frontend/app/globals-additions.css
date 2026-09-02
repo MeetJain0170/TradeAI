@@ -1,9 +1,3 @@
-/* ===========================================================================
-   TraderAI design tokens
-   Merge this into your existing globals.css (keep your Tailwind directives
-   at the top of that file, then append the block below).
-   =========================================================================== */
-
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap");
 
 :root {

@@ -182,7 +182,7 @@ export default function AuthScreen({
             </span>
 
             <h1 className="text-2xl font-semibold tracking-tight text-white">
-              TraderAI
+              TradeAI
             </h1>
 
             <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-medium text-white/40 backdrop-blur-xl">
