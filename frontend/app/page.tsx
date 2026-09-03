@@ -27,6 +27,7 @@ import QuotePanel from "@/components/QuotePanel";
 import Watchlist from "@/components/Watchlist";
 import AISignalPanel from "@/components/AISignalPanel";
 import PortfolioPanel from "@/components/PortfolioPanel";
+import DerivativesPanel from "@/components/DerivativesPanel";
 
 const QUOTE_POLL_MS = 30_000;
 const INDICES_POLL_MS = 60_000;
@@ -319,6 +320,8 @@ export default function Home() {
             />
           </div>
 
+          <DerivativesPanel symbol={selectedSymbol} spotPrice={currentPrice} />
+
           <Watchlist
             symbols={watchlist.symbols}
             selectedSymbol={selectedSymbol}
@@ -331,7 +334,7 @@ export default function Home() {
           <PortfolioPanel />
 
           <footer className="border-t border-white/[0.06] py-6 text-center text-[10px] text-white/20">
-            TraderAI • Live market data via the TraderAI API
+            TraderAI • Market intelligence for active traders
           </footer>
         </div>
       </div>

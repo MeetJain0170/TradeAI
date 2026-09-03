@@ -102,19 +102,17 @@ export default function StockSearch({
 
         <input
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setOpen(true);
-          }}
+          onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder="Search stocks… (e.g. NVDA)"
           className="min-w-0 w-full bg-transparent text-sm text-white outline-none placeholder:text-white/20"
           autoComplete="off"
           aria-label="Search stocks"
+          role="combobox"
           aria-expanded={open}
+          aria-autocomplete="list"
         />
-
         {loading && <span className="shrink-0 text-[10px] text-white/25">Searching…</span>}
 
         {query && !loading && (
@@ -130,11 +128,10 @@ export default function StockSearch({
               type="button"
               onMouseEnter={() => setActiveIndex(index)}
               onClick={() => selectResult(item)}
-              className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
-                index === activeIndex
+              className={`flex min-h-11 w-full items-center justify-between rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${index === activeIndex
                   ? "bg-emerald-400/[0.07]"
                   : "hover:bg-white/[0.035]"
-              }`}
+                }`}
             >
               <div className="min-w-0">
                 <p className="truncate text-xs font-medium text-white/80">{item.name}</p>

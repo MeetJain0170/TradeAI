@@ -34,3 +34,23 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Phase 5 Frontend Analytics
+
+The frontend now consumes the backend feature-engineering API instead of recomputing the primary technical indicators locally.
+
+Integrated:
+- Backend indicator schema/version and warm-up metadata
+- EMA/SMA, Bollinger Bands and VWAP chart overlays
+- Ichimoku conversion/base/leading spans
+- Rolling Volume Profile POC/VAH/VAL overlays
+- RSI, MACD, ATR, Stochastic, Williams %R, CCI, ROC, ADX, OBV, MFI and returns panels
+- High-low range percentage and rolling statistical panels
+- Options PCR snapshot (OI and volume)
+- Backend-derived technical summary with graceful unavailable-data states
+
+## Phase 5 runtime
+
+The frontend is a presentation layer for the quantitative analytics returned
+by the FastAPI service. It does not recompute PCR, Max Pain, positioning, or
+technical indicators. NSE derivatives are shown only for `.NS` symbols.

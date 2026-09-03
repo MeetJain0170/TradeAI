@@ -85,7 +85,14 @@ type IndicatorId =
   | "return1"
   | "return5"
   | "return20"
-  | "highLowRange";
+  | "highLowRange"
+  | "highLowRangePct"
+  | "rollingMean20"
+  | "rollingStd20"
+  | "rollingVolatility20"
+  | "zScore20"
+  | "ichimoku"
+  | "volumeProfile";
 
 type IndicatorDefinition = {
   id: IndicatorId;
@@ -98,7 +105,8 @@ type IndicatorDefinition = {
     | "Volatility"
     | "Trend Strength"
     | "Volume"
-    | "Returns / Price";
+    | "Returns / Price"
+    | "Statistics";
 
   overlay: boolean;
 };
@@ -342,9 +350,72 @@ const INDICATORS: IndicatorDefinition[] = [
     id: "highLowRange",
     label: "High-Low Range",
     description:
-      "Daily high minus low",
+      "High minus low range",
     category: "Returns / Price",
     overlay: false,
+  },
+
+  {
+    id: "highLowRangePct",
+    label: "High-Low Range %",
+    description:
+      "High-low range normalized by close",
+    category: "Returns / Price",
+    overlay: false,
+  },
+
+  {
+    id: "rollingMean20",
+    label: "Rolling Mean 20",
+    description:
+      "20-period rolling close mean",
+    category: "Statistics",
+    overlay: false,
+  },
+
+  {
+    id: "rollingStd20",
+    label: "Rolling Std 20",
+    description:
+      "20-period rolling close standard deviation",
+    category: "Statistics",
+    overlay: false,
+  },
+
+  {
+    id: "rollingVolatility20",
+    label: "Volatility 20",
+    description:
+      "Annualized 20-period rolling volatility",
+    category: "Statistics",
+    overlay: false,
+  },
+
+  {
+    id: "zScore20",
+    label: "Z-Score 20",
+    description:
+      "20-period standardized close",
+    category: "Statistics",
+    overlay: false,
+  },
+
+  {
+    id: "ichimoku",
+    label: "Ichimoku Cloud",
+    description:
+      "Conversion, base and leading cloud spans",
+    category: "Trend",
+    overlay: true,
+  },
+
+  {
+    id: "volumeProfile",
+    label: "Volume Profile",
+    description:
+      "Rolling POC and value-area levels",
+    category: "Volume",
+    overlay: true,
   },
 ];
 
@@ -1396,6 +1467,36 @@ export default function CandlestickChart({
       }
 
       /* ========================================================
+         ICHIMOKU
+         ======================================================== */
+
+      if (selectedIndicators.includes("ichimoku")) {
+        const conversion = createMainLine("ichimoku-conversion", "#22d3ee", 1);
+        const base = createMainLine("ichimoku-base", "#f59e0b", 1);
+        const spanA = createMainLine("ichimoku-span-a", "#34d399", 1);
+        const spanB = createMainLine("ichimoku-span-b", "#fb7185", 1);
+
+        conversion.setData(backendLineData("ICHIMOKU_CONVERSION"));
+        base.setData(backendLineData("ICHIMOKU_BASE"));
+        spanA.setData(backendLineData("ICHIMOKU_SPAN_A"));
+        spanB.setData(backendLineData("ICHIMOKU_SPAN_B"));
+      }
+
+      /* ========================================================
+         VOLUME PROFILE
+         ======================================================== */
+
+      if (selectedIndicators.includes("volumeProfile")) {
+        const poc = createMainLine("vp-poc", "#fbbf24", 2);
+        const vah = createMainLine("vp-vah", "#60a5fa", 1);
+        const val = createMainLine("vp-val", "#60a5fa", 1);
+
+        poc.setData(backendLineData("VP_POC"));
+        vah.setData(backendLineData("VP_VAH"));
+        val.setData(backendLineData("VP_VAL"));
+      }
+
+      /* ========================================================
          OSCILLATOR IDS
          ======================================================== */
 
@@ -1419,6 +1520,11 @@ export default function CandlestickChart({
           "return5",
           "return20",
           "highLowRange",
+          "highLowRangePct",
+          "rollingMean20",
+          "rollingStd20",
+          "rollingVolatility20",
+          "zScore20",
         ];
 
       const selectedOscillators =
@@ -2184,6 +2290,33 @@ export default function CandlestickChart({
               "HIGH_LOW_RANGE",
             ),
           );
+        }
+
+        if (id === "highLowRangePct") {
+          const series = createOscillatorLine("#f97316", 2);
+          series.setData(backendLineData("HIGH_LOW_RANGE_PCT"));
+        }
+
+        if (id === "rollingMean20") {
+          const series = createOscillatorLine("#22d3ee", 2);
+          series.setData(backendLineData("ROLLING_MEAN_20"));
+        }
+
+        if (id === "rollingStd20") {
+          const series = createOscillatorLine("#a78bfa", 2);
+          series.setData(backendLineData("ROLLING_STD_20"));
+        }
+
+        if (id === "rollingVolatility20") {
+          const series = createOscillatorLine("#f59e0b", 2);
+          series.setData(backendLineData("ROLLING_VOLATILITY_20"));
+        }
+
+        if (id === "zScore20") {
+          const series = createOscillatorLine("#34d399", 2);
+          const zero = createOscillatorLine("rgba(148,163,184,0.35)", 1);
+          series.setData(backendLineData("Z_SCORE_20"));
+          zero.setData(timestamps.map((time) => ({ time, value: 0 })));
         }
 
         /* ======================================================
@@ -3071,6 +3204,7 @@ export default function CandlestickChart({
                         "Trend Strength",
                         "Volume",
                         "Returns / Price",
+                        "Statistics",
                       ] as const
                     ).map(
                       (
@@ -3421,6 +3555,9 @@ export default function CandlestickChart({
         <div className="tr-chart-divider mt-4 border-t pt-4">
           <TechnicalAnalysis
             history={history}
+            indicatorsData={indicatorsData}
+            indicatorsLoading={indicatorsLoading}
+            indicatorsError={indicatorsError}
           />
         </div>
       </div>

@@ -1,5 +1,3 @@
-"""Data transfer types for Market Data providers and service layers."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -9,8 +7,6 @@ from decimal import Decimal
 
 @dataclass
 class RawQuote:
-    """Raw quote returned from a provider prior to normalization."""
-
     symbol: str
     price: Decimal
     open: Decimal | None
@@ -28,8 +24,6 @@ class RawQuote:
 
 @dataclass
 class RawOHLCV:
-    """Raw OHLCV bar returned from a provider prior to normalization/validation."""
-
     symbol: str
     timestamp: datetime
     interval: str
@@ -44,23 +38,48 @@ class RawOHLCV:
 
 @dataclass
 class RawOption:
-    """Raw option contract returned from a provider."""
-
     symbol: str
     expiry: date
     strike: Decimal
-    option_type: str  # "call" | "put"
+    option_type: str
     last_price: Decimal | None
     volume: int | None
     open_interest: int | None
     provider: str
     provider_symbol: str
+    delta: float | None = None
+    gamma: float | None = None
+    theta: float | None = None
+    vega: float | None = None
+    iv: float | None = None
+    pop: float | None = None
+    bid_price: Decimal | None = None
+    ask_price: Decimal | None = None
+    previous_open_interest: int | None = None
+    previous_close: Decimal | None = None
+    lot_size: int | None = None
+
+
+@dataclass
+class RawFuture:
+    symbol: str
+    expiry: date
+    last_price: Decimal | None
+    previous_close: Decimal | None
+    volume: int | None
+    open_interest: int | None
+    previous_open_interest: int | None
+    oi_day_high: int | None
+    oi_day_low: int | None
+    lot_size: int | None
+    tick_size: Decimal | None
+    provider: str
+    provider_symbol: str
+    underlying_symbol: str
 
 
 @dataclass
 class RawIndex:
-    """Raw market index status returned from a provider."""
-
     symbol: str
     name: str
     price: Decimal
@@ -72,8 +91,6 @@ class RawIndex:
 
 @dataclass
 class ProviderHealth:
-    """Detailed health check status for a market data provider."""
-
     healthy: bool
     provider: str
     latency_ms: float

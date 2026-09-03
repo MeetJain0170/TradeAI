@@ -153,6 +153,7 @@ class YahooFinanceProvider(BaseMarketDataProvider):
     async def get_options_chain(
         self,
         symbol: str,
+        expiry: str | None = None,
     ) -> tuple[list[RawOption], str | None]:
         """Fetch raw options chain contracts and provider note."""
         try:

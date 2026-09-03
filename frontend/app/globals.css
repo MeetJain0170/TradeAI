@@ -1121,3 +1121,110 @@ button {
   background: rgba(48, 52, 57, 0.035);
   border-color: rgba(48, 52, 57, 0.14);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Light-mode readability bridge                                              */
+/* -------------------------------------------------------------------------- */
+/* A few legacy components still use literal Tailwind white/low-opacity text.
+   On the dark terminal those classes are intentional; on the light terminal
+   they must resolve to opaque, high-contrast neutrals instead of near-white. */
+
+:root[data-theme="light"] [class~="text-white"] { color: #20242a !important; }
+:root[data-theme="light"] [class*="text-white/85"] { color: #20242a !important; }
+:root[data-theme="light"] [class*="text-white/80"] { color: #252a30 !important; }
+:root[data-theme="light"] [class*="text-white/75"] { color: #2d343b !important; }
+:root[data-theme="light"] [class*="text-white/70"] { color: #343b43 !important; }
+:root[data-theme="light"] [class*="text-white/65"] { color: #3b434b !important; }
+:root[data-theme="light"] [class*="text-white/60"] { color: #424a53 !important; }
+:root[data-theme="light"] [class*="text-white/55"] { color: #46505a !important; }
+:root[data-theme="light"] [class*="text-white/50"] { color: #4b5563 !important; }
+:root[data-theme="light"] [class*="text-white/45"] { color: #525b64 !important; }
+:root[data-theme="light"] [class*="text-white/40"] { color: #59636e !important; }
+:root[data-theme="light"] [class*="text-white/35"] { color: #626b75 !important; }
+:root[data-theme="light"] [class*="text-white/30"] { color: #68717b !important; }
+:root[data-theme="light"] [class*="text-white/25"] { color: #707983 !important; }
+:root[data-theme="light"] [class*="text-white/20"] { color: #7a838c !important; }
+
+:root[data-theme="light"] [class*="text-emerald-"] { color: #047857 !important; }
+:root[data-theme="light"] [class*="text-cyan-"] { color: #0e7490 !important; }
+:root[data-theme="light"] [class*="text-blue-"] { color: #1d4ed8 !important; }
+:root[data-theme="light"] [class*="text-rose-"] { color: #be123c !important; }
+:root[data-theme="light"] [class*="text-red-"] { color: #be123c !important; }
+:root[data-theme="light"] [class*="text-amber-"] { color: #a16207 !important; }
+:root[data-theme="light"] [class*="text-yellow-"] { color: #a16207 !important; }
+
+:root[data-theme="light"] [class*="border-white/"] {
+  border-color: rgba(48, 52, 57, .16) !important;
+}
+
+:root[data-theme="light"] [class*="bg-white/"] {
+  background-color: rgba(48, 52, 57, .035) !important;
+}
+
+/* Keep semantic surfaces and controls visually crisp in light mode. */
+:root[data-theme="light"] .tr-glass,
+:root[data-theme="light"] .glass-panel {
+  background: rgba(255, 254, 250, .96);
+  border-color: rgba(48, 52, 57, .14);
+}
+
+:root[data-theme="light"] .tr-panel {
+  background: rgba(255, 254, 250, .78);
+  border-color: rgba(48, 52, 57, .14);
+}
+
+:root[data-theme="light"] .tr-panel-hover:hover {
+  background: #fffefa;
+}
+
+:root[data-theme="light"] .tr-label,
+:root[data-theme="light"] .eyebrow {
+  color: #59636e !important;
+}
+
+:root[data-theme="light"] .mono-num {
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme="light"] .tr-count-badge {
+  color: #59636e;
+  background: rgba(48, 52, 57, .035);
+  border-color: rgba(48, 52, 57, .14);
+}
+
+:root[data-theme="light"] .tr-count-badge .mono-num {
+  color: #20242a !important;
+}
+
+:root[data-theme="light"] .tr-watch-card {
+  background-color: #fffefa;
+}
+
+:root[data-theme="light"] .tr-watch-positive {
+  background: linear-gradient(135deg, rgba(16, 185, 129, .09), rgba(16, 185, 129, .025) 55%, #fffefa);
+}
+
+:root[data-theme="light"] .tr-watch-negative {
+  background: linear-gradient(135deg, rgba(244, 63, 94, .08), rgba(244, 63, 94, .025) 55%, #fffefa);
+}
+
+:root[data-theme="light"] .tr-chart-menu {
+  background: #fffefa !important;
+  border-color: rgba(48, 52, 57, .16) !important;
+}
+
+:root[data-theme="light"] .tr-chart-overlay,
+:root[data-theme="light"] .tr-chart-stat {
+  color: #20242a !important;
+}
+
+:root[data-theme="light"] select {
+  background-color: #fffefa;
+  color: #20242a !important;
+}
+
+:root[data-theme="light"] select option {
+  background: #fffefa;
+  color: #20242a;
+}

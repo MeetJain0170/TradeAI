@@ -24,9 +24,9 @@ export default function AISignalPanel() {
         <div className="flex items-start gap-3">
           <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-400/70" />
           <div>
-            <p className="text-xs text-white/45">Signal generation is awaiting the ML/agent API.</p>
+            <p className="text-xs text-white/45">AI signal generation is being prepared.</p>
             <p className="mt-1.5 text-[11px] leading-5 text-white/20">
-              No signals are generated client-side. This panel will connect when the backend endpoint is implemented.
+              Signals will appear here when the analysis engine is ready.
             </p>
           </div>
         </div>

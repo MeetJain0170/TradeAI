@@ -27,6 +27,24 @@ The current implementation provides the foundation for the complete TradeAI plat
 - Real-time quote retrieval
 - Major market indices
 - Options-chain retrieval
+- NSE futures and options data
+- Expiry-aware derivatives analysis
+- Technical indicator calculation
+- Versioned quantitative feature schema
+- Warm-up aware feature processing
+- Ichimoku Cloud analysis
+- Rolling Volume Profile
+- Rolling statistical features
+- Volatility and z-score analysis
+- Put/Call Ratio analysis
+- Max Pain calculation
+- Open-interest based support and resistance
+- Futures positioning analysis
+- Options positioning analysis
+- Implied-volatility regime classification
+- Derivatives unusual-activity detection
+- Deterministic derivatives market-bias scoring
+- Derivatives data-quality reporting
 - Market-data normalization
 - Market-data validation
 - Database persistence and duplicate protection
@@ -53,7 +71,7 @@ The current implementation provides the foundation for the complete TradeAI plat
 - Environment-specific configuration
 - Extensible provider architecture for future brokers and market-data providers
 
-The architecture is intentionally designed so that future components such as feature engineering, ML models, RAG, agents, broker execution, portfolio management, and advanced risk systems can be added without replacing the existing foundation.
+The architecture is intentionally designed so that additional components such as ML models, RAG, agents, broker execution, portfolio management, and advanced risk systems can be added without replacing the existing foundation.
 
 ---
 
@@ -92,11 +110,13 @@ TradeAI follows a layered architecture:
           └──────────┬───────────┘
                      │
                      ▼
-             ┌───────────────┐
-             │ Yahoo Finance │
-             │ Future Brokers│
-             │ Future APIs   │
-             └───────────────┘
+          ┌──────────────────────┐
+          │ External Providers   │
+          │                      │
+          │ Yahoo Finance        │
+          │ Upstox               │
+          │ Future Providers     │
+          └──────────────────────┘
 ```
 
 Future intelligence layers will plug into this foundation:
@@ -448,7 +468,7 @@ for local caching.
 
 Qdrant is currently optional for local development.
 
-Qdrant is required only when the future RAG/vector functionality is actually being used. It is not required for the current Phase 4 market-data and authentication functionality, and no local Qdrant installation instructions are needed at this stage.
+Qdrant is required only when the future RAG/vector functionality is actually being used. It is not required for the current market-data, quantitative analytics, derivatives, and authentication functionality.
 
 Docker already provides Qdrant at:
 
@@ -568,6 +588,7 @@ OPENAI_API_KEY=
 
 UPSTOX_API_KEY=
 UPSTOX_API_SECRET=
+UPSTOX_ACCESS_TOKEN=
 
 # ============================================================
 # Zerodha
@@ -687,30 +708,42 @@ http://127.0.0.1:8000/docs
 
 # Market Data
 
-TradeAI currently uses Yahoo Finance as its market-data provider.
+TradeAI uses a provider-independent market-data architecture.
 
-The provider architecture is abstracted so additional providers can be added later without replacing the service layer.
+The current system uses different providers according to the type of market data being requested.
 
-Current provider:
+Current providers include:
 
 ```text
 Yahoo Finance
-```
+    │
+    ├── Historical OHLCV
+    ├── Real-time quotes
+    └── Market indices
 
-Future providers include:
-
-```text
 Upstox
-Zerodha
-Polygon
-Other market-data providers
+    │
+    └── NSE derivatives
+         ├── Futures
+         └── Options
 ```
+
+The provider layer isolates external data sources from the application service layer.
+
+This allows additional market-data and broker providers to be introduced without rewriting the core market-data services.
+
+Current provider responsibilities:
+
+* Yahoo Finance — equities, historical OHLCV, quotes and indices
+* Upstox — NSE futures and options data
+
+Additional providers can be integrated through the existing provider abstraction when required.
 
 ---
 
 # Market Data Architecture
 
-Market-data requests follow this pipeline:
+Market-data requests follow a provider-independent pipeline:
 
 ```text
 API Request
@@ -720,8 +753,16 @@ MarketDataService
      │
      ├── Redis Cache
      │
-     ├── Provider
-     │     └── Yahoo Finance
+     ├── Provider Selection
+     │      │
+     │      ├── Yahoo Finance
+     │      │      ├── Historical OHLCV
+     │      │      ├── Quotes
+     │      │      └── Indices
+     │      │
+     │      └── Upstox
+     │             ├── NSE Futures
+     │             └── NSE Options
      │
      ├── Normalization
      │
@@ -730,29 +771,9 @@ MarketDataService
      └── PostgreSQL
 ```
 
-Historical data additionally follows:
+The service layer remains independent of provider-specific response formats.
 
-```text
-Yahoo Finance
-      │
-      ▼
-Raw OHLCV
-      │
-      ▼
-Validation
-      │
-      ▼
-Normalization
-      │
-      ▼
-PostgreSQL
-      │
-      ▼
-Redis Cache
-      │
-      ▼
-API Response
-```
+Provider-specific data is converted into TradeAI's normalized market-data models before being consumed by downstream services.
 
 ---
 
@@ -882,6 +903,413 @@ The options service supports:
 * Provider metadata
 
 The provider layer gracefully handles unavailable options data.
+
+---
+
+# Technical Analytics
+
+TradeAI provides backend-driven quantitative technical analysis over historical OHLCV market data.
+
+Technical calculations are performed centrally so that the frontend consumes a consistent set of computed features rather than independently recalculating indicators.
+
+## Supported Indicators
+
+The current analytics engine includes:
+
+- Simple Moving Average (SMA)
+- Exponential Moving Average (EMA)
+- Relative Strength Index (RSI)
+- Moving Average Convergence Divergence (MACD)
+- Average True Range (ATR)
+- Average Directional Index (ADX)
+- Commodity Channel Index (CCI)
+- Stochastic Oscillator
+- Williams %R
+- Bollinger Bands
+- Rate of Change (ROC)
+- Momentum
+- Volume Weighted Average Price (VWAP)
+- On-Balance Volume (OBV)
+- Money Flow Index (MFI)
+- Average Volume
+- High/Low Range Percentage
+- Rolling Mean
+- Rolling Standard Deviation
+- Rolling Volatility
+- Rolling Z-Score
+
+The analytics engine also supports:
+
+- Ichimoku Cloud
+- Rolling Volume Profile
+- Point of Control (POC)
+- Value Area High (VAH)
+- Value Area Low (VAL)
+
+## Feature Schema
+
+Technical features are exposed through a versioned feature schema.
+
+The current schema version is:
+
+```text
+1.0.0
+```
+
+The schema defines:
+
+* Feature name
+* Category
+* Lookback period
+* Unit
+* Scope
+* Availability
+* Schema version
+
+This provides a stable contract between quantitative calculations and consuming applications.
+
+## Warm-Up Handling
+
+Indicators requiring historical lookback periods are handled using explicit warm-up requirements.
+
+The feature pipeline:
+
+1. Retrieves the required OHLCV history.
+2. Calculates the required warm-up period.
+3. Computes the indicators.
+4. Removes invalid warm-up rows where appropriate.
+5. Returns the requested analysis period.
+
+This prevents insufficient historical data from being incorrectly interpreted as valid indicator values.
+
+## Technical Analytics Endpoint
+
+```text
+GET /api/v1/analytics/indicators/{symbol}
+```
+
+Example:
+
+```text
+GET /api/v1/analytics/indicators/RELIANCE.NS?period=1mo&interval=1d
+```
+
+The response contains:
+
+* OHLCV data
+* Calculated technical features
+* Feature schema version
+* Warm-up information
+* Bar count
+* Feature availability metadata
+
+The calculation layer converts non-finite numerical values such as `NaN` and infinite values into JSON-safe null values.
+
+## Feature Processing
+
+The indicator engine validates usable OHLC data before calculation and safely handles:
+
+* Missing values
+* Non-finite numerical values
+* Insufficient historical data
+* Zero-volume periods
+* Rolling-window warm-up periods
+
+This keeps malformed provider data from producing invalid analytical output.
+
+---
+
+# NSE Derivatives and F&O Intelligence
+
+TradeAI provides an NSE-focused derivatives analysis layer for futures and options.
+
+The derivatives layer uses Upstox market data for NSE derivative instruments while keeping the provider isolated behind the market-data provider architecture.
+
+The system supports both raw derivatives data and higher-level quantitative analytics.
+
+## Futures
+
+The futures layer retrieves available NSE futures contracts and exposes:
+
+- Contract symbol
+- Expiry date
+- Last traded price
+- Previous close
+- Volume
+- Open interest
+- Previous open interest
+- Open interest day high
+- Open interest day low
+- Lot size
+- Tick size
+
+Historical daily candle data is used as a fallback source for previous open interest when the current quote does not provide it.
+
+This allows futures positioning analysis to distinguish between:
+
+- Increasing open interest
+- Decreasing open interest
+- Price increases
+- Price decreases
+- Flat or insufficient price movement
+
+Ambiguous combinations are reported as such rather than being forced into an incorrect bullish or bearish classification.
+
+## Futures Endpoint
+
+```text
+GET /api/v1/derivatives/{symbol}/futures
+```
+
+Example:
+
+```text
+GET /api/v1/derivatives/RELIANCE.NS/futures
+```
+
+Multiple available expiries can be returned for the underlying.
+
+## Options
+
+The options layer provides NSE option-chain information including:
+
+* Call and put contracts
+* Expiry
+* Strike
+* Last traded price
+* Volume
+* Open interest
+* Previous open interest
+* Bid price
+* Ask price
+* Implied volatility
+* Delta
+* Gamma
+* Theta
+* Vega
+* Probability of profit where provided
+* Lot size
+* Instrument information
+
+The option-chain layer supports explicit expiry selection as well as relative expiry selection.
+
+Supported relative expiry concepts include:
+
+* Current week
+* Next week
+* Far week
+* Current month
+* Next month
+* Far month
+
+## Options Chain Endpoint
+
+```text
+GET /api/v1/derivatives/{symbol}/options
+```
+
+Example:
+
+```text
+GET /api/v1/derivatives/RELIANCE.NS/options?expiry=2026-09-29
+```
+
+## Derivatives Analytics
+
+TradeAI derives quantitative derivatives metrics from the option chain and futures data.
+
+Current analytics include:
+
+* Put/Call Ratio based on open interest
+* Put/Call Ratio based on volume
+* Max Pain
+* Highest call open interest
+* Highest put open interest
+* Largest call open-interest change
+* Largest put open-interest change
+* Open-interest derived support
+* Open-interest derived resistance
+* Unusual derivatives activity
+* Implied-volatility regime
+* Futures positioning
+* Call positioning
+* Put positioning
+* Overall market bias
+* Internal confidence score
+* Data-quality status
+
+## Put/Call Ratio
+
+Two PCR measurements are calculated independently.
+
+Open-interest PCR:
+
+```text
+Put OI / Call OI
+```
+
+Volume PCR:
+
+```text
+Put Volume / Call Volume
+```
+
+Both are retained because open interest and trading volume provide different views of derivatives activity.
+
+## Max Pain
+
+Max Pain is calculated from the available call and put open interest across strikes.
+
+The calculation evaluates the total option-holder loss at each candidate settlement strike and identifies the strike producing the lowest aggregate loss.
+
+Max Pain is reported only when sufficient call and put open-interest data is available.
+
+## Open-Interest Support and Resistance
+
+The derivatives analytics layer identifies:
+
+* Support from significant put open interest
+* Resistance from significant call open interest
+
+These levels are derived from the observed option chain and are therefore analytical derivatives levels rather than guaranteed market support or resistance.
+
+## Positioning Analysis
+
+Futures positioning combines price movement and open-interest movement.
+
+The system distinguishes between:
+
+* Long buildup
+* Short buildup
+* Short covering
+* Long unwinding
+* OI buildup with unclear price direction
+* OI unwinding with unclear price direction
+* No material change
+
+Small or flat price movements are not automatically classified as bullish or bearish positioning.
+
+Options positioning similarly combines open-interest changes with option-premium movement.
+
+Possible states include:
+
+* Writing
+* Long buildup
+* Short covering
+* Long unwinding
+* OI buildup with premium direction unclear
+* OI unwinding with premium direction unclear
+* No material change
+
+Premium changes are evaluated using an open-interest-weighted approach across the relevant option side.
+
+## Implied Volatility Regime
+
+The current system classifies the observed option-chain implied volatility into broad regimes:
+
+```text
+Low
+Normal
+Elevated
+```
+
+The classification is based on the observed option-chain IV distribution.
+
+A single snapshot is intentionally not presented as IV expansion or contraction because determining expansion or contraction reliably requires comparison against historical IV observations.
+
+## Unusual Activity
+
+The derivatives activity engine identifies strikes showing significant activity based on:
+
+* Volume relative to open interest
+* Material open-interest changes
+
+Each flagged activity record includes the underlying strike, side, volume, open interest, open-interest change and the reason for the activity classification.
+
+## Derivatives Analytics Endpoint
+
+```text
+GET /api/v1/derivatives/{symbol}/analytics
+```
+
+Example:
+
+```text
+GET /api/v1/derivatives/RELIANCE.NS/analytics
+```
+
+An expiry can optionally be selected:
+
+```text
+GET /api/v1/derivatives/RELIANCE.NS/analytics?expiry=2026-09-29
+```
+
+The response combines:
+
+```text
+Underlying Price
+      │
+      ├── Futures
+      │     ├── Price
+      │     ├── Volume
+      │     └── Open Interest
+      │
+      └── Options
+            ├── Calls
+            ├── Puts
+            ├── PCR
+            ├── Max Pain
+            ├── OI Levels
+            ├── Positioning
+            └── IV Regime
+                    │
+                    ▼
+             Derivatives Analysis
+                    │
+                    ▼
+              Market Bias
+```
+
+## Data Quality
+
+Derivatives responses expose data-quality information describing whether the available chain and futures data is:
+
+* Complete
+* Partial
+* Unavailable
+
+The response also records relevant counts and missing-field information.
+
+This allows consumers to distinguish between a genuine analytical result and a result produced from incomplete provider data.
+
+## Deterministic Market Bias
+
+The current market-bias engine is deterministic and combines multiple derivatives signals rather than relying on a language model.
+
+Inputs include:
+
+* Put/Call Ratio
+* Futures positioning
+* Call positioning
+* Put positioning
+* Current spot price
+* Open-interest levels
+
+The resulting classification can indicate:
+
+* Bullish
+* Bearish
+* Neutral
+
+An internal confidence score accompanies the classification.
+
+The confidence score represents the consistency and strength of the analytical inputs. It is not a probability of future returns or a guarantee of market direction.
+
+## Derivatives Caching
+
+Derivatives responses are cached using the existing Redis-compatible caching layer.
+
+Option-chain cache keys include the selected expiry so that different expiry selections do not overwrite one another.
 
 ---
 
@@ -1033,6 +1461,16 @@ market_data:history:AAPL:1mo:1d
 market_data:indices
 market_data:options:AAPL
 ```
+
+For NSE derivatives, option-chain cache keys also include the selected expiry to prevent data from different expiries from being mixed.
+
+Example:
+
+```text
+market_data:derivatives:options:RELIANCE.NS:2026-09-29
+```
+
+Futures and derivatives analytics use short-lived caching because open interest, volume and option-chain information can change rapidly during market hours.
 
 This reduces unnecessary calls to external market-data providers.
 
@@ -1292,26 +1730,24 @@ TradeAI/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── v1/
-│   │   │   │   ├── agents/          # multi-agent endpoints (scaffolded)
-│   │   │   │   ├── analytics/       # scaffolded
+│   │   │   │   ├── agents/              # scaffolded
+│   │   │   │   ├── analytics/
 │   │   │   │   ├── auth/
-│   │   │   │   │   └── router.py
-│   │   │   │   ├── chat/            # scaffolded
-│   │   │   │   ├── forecast/        # scaffolded
+│   │   │   │   ├── chat/                # scaffolded
+│   │   │   │   ├── derivatives.py
+│   │   │   │   ├── forecast/             # scaffolded
 │   │   │   │   ├── health/
-│   │   │   │   │   └── router.py
-│   │   │   │   ├── learning/        # scaffolded
+│   │   │   │   ├── learning/             # scaffolded
 │   │   │   │   ├── market_data/
-│   │   │   │   │   └── router.py
-│   │   │   │   ├── notifications/   # scaffolded
-│   │   │   │   ├── orders/          # scaffolded
-│   │   │   │   ├── portfolio/       # scaffolded
-│   │   │   │   ├── rag/             # scaffolded
-│   │   │   │   ├── research/        # scaffolded
-│   │   │   │   ├── risk/            # scaffolded
-│   │   │   │   ├── system/          # scaffolded
-│   │   │   │   ├── trades/          # scaffolded
-│   │   │   │   ├── users/           # scaffolded
+│   │   │   │   ├── notifications/        # scaffolded
+│   │   │   │   ├── orders/               # scaffolded
+│   │   │   │   ├── portfolio/            # scaffolded
+│   │   │   │   ├── rag/                  # scaffolded
+│   │   │   │   ├── research/             # scaffolded
+│   │   │   │   ├── risk/                 # scaffolded
+│   │   │   │   ├── system/               # scaffolded
+│   │   │   │   ├── trades/               # scaffolded
+│   │   │   │   ├── users/                # scaffolded
 │   │   │   │   └── router.py
 │   │   │   ├── dependencies.py
 │   │   │   └── envelope.py
@@ -1369,26 +1805,33 @@ TradeAI/
 │   │   │   └── roles.py
 │   │   │
 │   │   ├── services/
-│   │   │   ├── agents/            # scaffolded
-│   │   │   ├── broker/            # scaffolded
-│   │   │   ├── decision/          # scaffolded
-│   │   │   ├── ensemble/          # scaffolded
-│   │   │   ├── feature_engineering/  # scaffolded
-│   │   │   ├── forecasting/       # scaffolded
+│   │   │   ├── agents/                 # scaffolded
+│   │   │   ├── broker/                 # scaffolded
+│   │   │   ├── decision/               # scaffolded
+│   │   │   ├── ensemble/               # scaffolded
+│   │   │   ├── feature_engineering/
+│   │   │   │   ├── calculator.py
+│   │   │   │   ├── indicators.py
+│   │   │   │   ├── options.py
+│   │   │   │   ├── pipeline.py
+│   │   │   │   └── schema.py
+│   │   │   ├── forecasting/             # scaffolded
 │   │   │   ├── market_data/
 │   │   │   │   ├── providers/
 │   │   │   │   │   ├── base.py
+│   │   │   │   │   ├── upstox.py
 │   │   │   │   │   └── yahoo.py
 │   │   │   │   ├── normalizer.py
 │   │   │   │   ├── service.py
 │   │   │   │   ├── types.py
 │   │   │   │   └── validator.py
-│   │   │   ├── notification/      # scaffolded
-│   │   │   ├── portfolio/         # scaffolded
-│   │   │   ├── rag/               # scaffolded
-│   │   │   ├── risk/              # scaffolded
-│   │   │   ├── rlaif/             # scaffolded
-│   │   │   ├── trade_logger/      # scaffolded
+│   │   │   ├── derivatives.py
+│   │   │   ├── notification/            # scaffolded
+│   │   │   ├── portfolio/               # scaffolded
+│   │   │   ├── rag/                     # scaffolded
+│   │   │   ├── risk/                    # scaffolded
+│   │   │   ├── rlaif/                   # scaffolded
+│   │   │   ├── trade_logger/            # scaffolded
 │   │   │   └── auth_service.py
 │   │   │
 │   │   ├── tasks/
@@ -1406,6 +1849,7 @@ TradeAI/
 │   │   └── timesfm/               # vendored TimesFM forecasting library
 │   │
 │   ├── external/
+│   │   ├── upstox_client.py
 │   │   └── yahoo_finance/
 │   │       └── client.py
 │   │
@@ -1428,6 +1872,10 @@ TradeAI/
 │   │       ├── test_roles_permissions.py
 │   │       ├── test_settings.py
 │   │       ├── test_yahoo_client.py
+│   │       ├── test_derivatives_analytics.py
+│   │       ├── test_options_provider.py
+│   │       ├── test_upstox_derivatives.py
+│   │       ├── test_upstox_client.py
 │   │       └── test_yahoo_provider.py
 │   │
 │   ├── alembic.ini
@@ -1513,7 +1961,9 @@ The health system verifies application readiness and infrastructure connectivity
 
 # Current Data Flow
 
-The current data flow is:
+TradeAI currently supports multiple market-data paths depending on the requested data.
+
+## Equity and Historical Market Data
 
 ```text
 Yahoo Finance
@@ -1548,27 +1998,81 @@ FastAPI
 Frontend / External Client
 ```
 
+## NSE Derivatives
+
+```text
+Upstox
+   │
+   ├── NSE Futures
+   │
+   └── NSE Options
+          │
+          ▼
+   Upstox Provider
+          │
+          ▼
+   MarketDataService
+          │
+          ├──────────────► Redis Cache
+          │
+          ▼
+   Normalized Derivatives Data
+          │
+          ▼
+   Derivatives Analytics
+          │
+          ├── PCR
+          ├── Max Pain
+          ├── OI Levels
+          ├── Positioning
+          ├── IV Regime
+          └── Market Bias
+```
+
+The derivatives analytics layer operates on normalized market data and does not require the frontend to perform quantitative calculations.
+
 ---
 
-# Future Intelligence Pipeline
+# Intelligence Pipeline
 
-The existing foundation is designed to support the following pipeline as additional capabilities are implemented:
+The current platform already provides the market-data and quantitative feature foundation required for the higher-level intelligence stack.
+
+The broader intelligence pipeline is designed as:
 
 ```text
                     MARKET DATA
                          │
+          ┌──────────────┴──────────────┐
+          │                             │
+          ▼                             ▼
+ Quantitative Features          NSE Derivatives
+          │                             │
+          │                     ┌───────┴────────┐
+          │                     │                │
+          │                  Futures          Options
+          │                     │                │
+          │                     ├── OI          ├── PCR
+          │                     ├── Positioning ├── Max Pain
+          │                     └── Price/OI    ├── IV
+          │                                    └── OI Levels
+          │
+          └──────────────┬──────────────┘
                          ▼
-              ┌─────────────────────┐
-              │ Feature Engineering │
-              │                     │
-              │ RSI                 │
-              │ EMA / SMA           │
-              │ MACD                │
-              │ ATR                 │
-              │ VWAP                │
-              │ Volatility          │
-              │ Returns             │
-              └──────────┬──────────┘
+              ┌──────────────────────┐
+              │ Quantitative Feature │
+              │ Engineering          │
+              │                      │
+              │ RSI                  │
+              │ EMA / SMA            │
+              │ MACD                 │
+              │ ATR                  │
+              │ VWAP                 │
+              │ Ichimoku             │
+              │ Volume Profile       │
+              │ Volatility           │
+              │ Rolling Statistics   │
+              │ Z-Score              │
+              └──────────┬───────────┘
                          │
                          ▼
                 ┌────────────────┐

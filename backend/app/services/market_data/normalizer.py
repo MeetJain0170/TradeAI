@@ -9,12 +9,15 @@ from app.domain.schemas.market_data import (
     OHLCVBar,
     OptionItem,
     OptionsResponse,
+    FutureItem,
+    FuturesResponse,
     QuoteResponse,
 )
 from app.services.market_data.types import (
     RawIndex,
     RawOHLCV,
     RawOption,
+    RawFuture,
     RawQuote,
 )
 
@@ -99,6 +102,8 @@ class MarketDataNormalizer:
         symbol: str,
         raw_options: list[RawOption],
         provider_note: str | None = None,
+        expiry: str | None = None,
+        expiries: list[str] | None = None,
     ) -> OptionsResponse:
         """Convert raw options list into OptionsResponse payload."""
         items: list[OptionItem] = []
@@ -114,11 +119,29 @@ class MarketDataNormalizer:
                     open_interest=opt.open_interest,
                     provider=opt.provider,
                     provider_symbol=opt.provider_symbol,
+                    delta=opt.delta, gamma=opt.gamma, theta=opt.theta, vega=opt.vega, iv=opt.iv,
+                    pop=opt.pop, bid_price=opt.bid_price, ask_price=opt.ask_price,
+                    previous_open_interest=opt.previous_open_interest, previous_close=opt.previous_close,
+                    lot_size=opt.lot_size,
                 )
             )
         return OptionsResponse(
             symbol=symbol.upper(),
             count=len(items),
+            expiry=expiry,
+            expiries=expiries or [],
             provider_note=provider_note,
             options=items,
         )
+
+
+    @staticmethod
+    def normalize_futures(symbol: str, raw_futures: list[RawFuture], provider_note: str | None = None) -> FuturesResponse:
+        items = [FutureItem(
+            symbol=f.symbol, expiry=f.expiry, last_price=f.last_price, previous_close=f.previous_close,
+            volume=f.volume, open_interest=f.open_interest, previous_open_interest=f.previous_open_interest,
+            oi_day_high=f.oi_day_high, oi_day_low=f.oi_day_low,
+            lot_size=f.lot_size, tick_size=f.tick_size, underlying_symbol=f.underlying_symbol,
+            provider=f.provider, provider_symbol=f.provider_symbol,
+        ) for f in raw_futures]
+        return FuturesResponse(symbol=symbol.upper(), count=len(items), provider_note=provider_note, futures=items)

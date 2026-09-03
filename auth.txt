@@ -1,0 +1,4 @@
+{
+  "email": "meetjain1333@gmail.com",
+  "password": "TradeAI_17"
+}

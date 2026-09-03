@@ -69,7 +69,7 @@ function ThemeGlyph({ theme }: { theme: TraderAITheme }) {
 }
 
 export default function TradingHeader({
-  apiUrl: _apiUrl,
+  apiUrl,
   health,
   profile,
   onSelectSymbol,
@@ -148,8 +148,8 @@ export default function TradingHeader({
         {/* Controls */}
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
 
-          {/* API */}
-          <div className={`hidden h-9 items-center gap-2 rounded-lg border px-3 sm:flex ${apiStatusClass}`}>
+          {/* Connection */}
+          <div className={`hidden h-9 items-center gap-2 rounded-lg border px-3 sm:flex ${apiStatusClass}`} title={apiUrl}>
             <span className="relative flex h-1.5 w-1.5">
               {health === "online" && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/50" />}
               <span className={`relative h-1.5 w-1.5 rounded-full ${
@@ -157,7 +157,7 @@ export default function TradingHeader({
               }`} />
             </span>
             <span className="text-[10px] font-medium text-[var(--tr-text-muted)]">
-              {health === "online" ? "API online" : health === "checking" ? "Checking" : "API offline"}
+              {health === "online" ? "Market data online" : health === "checking" ? "Checking" : "Market data offline"}
             </span>
           </div>
 

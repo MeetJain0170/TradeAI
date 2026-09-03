@@ -8,10 +8,7 @@ from config.settings import get_settings
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.schemas.market_data import (
-    HistoryResponse,
-    IndicesResponse,
-    OptionsResponse,
-    QuoteResponse,
+    HistoryResponse, IndicesResponse, OptionsResponse, QuoteResponse, FuturesResponse,
 )
 from app.infrastructure.database.models.market_data import MarketData
 from app.infrastructure.database.repositories.market_data_repository import (
@@ -24,6 +21,7 @@ from app.infrastructure.redis.market_data_cache import (
 )
 from app.services.market_data.normalizer import MarketDataNormalizer
 from app.services.market_data.providers.base import BaseMarketDataProvider
+from app.services.market_data.providers.upstox import UpstoxDerivativesProvider
 from app.services.market_data.providers.yahoo import YahooFinanceProvider
 from app.services.market_data.types import ProviderHealth
 from app.services.market_data.validator import MarketDataValidator
@@ -42,11 +40,13 @@ class MarketDataService:
         self,
         session: AsyncSession,
         provider: BaseMarketDataProvider | None = None,
+        options_provider: UpstoxDerivativesProvider | None = None,
     ) -> None:
         self.session = session
         self.stock_repo = StockRepository(session)
         self.market_data_repo = MarketDataRepository(session)
         self.provider = provider or YahooFinanceProvider()
+        self.options_provider = options_provider or UpstoxDerivativesProvider()
 
     async def get_provider_health(self) -> ProviderHealth:
         """Check provider health and return status."""
@@ -177,30 +177,78 @@ class MarketDataService:
 
         return indices_resp
 
-    async def get_options_chain(self, symbol: str) -> OptionsResponse:
-        """Retrieve options chain contracts for symbol and cache."""
+    async def get_option_expiries(self, symbol: str) -> list[str]:
+        symbol_clean = symbol.strip().upper()
+        if not self.options_provider.supports(symbol_clean):
+            return []
+        return await self.options_provider.get_option_expiries(symbol_clean)
+
+    async def get_options_chain(
+        self,
+        symbol: str,
+        expiry: str | None = None,
+    ) -> OptionsResponse:
+        """Retrieve a selected-expiry option chain and cache it briefly."""
         symbol_clean = symbol.strip().upper()
         settings = get_settings()
-        cache_key = f"market_data:options:{symbol_clean}"
+        cache_key = f"market_data:options:{symbol_clean}:{expiry or 'nearest'}"
 
-        # 1. Check Redis cache
         cached_str = await get_market_data_cache(cache_key)
         if cached_str:
             return OptionsResponse.model_validate_json(cached_str)
 
-        # 2. Query provider
-        raw_options, provider_note = await self.provider.get_options_chain(symbol_clean)
-
-        # 3. Normalize
-        options_resp = MarketDataNormalizer.normalize_options(
-            symbol_clean, raw_options, provider_note
+        options_provider = (
+            self.options_provider
+            if self.options_provider.supports(symbol_clean)
+            else self.provider
         )
+        raw_options, provider_note = await options_provider.get_options_chain(
+            symbol_clean,
+            expiry=expiry,
+        )
+        expiries = (
+            await options_provider.get_option_expiries(symbol_clean)
+            if hasattr(options_provider, "get_option_expiries")
+            else []
+        )
+        selected = expiry
+        if not selected and raw_options:
+            selected = raw_options[0].expiry.isoformat()
 
-        # 4. Cache in Redis (30s default)
+        options_resp = MarketDataNormalizer.normalize_options(
+            symbol_clean,
+            raw_options,
+            provider_note,
+            expiry=selected,
+            expiries=expiries,
+        )
         await set_market_data_cache(
             cache_key,
             options_resp.model_dump_json(),
             settings.MARKET_DATA_OPTIONS_TTL_SECONDS,
         )
-
         return options_resp
+
+    async def get_futures(self, symbol: str) -> FuturesResponse:
+        """Retrieve current NSE futures contracts for an underlying."""
+        symbol_clean = symbol.strip().upper()
+        cache_key = f"market_data:futures:{symbol_clean}"
+        settings = get_settings()
+        cached_str = await get_market_data_cache(cache_key)
+        if cached_str:
+            return FuturesResponse.model_validate_json(cached_str)
+
+        raw_futures, provider_note = await self.options_provider.get_futures(
+            symbol_clean
+        )
+        response = MarketDataNormalizer.normalize_futures(
+            symbol_clean,
+            raw_futures,
+            provider_note,
+        )
+        await set_market_data_cache(
+            cache_key,
+            response.model_dump_json(),
+            settings.MARKET_DATA_OPTIONS_TTL_SECONDS,
+        )
+        return response

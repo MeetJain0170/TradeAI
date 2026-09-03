@@ -25,11 +25,16 @@ class FeatureBar(BaseModel):
 class PCRSummary(BaseModel):
     put_call_ratio_oi: float | None = None
     put_call_ratio_volume: float | None = None
-    put_open_interest: int = 0
-    call_open_interest: int = 0
-    put_volume: int = 0
-    call_volume: int = 0
+    put_open_interest: int | None = None
+    call_open_interest: int | None = None
+    put_volume: int | None = None
+    call_volume: int | None = None
     contracts: int = 0
+    source: str | None = None
+    provider_note: str | None = None
+    available: bool = False
+    max_pain: float | None = None
+    expiry: str | None = None
 
 
 class FeaturesResponse(BaseModel):

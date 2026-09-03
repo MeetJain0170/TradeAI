@@ -30,15 +30,14 @@ class AppEnvironment(StrEnum):
 class Settings(BaseSettings):
     """Centralised, validated application configuration.
 
-    All values are read from environment variables (or a ``.env`` file
-    at the project root).  Required fields raise a ``ValidationError``
+    All values are read from environment variables (or the backend-local
+    ``.env`` file).  Required fields raise a ``ValidationError``
     at import time if they are absent or invalid, causing a fast-fail
     before the server binds any port.
     """
 
     model_config = SettingsConfigDict(
-        # Walk up from backend/config/ two levels to the repo root (.env lives there).
-        env_file=os.path.join(os.path.dirname(__file__), "..", "..", ".env"),
+        env_file=os.path.join(os.path.dirname(__file__), "..", ".env"),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
@@ -153,6 +152,10 @@ class Settings(BaseSettings):
         default=None,
         description="Upstox API secret.  Optional until the broker phase.",
     )
+    UPSTOX_ACCESS_TOKEN: SecretStr | None = Field(
+        default=None,
+        description="Upstox OAuth access token used for market-data APIs. Never expose to the frontend.",
+    )
     ZERODHA_API_KEY: SecretStr | None = Field(
         default=None,
         description="Zerodha API key.  Optional until the broker phase.",
@@ -219,6 +222,7 @@ class Settings(BaseSettings):
         "OPENAI_API_KEY",
         "UPSTOX_API_KEY",
         "UPSTOX_API_SECRET",
+        "UPSTOX_ACCESS_TOKEN",
         "ZERODHA_API_KEY",
         "ZERODHA_API_SECRET",
         mode="before",

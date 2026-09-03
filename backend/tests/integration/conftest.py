@@ -13,6 +13,7 @@ without connection reuse artifacts across async test loops.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -40,7 +41,7 @@ def test_db_url() -> str:
 @pytest.fixture(scope="session")
 async def test_engine(test_db_url: str) -> AsyncGenerator[AsyncEngine]:
     """Provide a session-scoped AsyncEngine and ensure migrations are applied."""
-    alembic_cfg = Config("alembic.ini")
+    alembic_cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     alembic_cfg.set_main_option("sqlalchemy.url", test_db_url)
     command.upgrade(alembic_cfg, "head")
 

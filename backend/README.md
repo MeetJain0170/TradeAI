@@ -46,7 +46,7 @@ The analytics layer now provides a versioned feature schema and a canonical `Fea
 ```text
 GET /api/v1/analytics/schema
 GET /api/v1/analytics/indicators/{symbol}?period=1mo&interval=1d
-GET /api/v1/analytics/indicators/{symbol}?period=1y&interval=1d&include_options=true
+GET /api/v1/analytics/indicators/{symbol}?period=1y&interval=1d&include_options=true&expiry=current_month
 GET /api/v1/analytics/pcr/{symbol}
 ```
 
@@ -60,3 +60,53 @@ uv run ruff check app config tests scripts
 uv run mypy
 python scripts/benchmark_features.py --bars 2000
 ```
+
+
+## Futures & Options
+
+NSE equity derivatives are sourced from Upstox market-data endpoints. The
+derivatives layer resolves the underlying instrument, retrieves available
+expiries, loads the selected option chain, and retrieves current futures
+quotes.
+
+### Derivatives analytics
+
+- Futures LTP, volume, open interest, previous OI, lot size and basis
+- Futures previous OI falls back to Upstox Historical Candle V3 when the REST quote snapshot does not provide it
+- Calls and puts with LTP, volume, OI, OI change, bid/ask and Greeks
+- IV, delta, gamma, theta, vega and probability of profit when supplied
+- Aggregate OI and volume PCR
+- Max pain
+- Put-OI support zone and Call-OI resistance zone
+- Futures long/short buildup and unwinding/covering classification, with a flat-price ambiguity state and nearest-expiry selection
+- Options positioning uses OI change plus OI-weighted premium change; missing prior close never gets fabricated
+- Call/put positioning from premium and OI changes
+- High-activity strikes using volume-to-OI ratio and material OI-change rules
+- Data-quality status reports whether derivatives inputs are complete, partial or unavailable
+
+### Derivatives endpoints
+
+```text
+GET /api/v1/derivatives/{symbol}/futures
+GET /api/v1/derivatives/{symbol}/options?expiry=2026-09-29
+GET /api/v1/derivatives/{symbol}/pcr?expiry=2026-09-29
+GET /api/v1/derivatives/{symbol}/analytics?expiry=2026-09-29
+```
+
+Set `UPSTOX_ACCESS_TOKEN` in `backend/.env`. The token is kept server-side
+and is never sent to the frontend.
+
+## Docker runtime
+
+From the repository root:
+
+```bash
+docker compose up --build -d
+```
+
+The API container uses the Docker Redis hostname (`redis`) and PostgreSQL
+hostname (`postgres`). Do not start a second local Uvicorn process while the
+Compose API is running on port 8000.
+
+For NSE derivatives, provide `UPSTOX_ACCESS_TOKEN` as a runtime environment
+variable. Never commit the token or place it in the frontend.

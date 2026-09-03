@@ -34,9 +34,9 @@ FEATURE_DEFINITIONS: tuple[FeatureDefinition, ...] = (
     FeatureDefinition("STOCH_K", "momentum", "Stochastic oscillator K", 14, "index"),
     FeatureDefinition("STOCH_D", "momentum", "Stochastic oscillator D", 14, "index"),
     FeatureDefinition("WILLIAMS_R", "momentum", "Williams percent R", 14, "percent"),
-    FeatureDefinition("ROC", "momentum", "12-period rate of change", 12, "percent"),
+    FeatureDefinition("ROC", "momentum", "12-period rate of change", 13, "percent"),
     FeatureDefinition("CCI20", "momentum", "20-period commodity channel index", 20, "index"),
-    FeatureDefinition("MACD", "momentum", "MACD line", 26, "price"),
+    FeatureDefinition("MACD", "momentum", "MACD line", 35, "price"),
     FeatureDefinition("MACD_SIGNAL", "momentum", "MACD signal line", 35, "price"),
     FeatureDefinition("MACD_HISTOGRAM", "momentum", "MACD histogram", 35, "price"),
     FeatureDefinition("ATR14", "volatility", "14-period average true range", 14, "price"),
@@ -88,6 +88,7 @@ def feature_schema() -> dict[str, Any]:
                 "lookback": item.lookback,
                 "unit": item.unit,
                 "scope": item.scope,
+                "availability": f"requires approximately {item.lookback} observations",
             }
             for item in FEATURE_DEFINITIONS
         ],

@@ -349,11 +349,11 @@ export default function AuthScreen({
           </form>
 
           {/* ===============================================================
-              BACKEND STATUS
+              SYSTEM STATUS
           ================================================================ */}
           <div className="mt-6 border-t border-white/[0.06] pt-5">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-white/45">Backend</span>
+              <span className="text-[12px] font-medium text-white/45">System</span>
 
               <div className="flex items-center gap-2">
                 <span className="relative flex h-2 w-2">

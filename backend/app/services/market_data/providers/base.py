@@ -59,6 +59,7 @@ class BaseMarketDataProvider(ABC):
     async def get_options_chain(
         self,
         symbol: str,
+        expiry: str | None = None,
     ) -> tuple[list[RawOption], str | None]:
         """Fetch options chain contracts and optional provider note for symbol."""
         ...

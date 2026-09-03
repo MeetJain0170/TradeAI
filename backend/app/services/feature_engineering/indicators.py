@@ -18,18 +18,20 @@ def build_dataframe(bars: list[Any]) -> pd.DataFrame:
     if not bars:
         return pd.DataFrame(columns=columns)
 
-    rows = [
-        {
-            "timestamp": bar.timestamp,
-            "open": float(bar.open),
-            "high": float(bar.high),
-            "low": float(bar.low),
-            "close": float(bar.close),
-            "volume": max(0, int(bar.volume)),
-        }
-        for bar in bars
-    ]
-    return pd.DataFrame(rows).sort_values("timestamp").drop_duplicates("timestamp").reset_index(drop=True)
+    rows = []
+    for bar in bars:
+        try:
+            values = [float(bar.open), float(bar.high), float(bar.low), float(bar.close)]
+            if not all(np.isfinite(value) for value in values):
+                continue
+            rows.append({
+                "timestamp": bar.timestamp,
+                "open": values[0], "high": values[1], "low": values[2], "close": values[3],
+                "volume": max(0, int(bar.volume)),
+            })
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return pd.DataFrame(rows, columns=columns).sort_values("timestamp").drop_duplicates("timestamp").reset_index(drop=True)
 
 
 def _nan_series(df: pd.DataFrame) -> pd.Series:
@@ -210,13 +212,13 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df["HIGH_LOW_RANGE_PCT"] = ((high - low) / close.replace(0, np.nan)) * 100.0
     df["ATR_PERCENT"] = (df["ATR14"] / close.replace(0, np.nan)) * 100.0
 
-    rolling_mean = close.rolling(20)
+    rolling_mean = close.rolling(20).mean()
     rolling_std = close.rolling(20).std(ddof=1)
     returns = close.pct_change()
-    df["ROLLING_MEAN_20"] = rolling_mean.mean()
+    df["ROLLING_MEAN_20"] = rolling_mean
     df["ROLLING_STD_20"] = rolling_std
     df["ROLLING_VOLATILITY_20"] = returns.rolling(20).std(ddof=1) * np.sqrt(252)
-    df["Z_SCORE_20"] = (close - rolling_mean.mean()) / rolling_std.replace(0, np.nan)
+    df["Z_SCORE_20"] = (close - rolling_mean) / rolling_std.replace(0, np.nan)
 
     add_volume_profile(df, window=100)
     return df

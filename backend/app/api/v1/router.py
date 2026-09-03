@@ -6,10 +6,12 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.health import router as health_router
 from app.api.v1.market_data.router import router as market_data_router
 from app.api.v1.features import router as features_router
+from app.api.v1.derivatives import router as derivatives_router
 
-router = APIRouter(prefix="/v1")
+router = APIRouter()
 
-router.include_router(auth_router)
-router.include_router(health_router)
-router.include_router(market_data_router)
-router.include_router(features_router)
+router.include_router(auth_router, prefix="/v1")
+router.include_router(health_router, prefix="/v1")
+router.include_router(market_data_router, prefix="/v1")
+router.include_router(features_router, prefix="/v1")
+router.include_router(derivatives_router, prefix="/v1")

@@ -156,12 +156,13 @@ export default function Watchlist({
 
   useEffect(() => {
     let cancelled = false;
+    const currentSymbols = symbolsKey ? symbolsKey.split(",") : [];
 
     async function loadAll() {
       setItems((previous) => {
         const next = { ...previous };
 
-        for (const symbol of symbols) {
+        for (const symbol of currentSymbols) {
           next[symbol] = {
             quote: next[symbol]?.quote ?? null,
             loading: true,

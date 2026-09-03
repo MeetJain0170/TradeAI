@@ -59,8 +59,27 @@ export type HistoryResponse = {
 
 export type IndicatorBar = {
   timestamp: string;
+  open: number;
+  high: number;
+  low: number;
   close: number;
+  volume: number;
   indicators: Record<string, number | null>;
+};
+
+export type PCRSummary = {
+  put_call_ratio_oi: number | null;
+  put_call_ratio_volume: number | null;
+  put_open_interest: number | null;
+  call_open_interest: number | null;
+  put_volume: number | null;
+  call_volume: number | null;
+  contracts: number;
+  source?: string | null;
+  provider_note?: string | null;
+  available?: boolean;
+  max_pain?: number | null;
+  expiry?: string | null;
 };
 
 export type IndicatorsResponse = {
@@ -68,7 +87,10 @@ export type IndicatorsResponse = {
   interval: string;
   period: string;
   count: number;
+  feature_schema_version?: string;
+  warmup_period?: string | null;
   bars: IndicatorBar[];
+  options?: PCRSummary | null;
 };
 
 export type QuoteResponse = {
@@ -905,6 +927,28 @@ export async function fetchIndicators(
   );
 }
 
+export async function fetchPCR(
+  symbol: string,
+  signal?: AbortSignal,
+): Promise<PCRSummary> {
+  const trimmed = symbol.trim();
+
+  if (!trimmed) {
+    throw new ApiError(
+      "A stock symbol is required.",
+      400,
+      "INVALID_SYMBOL",
+    );
+  }
+
+  const encodedSymbol = encodeURIComponent(trimmed);
+
+  return apiFetch<PCRSummary>(
+    `/api/v1/analytics/pcr/${encodedSymbol}`,
+    { signal },
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------
@@ -927,5 +971,148 @@ export async function fetchOptionsRaw(
 
   return apiFetch<unknown>(
     `/api/v1/market-data/options/${encodedSymbol}`,
+  );
+}
+export type FutureItem = {
+  symbol: string;
+  expiry: string;
+  last_price: number | null;
+  previous_close: number | null;
+  volume: number | null;
+  open_interest: number | null;
+  previous_open_interest: number | null;
+  oi_day_high: number | null;
+  oi_day_low: number | null;
+  lot_size: number | null;
+  tick_size: number | null;
+  underlying_symbol: string;
+  provider: string;
+  provider_symbol: string;
+};
+
+export type FuturesResponse = {
+  symbol: string;
+  count: number;
+  provider_note: string | null;
+  futures: FutureItem[];
+};
+
+export type DerivativeOption = {
+  symbol: string;
+  expiry: string;
+  strike: number;
+  option_type: "call" | "put" | string;
+  last_price: number | null;
+  volume: number | null;
+  open_interest: number | null;
+  provider: string;
+  provider_symbol: string;
+  delta: number | null;
+  gamma: number | null;
+  theta: number | null;
+  vega: number | null;
+  iv: number | null;
+  pop: number | null;
+  bid_price: number | null;
+  ask_price: number | null;
+  previous_open_interest: number | null;
+  previous_close: number | null;
+  lot_size: number | null;
+};
+
+export type DerivativesOptionResponse = {
+  symbol: string;
+  count: number;
+  expiry: string | null;
+  expiries: string[];
+  provider_note: string | null;
+  options: DerivativeOption[];
+};
+
+export type DerivativeLevel = {
+  strike: number;
+  open_interest: number | null;
+  open_interest_change: number | null;
+  open_interest_change_pct: number | null;
+  volume: number | null;
+  iv: number | null;
+};
+
+export type DerivativeActivity = {
+  strike: number;
+  option_type: "call" | "put" | string;
+  volume: number;
+  open_interest: number;
+  volume_oi_ratio: number;
+  open_interest_change: number | null;
+  open_interest_change_pct: number | null;
+  reason: string;
+};
+
+export type DerivativeDataQuality = {
+  status: "complete" | "partial" | "unavailable" | string;
+  options_count: number;
+  futures_count: number;
+  missing_fields: string[];
+};
+
+export type DerivativeAnalyticsResponse = {
+  symbol: string;
+  spot_price: number | null;
+  selected_expiry: string | null;
+  expiries: string[];
+  call_open_interest: number | null;
+  put_open_interest: number | null;
+  call_volume: number | null;
+  put_volume: number | null;
+  pcr_oi: number | null;
+  pcr_volume: number | null;
+  max_pain: number | null;
+  highest_call_oi: DerivativeLevel | null;
+  highest_put_oi: DerivativeLevel | null;
+  highest_call_oi_change: DerivativeLevel | null;
+  highest_put_oi_change: DerivativeLevel | null;
+  highest_call_volume: DerivativeLevel | null;
+  highest_put_volume: DerivativeLevel | null;
+  support_strike: number | null;
+  resistance_strike: number | null;
+  unusual_activity: DerivativeActivity[];
+  iv_regime: string | null;
+  futures: FutureItem[];
+  options: DerivativeOption[];
+  positioning: string | null;
+  call_positioning: string | null;
+  put_positioning: string | null;
+  market_bias: string | null;
+  confidence: number | null;
+  provider_note: string | null;
+  data_quality: DerivativeDataQuality;
+};
+
+export async function fetchFutures(symbol: string, signal?: AbortSignal): Promise<FuturesResponse> {
+  return apiFetch<FuturesResponse>(`/api/v1/derivatives/${encodeURIComponent(symbol)}/futures`, { signal });
+}
+
+export async function fetchDerivativesOptions(
+  symbol: string,
+  expiry?: string,
+  signal?: AbortSignal,
+): Promise<DerivativesOptionResponse> {
+  const params = expiry ? `?expiry=${encodeURIComponent(expiry)}` : "";
+  return apiFetch<DerivativesOptionResponse>(
+    `/api/v1/derivatives/${encodeURIComponent(symbol)}/options${params}`,
+    { signal },
+  );
+}
+
+export async function fetchDerivativesAnalytics(
+  symbol: string,
+  expiry?: string,
+  signal?: AbortSignal,
+): Promise<DerivativeAnalyticsResponse> {
+  const params = expiry ? `?expiry=${encodeURIComponent(expiry)}` : "";
+  return apiFetch<DerivativeAnalyticsResponse>(
+    `/api/v1/derivatives/${encodeURIComponent(symbol)}/analytics${params}`,
+    { signal },
   );
 }

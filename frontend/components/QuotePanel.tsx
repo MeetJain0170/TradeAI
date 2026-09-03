@@ -65,9 +65,9 @@ export default function QuotePanel({
             <span className="eyebrow text-emerald-300/70">Live quote</span>
           </div>
           <h2 className="mt-2 text-base font-semibold tracking-tight text-white">Market data</h2>
-          <p className="mt-1 text-xs text-white/30">Real-time quote from the market-data API</p>
+          <p className="mt-1 text-xs text-white/30">Real-time market quote</p>
         </div>
-        <span className="tr-api-badge">API</span>
+        <span className="tr-api-badge">LIVE</span>
       </div>
 
       <div className="mt-5">
@@ -99,7 +99,7 @@ export default function QuotePanel({
         <div className="tr-panel p-6 text-center">
           <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
           <p className="mt-3 text-xs text-white/40">Fetching market data…</p>
-          <p className="mt-1 text-[10px] text-white/20">Requesting live quote from backend</p>
+          <p className="mt-1 text-[10px] text-white/20">Requesting live market data</p>
         </div>
       )}
 
