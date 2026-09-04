@@ -1,8 +1,8 @@
-FROM python:3.13-slim
+FROM python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285
 
 WORKDIR /app
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:latest@sha256:8b940d3a9d65bed080436972241af2e21c84b5e8c9193f7014ed71479ee795ff /uv /uvx /bin/
 
 COPY pyproject.toml uv.lock ./
 
@@ -11,6 +11,7 @@ RUN uv sync --frozen --no-dev
 COPY app ./app
 COPY config ./config
 COPY external ./external
+COPY scripts ./scripts
 COPY alembic.ini ./
 COPY alembic ./alembic
 

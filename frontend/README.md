@@ -54,3 +54,27 @@ Integrated:
 The frontend is a presentation layer for the quantitative analytics returned
 by the FastAPI service. It does not recompute PCR, Max Pain, positioning, or
 technical indicators. NSE derivatives are shown only for `.NS` symbols.
+
+## Phase 6 — Research Intelligence
+
+The terminal now includes a Research Intelligence panel for the local RAG foundation. For the selected symbol, authenticated users can submit a research question and inspect ranked evidence returned by:
+
+```text
+BGE-M3 → Qdrant → BGE-reranker-v2-m3
+```
+
+The UI shows retrieval/reranking scores and source links. It deliberately does not fabricate an AI answer when the knowledge store is empty or the local model runtime is unavailable. Qwen3-8B synthesis will consume this evidence layer after local Ollama inference is verified.
+
+## Research Intelligence
+
+The dashboard includes a Research Intelligence panel. It sends authenticated questions to `/api/v1/research/analyze`, renders structured AI research, data-quality state and supporting evidence, and keeps source links visible for provenance.
+
+## Docker
+
+The frontend is part of the root Docker Compose stack. From the repository root:
+
+```powershell
+docker compose up --build -d
+```
+
+The browser application is served at `http://localhost:3000` and calls the host API at `http://localhost:8000` through `NEXT_PUBLIC_API_URL`.

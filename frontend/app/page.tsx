@@ -28,6 +28,7 @@ import Watchlist from "@/components/Watchlist";
 import AISignalPanel from "@/components/AISignalPanel";
 import PortfolioPanel from "@/components/PortfolioPanel";
 import DerivativesPanel from "@/components/DerivativesPanel";
+import ResearchPanel from "@/components/ResearchPanel";
 
 const QUOTE_POLL_MS = 30_000;
 const INDICES_POLL_MS = 60_000;
@@ -260,7 +261,7 @@ export default function Home() {
         <div className="tr-ambient" />
         <div className="relative z-10 text-center">
           <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
-          <p className="mt-4 text-sm text-gray-500">Initializing TraderAI…</p>
+          <p className="mt-4 text-sm text-gray-500">Initializing TradeAI…</p>
         </div>
       </main>
     );
@@ -329,12 +330,14 @@ export default function Home() {
             onRemove={watchlist.remove}
           />
 
+          <ResearchPanel symbol={selectedSymbol} />
+
           <AISignalPanel />
 
           <PortfolioPanel />
 
           <footer className="border-t border-white/[0.06] py-6 text-center text-[10px] text-white/20">
-            TraderAI • Market intelligence for active traders
+            TradeAI • Market intelligence for active traders
           </footer>
         </div>
       </div>

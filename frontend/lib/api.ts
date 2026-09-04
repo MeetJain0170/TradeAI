@@ -1116,3 +1116,135 @@ export async function fetchDerivativesAnalytics(
     { signal },
   );
 }
+
+// ---------------------------------------------------------------------------
+// Phase 6 — RAG
+// ---------------------------------------------------------------------------
+
+export type RAGEvidence = {
+  document_id: string;
+  chunk_id: string;
+  content: string;
+  title: string;
+  source: string;
+  source_url: string | null;
+  document_type: string;
+  symbol: string | null;
+  published_at: string | null;
+  retrieved_at: string | null;
+  retrieval_score: number;
+  rerank_score: number | null;
+  rank: number;
+  metadata: Record<string, unknown>;
+};
+
+export type RAGSearchResponse = {
+  query: string;
+  candidates: number;
+  evidence: RAGEvidence[];
+  collection: string;
+};
+
+export type RAGSearchRequest = {
+  query: string;
+  symbol?: string;
+  document_type?: string;
+  source?: string;
+  top_k?: number;
+  top_n?: number;
+  score_threshold?: number;
+};
+
+export async function searchRAG(
+  request: RAGSearchRequest,
+): Promise<RAGSearchResponse> {
+  return apiFetch<RAGSearchResponse>("/api/v1/rag/search", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Phase 6 — Research Intelligence
+// ---------------------------------------------------------------------------
+
+export type ResearchRequest = {
+  symbol: string;
+  question: string;
+  top_k?: number;
+  top_n?: number;
+  refresh_news?: boolean;
+};
+
+export type ResearchEvent = {
+  event_id: string;
+  symbol: string;
+  event_type: string;
+  event_date: string | null;
+  title: string;
+  source: string;
+  source_url: string | null;
+  importance: string;
+  metadata: Record<string, unknown>;
+};
+
+export type ResearchAnalysis = {
+  symbol: string;
+  question: string;
+  summary: string;
+  market_view: Record<string, string | null>;
+  technical_analysis: {
+    trend: string | null;
+    momentum: string | null;
+    volatility: string | null;
+    rsi: number | null;
+    macd: number | null;
+    moving_averages: Record<string, number | null>;
+    support: number[];
+    resistance: number[];
+  };
+  fundamentals: {
+    valuation: string | null;
+    growth: string | null;
+    profitability: string | null;
+    financial_health: string | null;
+  };
+  news_sentiment: {
+    overall: string;
+    positive: number;
+    neutral: number;
+    negative: number;
+    average_score: number | null;
+    window: string;
+  };
+  catalysts: string[];
+  risks: string[];
+  upcoming_events: ResearchEvent[];
+  overall_assessment: string;
+  confidence: number | null;
+  evidence: RAGEvidence[];
+  generated_at: string;
+  data_quality: Record<string, string>;
+};
+
+export async function analyzeResearch(
+  request: ResearchRequest,
+): Promise<ResearchAnalysis> {
+  return apiFetch<ResearchAnalysis>("/api/v1/research/analyze", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
+export type ResearchStatusResponse = {
+  ollama_available: boolean;
+  qwen_model: string;
+  qdrant_available: boolean;
+  news_providers: string[];
+  fundamentals_provider: string;
+  sentiment_provider: string;
+};
+
+export async function fetchResearchStatus(): Promise<ResearchStatusResponse> {
+  return apiFetch<ResearchStatusResponse>("/api/v1/research/status");
+}

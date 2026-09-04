@@ -165,7 +165,7 @@ For the containerized environment:
 
 ## Frontend
 
-* [Node.js](https://nodejs.org/) 22.x
+* [Node.js](https://nodejs.org/) 24.x
 * npm
 
 ---
@@ -236,6 +236,8 @@ frontend   Running
 postgres   Healthy
 redis      Healthy
 qdrant     Healthy
+ollama     Healthy
+rag-models Exited (0)
 ```
 
 Run the database migrations:
@@ -2212,3 +2214,36 @@ Each layer should build upon the previous one while preserving backward compatib
 # License
 
 See `LICENSE` when added.
+## Phase 6 — Research Intelligence
+
+TradeAI now includes an evidence-first research pipeline: normalized news providers (Google News RSS, GDELT and Wikipedia), deterministic deduplication, lightweight sentiment aggregation, Yahoo Finance fundamentals/events, BGE-M3/Qdrant retrieval, BGE reranking and local Qwen3-8B synthesis through Ollama. The frontend exposes this through the Research Intelligence panel.
+
+The research API is authenticated and available at `POST /api/v1/research/analyze`; source retrieval can also be checked through `/api/v1/research/news` and `/api/v1/research/status`.
+
+
+## Phase 6 Research & RAG
+
+The Docker stack now includes the complete local research path: Google News RSS, GDELT, Wikipedia company context, normalized/deduplicated research documents, CPU BGE-M3 embeddings, Qdrant retrieval, BGE reranking, Yahoo Finance fundamentals/events, deterministic technical context, and local Qwen3-8B synthesis through Ollama. A one-shot `rag-models` service preloads the embedding and reranker models into a persistent Hugging Face cache so a fresh checkout can be started with `docker compose up --build -d`.
+
+The browser-facing frontend is served at `http://localhost:3000`; the API is at `http://localhost:8000/docs`; Ollama is internal to Docker and exposed at `http://localhost:11434` for local diagnostics. The first clean deployment downloads the large RAG model weights and Qwen model; subsequent starts reuse Docker volumes.
+
+## Reproducible Docker + Phase 6 RAG
+
+A fresh checkout can be started from the repository root with:
+
+```powershell
+docker compose up --build -d
+```
+
+The Compose stack includes PostgreSQL, Redis, Qdrant, Ollama/Qwen3-8B, a one-shot Alembic migration service, a one-shot RAG model preload service, FastAPI, and the Next.js frontend. Persistent volumes retain the database, Qdrant vectors, Ollama models, and Hugging Face RAG model cache.
+
+The first clean deployment can take significant time because PyTorch/CUDA dependencies, BGE-M3, BGE-reranker-v2-m3, and Qwen3-8B may need to be downloaded. Later starts reuse the volumes.
+
+Open:
+
+- Frontend: `http://localhost:3000`
+- API/Swagger: `http://localhost:8000/docs`
+- Ollama diagnostics: `http://localhost:11434/api/tags`
+- Qdrant: `http://localhost:6333`
+
+See [`docs/RAG_LIMITATIONS.md`](docs/RAG_LIMITATIONS.md) for the current RAG limitations and the planned retrieval improvements.

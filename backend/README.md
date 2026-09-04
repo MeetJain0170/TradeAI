@@ -110,3 +110,27 @@ Compose API is running on port 8000.
 
 For NSE derivatives, provide `UPSTOX_ACCESS_TOKEN` as a runtime environment
 variable. Never commit the token or place it in the frontend.
+
+## Phase 6 — RAG Foundation
+
+The Phase 6 retrieval foundation is now wired into the backend. It provides a canonical document/chunk schema, deterministic chunk identifiers, local BGE-M3 embeddings, Qdrant REST storage/retrieval, BGE reranking, provenance-preserving evidence objects, and authenticated RAG endpoints.
+
+### RAG endpoints
+
+```text
+POST /api/v1/rag/ingest
+POST /api/v1/rag/search
+GET  /api/v1/rag/status
+```
+
+The retrieval path is intentionally independent of Qwen3-8B:
+
+```text
+Document → Chunk → BGE-M3 → Qdrant → Top-K → BGE Reranker → Evidence
+```
+
+Qwen/Ollama can therefore remain unavailable while the knowledge layer is built and tested. See `RAG_SETUP.md` for local model dependency setup and configuration.
+
+## Research Intelligence
+
+Phase 6 combines live research sources with the existing market/technical stack. `POST /api/v1/research/analyze` orchestrates quote/history-derived technical context, Yahoo Finance fundamentals/events, RSS/GDELT/Wikipedia research, sentiment, Qdrant retrieval/reranking and local Qwen3-8B synthesis via Ollama. External documents are treated as untrusted evidence and never as instructions.

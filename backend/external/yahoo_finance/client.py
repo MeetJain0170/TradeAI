@@ -178,6 +178,16 @@ class YahooFinanceClient:
 
         return results
 
+
+    def fetch_fundamentals(self, symbol: str) -> dict[str, Any]:
+        """Fetch a normalized raw fundamentals dictionary from Yahoo Finance."""
+        ticker = yf.Ticker(symbol)
+        return ticker.info or {}
+
+    def fetch_calendar(self, symbol: str) -> Any:
+        """Fetch Yahoo Finance calendar/event data for a symbol."""
+        return yf.Ticker(symbol).calendar
+
     def fetch_options_chain(self, symbol: str) -> dict[str, Any]:
         """Fetch options chain contracts for a symbol."""
         ticker = yf.Ticker(symbol)

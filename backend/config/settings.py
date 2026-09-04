@@ -132,13 +132,55 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------ #
-    # LLM (optional — required only from Phase 9 onwards)                 #
+     # LLM (local Phase 6 synthesis)                 #
     # ------------------------------------------------------------------ #
 
     OPENAI_API_KEY: SecretStr | None = Field(
         default=None,
-        description="OpenAI-compatible API key.  Optional until the RAG/agents phase.",
+        description="OpenAI-compatible API key. Optional; local Phase 6 inference does not require it.",
     )
+
+    # ------------------------------------------------------------------ #
+    # Local RAG / AI (Phase 6)                                           #
+    # ------------------------------------------------------------------ #
+
+    RAG_EMBEDDING_MODEL: str = Field(
+        default="BAAI/bge-m3",
+        description="Local embedding model used for knowledge vectors.",
+    )
+    RAG_RERANKER_MODEL: str = Field(
+        default="BAAI/bge-reranker-v2-m3",
+        description="Local cross-encoder used to rerank retrieved evidence.",
+    )
+    RAG_EMBEDDING_DEVICE: str = Field(
+        default="cpu",
+        description="Embedding device: auto | cpu | cuda. CPU is the default to reserve limited VRAM for Qwen3-8B.",
+        pattern=r"^(auto|cpu|cuda)$",
+    )
+    RAG_RERANKER_DEVICE: str = Field(
+        default="cpu",
+        description="Reranker device: auto | cpu | cuda. CPU is the default to reserve limited VRAM for Qwen3-8B.",
+        pattern=r"^(auto|cpu|cuda)$",
+    )
+    RAG_EMBEDDING_BATCH_SIZE: int = Field(default=16, gt=0, le=256)
+    RAG_RERANKER_BATCH_SIZE: int = Field(default=8, gt=0, le=128)
+    RAG_COLLECTION: str = Field(
+        default="tradeai_knowledge",
+        min_length=1,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    )
+    RAG_CHUNK_SIZE: int = Field(default=350, gt=16, le=4_096)
+    RAG_CHUNK_OVERLAP: int = Field(default=50, ge=0, le=2_048)
+    RAG_TOP_K: int = Field(default=20, gt=0, le=100)
+    RAG_TOP_N: int = Field(default=5, gt=0, le=50)
+    RAG_QDRANT_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
+    OLLAMA_BASE_URL: str = Field(default="http://ollama:11434", description="Internal Ollama HTTP endpoint.")
+    OLLAMA_MODEL: str = Field(default="qwen3:8b", description="Local Ollama model for research synthesis.")
+    OLLAMA_TIMEOUT_SECONDS: float = Field(default=180.0, gt=1, le=600)
+    OLLAMA_TEMPERATURE: float = Field(default=0.1, ge=0, le=2)
+    OLLAMA_CONTEXT_LENGTH: int = Field(default=4096, gt=512, le=32768)
+    RESEARCH_NEWS_LIMIT: int = Field(default=12, gt=1, le=50)
 
     # ------------------------------------------------------------------ #
     # Brokers (optional — required only from Phase 14 onwards)            #
