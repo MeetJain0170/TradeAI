@@ -23,8 +23,7 @@ async def main() -> None:
         [
             {
                 "id": (
-                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                 ),
                 "vector": [0.0] * 1024,
                 "payload": {

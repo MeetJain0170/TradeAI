@@ -1,4 +1,4 @@
-"""Feature-pipeline facade for TraderAI."""
+"""Feature-pipeline facade for TradeAI."""
 
 from __future__ import annotations
 
@@ -7,8 +7,14 @@ from typing import Any
 
 import pandas as pd
 
-from app.services.feature_engineering.indicators import build_dataframe, calculate_indicators
-from app.services.feature_engineering.schema import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
+from app.services.feature_engineering.indicators import (
+    build_dataframe,
+    calculate_indicators,
+)
+from app.services.feature_engineering.schema import (
+    FEATURE_NAMES,
+    FEATURE_SCHEMA_VERSION,
+)
 
 
 def _clean_value(value: Any) -> Any:

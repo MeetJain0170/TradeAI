@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from threading import Lock
+from typing import TYPE_CHECKING, ClassVar, cast
+
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
 
 from app.core.exceptions import ConfigurationError, InfrastructureError
 from app.services.rag.embeddings.base import EmbeddingProvider
@@ -11,7 +15,7 @@ from app.services.rag.embeddings.base import EmbeddingProvider
 class BGEEmbeddingProvider(EmbeddingProvider):
     """Lazy-loading BAAI/bge-m3 provider using sentence-transformers."""
 
-    _model = None
+    _model: ClassVar[SentenceTransformer | None] = None
     _model_name: str | None = None
     _lock = Lock()
 
@@ -20,7 +24,7 @@ class BGEEmbeddingProvider(EmbeddingProvider):
         self.device = device
         self.batch_size = batch_size
 
-    def _load(self):
+    def _load(self) -> SentenceTransformer:
         if (
             self.__class__._model is not None
             and self.__class__._model_name == self.model_name
@@ -74,4 +78,4 @@ class BGEEmbeddingProvider(EmbeddingProvider):
             )
         except Exception as exc:
             raise InfrastructureError("BGE-M3 embedding generation failed.") from exc
-        return vectors.tolist()
+        return cast(list[list[float]], vectors.tolist())

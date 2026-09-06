@@ -1,4 +1,4 @@
-"""Technical indicator and feature calculations for TraderAI."""
+"""Technical indicator and feature calculations for TradeAI."""
 
 from __future__ import annotations
 
@@ -6,8 +6,20 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from ta.momentum import ROCIndicator, RSIIndicator, StochasticOscillator, WilliamsRIndicator
-from ta.trend import ADXIndicator, CCIIndicator, EMAIndicator, IchimokuIndicator, MACD, SMAIndicator
+from ta.momentum import (
+    ROCIndicator,
+    RSIIndicator,
+    StochasticOscillator,
+    WilliamsRIndicator,
+)
+from ta.trend import (
+    MACD,
+    ADXIndicator,
+    CCIIndicator,
+    EMAIndicator,
+    IchimokuIndicator,
+    SMAIndicator,
+)
 from ta.volatility import AverageTrueRange, BollingerBands
 from ta.volume import MFIIndicator, OnBalanceVolumeIndicator
 
@@ -21,24 +33,41 @@ def build_dataframe(bars: list[Any]) -> pd.DataFrame:
     rows = []
     for bar in bars:
         try:
-            values = [float(bar.open), float(bar.high), float(bar.low), float(bar.close)]
+            values = [
+                float(bar.open),
+                float(bar.high),
+                float(bar.low),
+                float(bar.close),
+            ]
             if not all(np.isfinite(value) for value in values):
                 continue
-            rows.append({
-                "timestamp": bar.timestamp,
-                "open": values[0], "high": values[1], "low": values[2], "close": values[3],
-                "volume": max(0, int(bar.volume)),
-            })
+            rows.append(
+                {
+                    "timestamp": bar.timestamp,
+                    "open": values[0],
+                    "high": values[1],
+                    "low": values[2],
+                    "close": values[3],
+                    "volume": max(0, int(bar.volume)),
+                }
+            )
         except (TypeError, ValueError, OverflowError):
             continue
-    return pd.DataFrame(rows, columns=columns).sort_values("timestamp").drop_duplicates("timestamp").reset_index(drop=True)
+    return (
+        pd.DataFrame(rows, columns=columns)
+        .sort_values("timestamp")
+        .drop_duplicates("timestamp")
+        .reset_index(drop=True)
+    )
 
 
 def _nan_series(df: pd.DataFrame) -> pd.Series:
     return pd.Series(np.nan, index=df.index, dtype="float64")
 
 
-def _set_if_ready(df: pd.DataFrame, n: int, minimum: int, name: str, values: pd.Series) -> None:
+def _set_if_ready(
+    df: pd.DataFrame, n: int, minimum: int, name: str, values: pd.Series
+) -> None:
     df[name] = values if n >= minimum else _nan_series(df)
 
 
@@ -52,7 +81,9 @@ def _volume_profile(window: pd.DataFrame, bins: int = 24) -> tuple[float, float,
         price = float(window["close"].iloc[-1])
         return (price, price, price)
 
-    typical = ((window["high"] + window["low"] + window["close"]) / 3.0).to_numpy(dtype=float)
+    typical = ((window["high"] + window["low"] + window["close"]) / 3.0).to_numpy(
+        dtype=float
+    )
     volume = window["volume"].to_numpy(dtype=float)
     edges = np.linspace(low, high, bins + 1)
     bucket = np.clip(np.digitize(typical, edges) - 1, 0, bins - 1)
@@ -135,9 +166,21 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     volume = df["volume"]
 
     for window, prefix in ((20, "SMA20"), (50, "SMA50"), (200, "SMA200")):
-        _set_if_ready(df, n, window, prefix, SMAIndicator(close=close, window=window).sma_indicator())
+        _set_if_ready(
+            df,
+            n,
+            window,
+            prefix,
+            SMAIndicator(close=close, window=window).sma_indicator(),
+        )
     for window, prefix in ((9, "EMA9"), (20, "EMA20"), (50, "EMA50"), (200, "EMA200")):
-        _set_if_ready(df, n, window, prefix, EMAIndicator(close=close, window=window).ema_indicator())
+        _set_if_ready(
+            df,
+            n,
+            window,
+            prefix,
+            EMAIndicator(close=close, window=window).ema_indicator(),
+        )
 
     if n >= 52:
         ichi = IchimokuIndicator(high=high, low=low, window1=9, window2=26, window3=52)
@@ -146,22 +189,39 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         df["ICHIMOKU_SPAN_A"] = ichi.ichimoku_a()
         df["ICHIMOKU_SPAN_B"] = ichi.ichimoku_b()
     else:
-        for name in ("ICHIMOKU_CONVERSION", "ICHIMOKU_BASE", "ICHIMOKU_SPAN_A", "ICHIMOKU_SPAN_B"):
+        for name in (
+            "ICHIMOKU_CONVERSION",
+            "ICHIMOKU_BASE",
+            "ICHIMOKU_SPAN_A",
+            "ICHIMOKU_SPAN_B",
+        ):
             df[name] = _nan_series(df)
 
     if n >= 14:
         df["RSI14"] = RSIIndicator(close=close, window=14).rsi()
-        stochastic = StochasticOscillator(high=high, low=low, close=close, window=14, smooth_window=3)
+        stochastic = StochasticOscillator(
+            high=high, low=low, close=close, window=14, smooth_window=3
+        )
         df["STOCH_K"] = stochastic.stoch()
         df["STOCH_D"] = stochastic.stoch_signal()
-        df["WILLIAMS_R"] = WilliamsRIndicator(high=high, low=low, close=close, lbp=14).williams_r()
-        df["MFI14"] = MFIIndicator(high=high, low=low, close=close, volume=volume, window=14).money_flow_index()
+        df["WILLIAMS_R"] = WilliamsRIndicator(
+            high=high, low=low, close=close, lbp=14
+        ).williams_r()
+        df["MFI14"] = MFIIndicator(
+            high=high, low=low, close=close, volume=volume, window=14
+        ).money_flow_index()
     else:
         for name in ("RSI14", "STOCH_K", "STOCH_D", "WILLIAMS_R", "MFI14"):
             df[name] = _nan_series(df)
 
-    df["ROC"] = ROCIndicator(close=close, window=12).roc() if n >= 13 else _nan_series(df)
-    df["CCI20"] = CCIIndicator(high=high, low=low, close=close, window=20).cci() if n >= 20 else _nan_series(df)
+    df["ROC"] = (
+        ROCIndicator(close=close, window=12).roc() if n >= 13 else _nan_series(df)
+    )
+    df["CCI20"] = (
+        CCIIndicator(high=high, low=low, close=close, window=20).cci()
+        if n >= 20
+        else _nan_series(df)
+    )
 
     if n >= 35:
         macd = MACD(close=close, window_fast=12, window_slow=26, window_sign=9)
@@ -187,7 +247,14 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         df["BB_PERCENT"] = bb.bollinger_pband()
         df["VOLUME_SMA20"] = volume.rolling(20).mean()
     else:
-        for name in ("BB_MIDDLE", "BB_UPPER", "BB_LOWER", "BB_WIDTH", "BB_PERCENT", "VOLUME_SMA20"):
+        for name in (
+            "BB_MIDDLE",
+            "BB_UPPER",
+            "BB_LOWER",
+            "BB_WIDTH",
+            "BB_PERCENT",
+            "VOLUME_SMA20",
+        ):
             df[name] = _nan_series(df)
 
     if n >= 30:
@@ -203,7 +270,9 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
     typical_price = (high + low + close) / 3.0
     cumulative_volume = volume.cumsum()
-    df["VWAP"] = (typical_price * volume).cumsum() / cumulative_volume.replace(0, np.nan)
+    df["VWAP"] = (typical_price * volume).cumsum() / cumulative_volume.replace(
+        0, np.nan
+    )
 
     df["RETURN_1"] = close.pct_change()
     df["RETURN_5"] = close.pct_change(5) if n >= 6 else _nan_series(df)

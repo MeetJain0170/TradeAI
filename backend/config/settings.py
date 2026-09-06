@@ -132,12 +132,15 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------ #
-     # LLM (local Phase 6 synthesis)                 #
+    # LLM (local Phase 6 synthesis)                 #
     # ------------------------------------------------------------------ #
 
     OPENAI_API_KEY: SecretStr | None = Field(
         default=None,
-        description="OpenAI-compatible API key. Optional; local Phase 6 inference does not require it.",
+        description=(
+            "OpenAI-compatible API key. Optional; local Phase 6 inference "
+            "does not require it."
+        ),
     )
 
     # ------------------------------------------------------------------ #
@@ -154,12 +157,18 @@ class Settings(BaseSettings):
     )
     RAG_EMBEDDING_DEVICE: str = Field(
         default="cpu",
-        description="Embedding device: auto | cpu | cuda. CPU is the default to reserve limited VRAM for Qwen3-8B.",
+        description=(
+            "Embedding device: auto | cpu | cuda. CPU is the default to "
+            "reserve limited VRAM for Qwen3-8B."
+        ),
         pattern=r"^(auto|cpu|cuda)$",
     )
     RAG_RERANKER_DEVICE: str = Field(
         default="cpu",
-        description="Reranker device: auto | cpu | cuda. CPU is the default to reserve limited VRAM for Qwen3-8B.",
+        description=(
+            "Reranker device: auto | cpu | cuda. CPU is the default to "
+            "reserve limited VRAM for Qwen3-8B."
+        ),
         pattern=r"^(auto|cpu|cuda)$",
     )
     RAG_EMBEDDING_BATCH_SIZE: int = Field(default=16, gt=0, le=256)
@@ -175,8 +184,14 @@ class Settings(BaseSettings):
     RAG_TOP_K: int = Field(default=20, gt=0, le=100)
     RAG_TOP_N: int = Field(default=5, gt=0, le=50)
     RAG_QDRANT_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
-    OLLAMA_BASE_URL: str = Field(default="http://ollama:11434", description="Internal Ollama HTTP endpoint.")
-    OLLAMA_MODEL: str = Field(default="qwen3:8b", description="Local Ollama model for research synthesis.")
+    OLLAMA_BASE_URL: str = Field(
+        default="http://ollama:11434",
+        description="Internal Ollama HTTP endpoint.",
+    )
+    OLLAMA_MODEL: str = Field(
+        default="qwen3:8b",
+        description="Local Ollama model for research synthesis.",
+    )
     OLLAMA_TIMEOUT_SECONDS: float = Field(default=180.0, gt=1, le=600)
     OLLAMA_TEMPERATURE: float = Field(default=0.1, ge=0, le=2)
     OLLAMA_CONTEXT_LENGTH: int = Field(default=4096, gt=512, le=32768)
@@ -196,7 +211,10 @@ class Settings(BaseSettings):
     )
     UPSTOX_ACCESS_TOKEN: SecretStr | None = Field(
         default=None,
-        description="Upstox OAuth access token used for market-data APIs. Never expose to the frontend.",
+        description=(
+            "Upstox OAuth access token used for market-data APIs. Never "
+            "expose to the frontend."
+        ),
     )
     ZERODHA_API_KEY: SecretStr | None = Field(
         default=None,

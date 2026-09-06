@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-
 from app.services.feature_engineering.calculator import calculate_features
 from app.services.feature_engineering.options import calculate_pcr
 from app.services.feature_engineering.pipeline import trim_to_period, warmup_period

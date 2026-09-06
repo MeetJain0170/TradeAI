@@ -34,7 +34,6 @@ def test_pcr_preserves_zero_volume_as_unavailable_ratio() -> None:
     assert result["put_call_ratio_volume"] is None
 
 
-
 def test_max_pain_requires_both_option_sides() -> None:
     from app.services.feature_engineering.options import calculate_max_pain
 

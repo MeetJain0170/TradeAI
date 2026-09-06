@@ -6,4 +6,6 @@ def test_ollama_json_parser_accepts_plain_json() -> None:
 
 
 def test_ollama_json_parser_accepts_markdown_fence() -> None:
-    assert OllamaQwenProvider._parse_json('```json\n{"summary":"ok"}\n```') == {"summary": "ok"}
+    assert OllamaQwenProvider._parse_json('```json\n{"summary":"ok"}\n```') == {
+        "summary": "ok"
+    }

@@ -108,16 +108,18 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
             index = {"current_week": 0, "next_week": 1, "far_week": 2}[keyword]
             return dates[index].isoformat() if index < len(dates) else None
         today = date.today()
-        month_groups: list[list[date]] = []
-        cursor = (today.year, today.month)
-        for _ in range(3):
-            group = [value for value in dates if (value.year, value.month) == cursor and value >= today]
-            if group:
-                month_groups.append(group)
-            year, month = cursor
-            cursor = (year + 1, 1) if month == 12 else (year, month + 1)
-        index = {"current_month": 0, "next_month": 1, "far_month": 2}[keyword]
-        return min(month_groups[index]).isoformat() if index < len(month_groups) else None
+        current_year, current_month = today.year, today.month
+        target_offset = {"current_month": 0, "next_month": 1, "far_month": 2}[keyword]
+        target_month_index = current_year * 12 + (current_month - 1) + target_offset
+        target_year, target_month_zero = divmod(target_month_index, 12)
+        target_month = target_month_zero + 1
+
+        candidates = [
+            value
+            for value in dates
+            if value.year == target_year and value.month == target_month
+        ]
+        return min(candidates).isoformat() if candidates else None
 
     async def get_options_chain(
         self,
@@ -173,6 +175,8 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
                     f"No option expiries are available for "
                     f"{symbol.upper().removesuffix('.NS')}."
                 )
+
+            selected_expiry: str | None = None
 
             # ---------------------------------------------------------
             # 4. Resolve requested expiry
@@ -250,9 +254,7 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
                     )
 
                     try:
-                        expiry_date = date.fromisoformat(
-                            str(expiry_value)
-                        )
+                        expiry_date = date.fromisoformat(str(expiry_value))
                     except ValueError:
                         continue
 
@@ -266,50 +268,26 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
                             expiry=expiry_date,
                             strike=Decimal(str(strike)),
                             option_type=option_type,
-                            last_price=self._decimal(
-                                market_data.get("ltp")
-                            ),
-                            volume=self._int(
-                                market_data.get("volume")
-                            ),
-                            open_interest=self._int(
-                                market_data.get("oi")
-                            ),
+                            last_price=self._decimal(market_data.get("ltp")),
+                            volume=self._int(market_data.get("volume")),
+                            open_interest=self._int(market_data.get("oi")),
                             provider=self.PROVIDER_NAME,
                             provider_symbol=leg_instrument_key,
-                            delta=self._float(
-                                greeks.get("delta")
-                            ),
-                            gamma=self._float(
-                                greeks.get("gamma")
-                            ),
-                            theta=self._float(
-                                greeks.get("theta")
-                            ),
-                            vega=self._float(
-                                greeks.get("vega")
-                            ),
-                            iv=self._float(
-                                greeks.get("iv")
-                            ),
-                            pop=self._float(
-                                greeks.get("pop")
-                            ),
-                            bid_price=self._decimal(
-                                market_data.get("bid_price")
-                            ),
-                            ask_price=self._decimal(
-                                market_data.get("ask_price")
-                            ),
+                            delta=self._float(greeks.get("delta")),
+                            gamma=self._float(greeks.get("gamma")),
+                            theta=self._float(greeks.get("theta")),
+                            vega=self._float(greeks.get("vega")),
+                            iv=self._float(greeks.get("iv")),
+                            pop=self._float(greeks.get("pop")),
+                            bid_price=self._decimal(market_data.get("bid_price")),
+                            ask_price=self._decimal(market_data.get("ask_price")),
                             previous_open_interest=self._int(
                                 market_data.get("prev_oi")
                             ),
                             previous_close=self._decimal(
                                 market_data.get("close_price")
                             ),
-                            lot_size=self._int(
-                                contract.get("lot_size")
-                            ),
+                            lot_size=self._int(contract.get("lot_size")),
                         )
                     )
 
@@ -338,9 +316,7 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
 
             for row in rows:
                 try:
-                    expiry = date.fromisoformat(
-                        str(row["expiry"])
-                    )
+                    expiry = date.fromisoformat(str(row["expiry"]))
                 except (KeyError, ValueError):
                     continue
 
@@ -354,38 +330,17 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
 
                 futures.append(
                     RawFuture(
-                        symbol=str(
-                            row.get("trading_symbol")
-                            or instrument_key
-                        ),
+                        symbol=str(row.get("trading_symbol") or instrument_key),
                         expiry=expiry,
-                        last_price=self._decimal(
-                            quote.get("last_price")
-                        ),
-                        previous_close=self._decimal(
-                            ohlc.get("close")
-                        ),
-                        volume=self._int(
-                            quote.get("volume")
-                        ),
-                        open_interest=self._int(
-                            quote.get("oi")
-                        ),
-                        previous_open_interest=self._int(
-                            quote.get("prev_oi")
-                        ),
-                        oi_day_high=self._int(
-                            quote.get("oi_day_high")
-                        ),
-                        oi_day_low=self._int(
-                            quote.get("oi_day_low")
-                        ),
-                        lot_size=self._int(
-                            row.get("lot_size")
-                        ),
-                        tick_size=self._decimal(
-                            row.get("tick_size")
-                        ),
+                        last_price=self._decimal(quote.get("last_price")),
+                        previous_close=self._decimal(ohlc.get("close")),
+                        volume=self._int(quote.get("volume")),
+                        open_interest=self._int(quote.get("oi")),
+                        previous_open_interest=self._int(quote.get("prev_oi")),
+                        oi_day_high=self._int(quote.get("oi_day_high")),
+                        oi_day_low=self._int(quote.get("oi_day_low")),
+                        lot_size=self._int(row.get("lot_size")),
+                        tick_size=self._decimal(row.get("tick_size")),
                         provider=self.PROVIDER_NAME,
                         provider_symbol=str(instrument_key),
                         underlying_symbol=str(
@@ -415,15 +370,19 @@ class UpstoxDerivativesProvider(BaseMarketDataProvider):
 
     @staticmethod
     def _int(value: object) -> int | None:
+        if value is None:
+            return None
         try:
-            return int(float(value)) if value is not None else None
+            return int(float(str(value)))
         except (TypeError, ValueError, OverflowError):
             return None
 
     @staticmethod
     def _float(value: object) -> float | None:
+        if value is None:
+            return None
         try:
-            return float(value) if value is not None else None
+            return float(str(value))
         except (TypeError, ValueError, OverflowError):
             return None
 

@@ -12,7 +12,7 @@ from app.domain.schemas.features import (
     FeaturesResponse,
     PCRSummary,
 )
-from app.services.feature_engineering.options import calculate_pcr, calculate_max_pain
+from app.services.feature_engineering.options import calculate_max_pain, calculate_pcr
 from app.services.feature_engineering.pipeline import FeaturePipeline
 from app.services.feature_engineering.schema import (
     FEATURE_SCHEMA_VERSION,
@@ -41,7 +41,10 @@ async def get_indicators(
         default=False,
         description="Include current options PCR summary when available.",
     ),
-    expiry: str | None = Query(default=None, description="Option expiry date or supported relative expiry alias."),
+    expiry: str | None = Query(
+        default=None,
+        description="Option expiry date or supported relative expiry alias.",
+    ),
 ) -> SuccessResponse[FeaturesResponse]:
     pipeline = FeaturePipeline(period=period, interval=interval)
     history = await market_data_service.get_history(
@@ -55,7 +58,9 @@ async def get_indicators(
             options = await market_data_service.get_options_chain(symbol, expiry=expiry)
             data = calculate_pcr(options.options, options.provider_note)
             data["max_pain"] = calculate_max_pain(options.options)
-            data["expiry"] = min((o.expiry.isoformat() for o in options.options), default=None)
+            data["expiry"] = min(
+                (o.expiry.isoformat() for o in options.options), default=None
+            )
             options_summary = PCRSummary(**data)
         except Exception:
             options_summary = None
@@ -78,12 +83,17 @@ async def get_put_call_ratio(
     symbol: str,
     _user: CurrentActiveUserDep,
     market_data_service: MarketDataServiceDep,
-    expiry: str | None = Query(default=None, description="Option expiry date or supported relative expiry alias."),
+    expiry: str | None = Query(
+        default=None,
+        description="Option expiry date or supported relative expiry alias.",
+    ),
 ) -> SuccessResponse[PCRSummary]:
     """Calculate put/call ratios from the available options chain."""
     options = await market_data_service.get_options_chain(symbol, expiry=expiry)
     summary_data = calculate_pcr(options.options, options.provider_note)
     summary_data["max_pain"] = calculate_max_pain(options.options)
-    summary_data["expiry"] = min((o.expiry.isoformat() for o in options.options), default=None)
+    summary_data["expiry"] = min(
+        (o.expiry.isoformat() for o in options.options), default=None
+    )
     summary = PCRSummary(**summary_data)
     return success_response(summary)

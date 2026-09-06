@@ -191,4 +191,6 @@ class DerivativeAnalyticsResponse(BaseModel):
     market_bias: str | None = None
     confidence: int | None = None
     provider_note: str | None = None
-    data_quality: DerivativeDataQuality = Field(default_factory=lambda: DerivativeDataQuality(status="unavailable"))
+    data_quality: DerivativeDataQuality = Field(
+        default_factory=lambda: DerivativeDataQuality(status="unavailable")
+    )

@@ -1,4 +1,4 @@
-"""Fast Yahoo Finance symbol search for TraderAI."""
+"""Fast Yahoo Finance symbol search for TradeAI."""
 
 from __future__ import annotations
 
@@ -25,20 +25,18 @@ async def search_symbols(
 
     max_results = max(1, min(max_results, 25))
 
-    params = {
+    params: dict[str, str | int | bool] = {
         "q": query,
         "quotesCount": max_results,
         "newsCount": 0,
-        "enableFuzzyQuery": "true",
+        "enableFuzzyQuery": True,
     }
 
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(5.0)
-        ) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as client:
             response = await client.get(
                 YAHOO_SEARCH_URL,
-                params=params,
+                params=httpx.QueryParams(params),
                 headers={
                     "User-Agent": (
                         "Mozilla/5.0 "
@@ -60,9 +58,7 @@ async def search_symbols(
         seen_symbols: set[str] = set()
 
         for quote in quotes:
-            symbol = str(
-                quote.get("symbol") or ""
-            ).strip()
+            symbol = str(quote.get("symbol") or "").strip()
 
             if not symbol:
                 continue
@@ -75,11 +71,7 @@ async def search_symbols(
             results.append(
                 {
                     "symbol": symbol,
-                    "name": (
-                        quote.get("longname")
-                        or quote.get("shortname")
-                        or symbol
-                    ),
+                    "name": (quote.get("longname") or quote.get("shortname") or symbol),
                     "exchange": quote.get("exchange"),
                     "quote_type": quote.get("quoteType"),
                     "exchange_display": quote.get("exchDisp"),

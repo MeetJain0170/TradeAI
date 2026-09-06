@@ -32,10 +32,7 @@ async def main() -> None:
         [
             {
                 "id": (
-                    "bbbbbbbbbbbbbbbb"
-                    "bbbbbbbbbbbbbbbb"
-                    "bbbbbbbbbbbbbbbb"
-                    "bbbbbbbbbbbbbbbb"
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                 ),
                 "vector": vector,
                 "payload": {

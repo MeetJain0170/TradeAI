@@ -13,8 +13,8 @@ without connection reuse artifacts across async test loops.
 from __future__ import annotations
 
 import os
-from pathlib import Path
 from collections.abc import AsyncGenerator
+from pathlib import Path
 
 import pytest
 from alembic import command

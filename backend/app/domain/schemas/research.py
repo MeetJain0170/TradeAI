@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.domain.schemas.rag import Evidence
 
@@ -34,18 +34,52 @@ class FundamentalsSnapshot(BaseModel):
     revenue_growth: float | None = None
     ebitda: float | None = None
     ebitda_margin: float | None = None
+    operating_profit: float | None = None
+    operating_margin: float | None = None
     net_profit: float | None = None
+    net_margin: float | None = None
     eps: float | None = None
+    eps_growth: float | None = None
     pe: float | None = None
     pb: float | None = None
+    ev_ebitda: float | None = None
     roe: float | None = None
+    roa: float | None = None
     roce: float | None = None
     debt: float | None = None
+    net_debt: float | None = None
     debt_to_equity: float | None = None
+    interest_coverage: float | None = None
     cash_flow: float | None = None
+    operating_cash_flow: float | None = None
+    free_cash_flow: float | None = None
     dividend: float | None = None
+    dividend_yield: float | None = None
     week_52_high: float | None = None
     week_52_low: float | None = None
+    sector: str | None = None
+    industry: str | None = None
+    is_financial_institution: bool = False
+
+    # Banking / NBFC metrics. None means the provider did not expose the metric.
+    nii: float | None = None
+    nim: float | None = None
+    gnpa: float | None = None
+    nnpa: float | None = None
+    provision_coverage: float | None = None
+    capital_adequacy: float | None = None
+    cet1: float | None = None
+    credit_growth: float | None = None
+    deposit_growth: float | None = None
+    casa: float | None = None
+    slippages: float | None = None
+    cost_to_income: float | None = None
+    provisions: float | None = None
+
+    # Deterministic trend/observation payloads for the research layer.
+    trends: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    observations: list[str] = Field(default_factory=list)
+
     source: str
     retrieved_at: datetime
 
@@ -69,6 +103,8 @@ class SentimentSummary(BaseModel):
     negative: int = 0
     average_score: float | None = None
     window: str = "available_articles"
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    sources: list[str] = Field(default_factory=list)
 
 
 class NewsRefreshRequest(BaseModel):
@@ -82,6 +118,14 @@ class ResearchRequest(BaseModel):
     top_k: int = Field(default=20, ge=1, le=50)
     top_n: int = Field(default=5, ge=1, le=20)
     refresh_news: bool = True
+    news_limit: int = Field(default=24, ge=5, le=100)
+    horizon: str = Field(default="medium", pattern=r"^(short|medium|long)$")
+
+    @model_validator(mode="after")
+    def validate_result_limits(self) -> ResearchRequest:
+        if self.top_n > self.top_k:
+            raise ValueError("top_n must be less than or equal to top_k")
+        return self
 
 
 class MarketResearchSnapshot(BaseModel):
@@ -115,6 +159,48 @@ class FundamentalResearch(BaseModel):
     growth: str | None = None
     profitability: str | None = None
     financial_health: str | None = None
+    sector: str | None = None
+    industry: str | None = None
+    is_financial_institution: bool = False
+    metrics: dict[str, float | None] = Field(default_factory=dict)
+    trends: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    observations: list[str] = Field(default_factory=list)
+    strengths: list[str] = Field(default_factory=list)
+    weaknesses: list[str] = Field(default_factory=list)
+    data_completeness: float = Field(default=0.0, ge=0, le=1)
+    revenue_growth: float | None = None
+    ebitda_margin: float | None = None
+    roe: float | None = None
+    roce: float | None = None
+    debt_to_equity: float | None = None
+    interest_coverage: float | None = None
+    free_cash_flow: float | None = None
+    cash_flow: float | None = None
+    nim: float | None = None
+    gnpa: float | None = None
+    nnpa: float | None = None
+    capital_adequacy: float | None = None
+    credit_growth: float | None = None
+    deposit_growth: float | None = None
+
+
+class ResearchClaim(BaseModel):
+    claim: str
+    evidence_ids: list[str] = Field(default_factory=list)
+    importance: str = "normal"
+    direction: str | None = None
+
+
+class DecisionContext(BaseModel):
+    bullish_confirmation: list[str] = Field(default_factory=list)
+    bearish_confirmation: list[str] = Field(default_factory=list)
+    key_unknowns: list[str] = Field(default_factory=list)
+
+
+class SignalComponent(BaseModel):
+    score: float = Field(ge=-1, le=1)
+    weight: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)
 
 
 class ResearchAnalysis(BaseModel):
@@ -124,12 +210,24 @@ class ResearchAnalysis(BaseModel):
     market_view: dict[str, str | None] = Field(default_factory=dict)
     technical_analysis: TechnicalResearch = Field(default_factory=TechnicalResearch)
     fundamentals: FundamentalResearch = Field(default_factory=FundamentalResearch)
+    fundamental_detail: FundamentalsSnapshot | None = None
+    news_intelligence: dict[str, Any] = Field(default_factory=dict)
+    contradictions: dict[str, Any] = Field(default_factory=dict)
+    research_timing: dict[str, float] = Field(default_factory=dict)
     news_sentiment: SentimentSummary = Field(default_factory=SentimentSummary)
     catalysts: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     upcoming_events: list[CorporateEvent] = Field(default_factory=list)
+    event_groups: dict[str, list[CorporateEvent]] = Field(default_factory=dict)
     overall_assessment: str = "unavailable"
+    signal: str = "UNAVAILABLE"
+    signal_score: float | None = Field(default=None, ge=-1, le=1)
     confidence: float | None = Field(default=None, ge=0, le=1)
+    signal_components: dict[str, SignalComponent] = Field(default_factory=dict)
+    confidence_breakdown: dict[str, float] = Field(default_factory=dict)
+    claims: list[ResearchClaim] = Field(default_factory=list)
+    validation: dict[str, Any] = Field(default_factory=dict)
+    decision_context: DecisionContext = Field(default_factory=DecisionContext)
     evidence: list[Evidence] = Field(default_factory=list)
     generated_at: datetime
     data_quality: dict[str, str] = Field(default_factory=dict)

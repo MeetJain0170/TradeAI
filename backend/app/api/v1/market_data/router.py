@@ -12,9 +12,8 @@ from app.domain.schemas.market_data import (
     OptionsResponse,
     QuoteResponse,
 )
-from app.domain.schemas.market_search import SymbolSearchResponse
+from app.domain.schemas.market_search import SymbolSearchResponse, SymbolSearchResult
 from app.services.market_data.search import search_symbols
-
 
 router = APIRouter(
     prefix="/market-data",
@@ -69,10 +68,21 @@ async def search_market_symbols(
         max_results=limit,
     )
 
+    typed_results = [
+        SymbolSearchResult(
+            symbol=str(item.get("symbol", "")),
+            name=str(item.get("name", "")),
+            exchange=item.get("exchange"),
+            quote_type=item.get("quote_type"),
+            exchange_display=item.get("exchange_display"),
+        )
+        for item in results
+    ]
+
     response = SymbolSearchResponse(
         query=q,
-        count=len(results),
-        results=results,
+        count=len(typed_results),
+        results=typed_results,
     )
 
     return success_response(response)
@@ -88,17 +98,11 @@ async def get_history(
     market_data_service: MarketDataServiceDep,
     period: str = Query(
         default="1mo",
-        description=(
-            "Historical period: "
-            "1d, 5d, 1mo, 3mo, 6mo, 1y, 5y, max."
-        ),
+        description=("Historical period: 1d, 5d, 1mo, 3mo, 6mo, 1y, 5y, max."),
     ),
     interval: str = Query(
         default="1d",
-        description=(
-            "Candle interval: "
-            "1m, 5m, 15m, 1h, 1d, 1wk."
-        ),
+        description=("Candle interval: 1m, 5m, 15m, 1h, 1d, 1wk."),
     ),
 ) -> SuccessResponse[HistoryResponse]:
     """Retrieve historical OHLCV candles for a symbol."""
@@ -123,9 +127,7 @@ async def get_options_chain(
 ) -> SuccessResponse[OptionsResponse]:
     """Retrieve options chain contracts for a symbol."""
 
-    options_resp = await market_data_service.get_options_chain(
-        symbol
-    )
+    options_resp = await market_data_service.get_options_chain(symbol)
 
     return success_response(options_resp)
 

@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from threading import Lock
+from typing import TYPE_CHECKING, ClassVar, cast
+
+if TYPE_CHECKING:
+    from sentence_transformers import CrossEncoder
 
 from app.core.exceptions import ConfigurationError, InfrastructureError
 from app.services.rag.reranking.base import RerankerProvider
@@ -11,7 +15,7 @@ from app.services.rag.reranking.base import RerankerProvider
 class BGERerankerProvider(RerankerProvider):
     """Lazy-loading BAAI/bge-reranker-v2-m3 cross encoder."""
 
-    _model = None
+    _model: ClassVar[CrossEncoder | None] = None
     _model_name: str | None = None
     _lock = Lock()
 
@@ -20,7 +24,7 @@ class BGERerankerProvider(RerankerProvider):
         self.device = device
         self.batch_size = batch_size
 
-    def _load(self):
+    def _load(self) -> CrossEncoder:
         if (
             self.__class__._model is not None
             and self.__class__._model_name == self.model_name
@@ -41,7 +45,10 @@ class BGERerankerProvider(RerankerProvider):
                 ) from exc
             try:
                 device = None if self.device == "auto" else self.device
-                model = CrossEncoder(self.model_name, device=device)
+                model = cast(
+                    CrossEncoder,
+                    CrossEncoder(self.model_name, device=device),
+                )
             except Exception as exc:
                 raise InfrastructureError(
                     f"Unable to load reranker model '{self.model_name}'."

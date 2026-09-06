@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-
+from config.settings import get_settings
 from fastapi import APIRouter
 
 from app.api.dependencies import CurrentActiveUserDep
@@ -19,7 +18,6 @@ from app.services.rag.embeddings.bge_m3 import BGEEmbeddingProvider
 from app.services.rag.reranking.bge import BGERerankerProvider
 from app.services.rag.service import RAGService
 from app.services.rag.vector_store.qdrant import QdrantVectorStore
-from config.settings import get_settings
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
 

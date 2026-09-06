@@ -47,32 +47,22 @@ class UpstoxClient:
                     headers=headers,
                 )
         except httpx.HTTPError as exc:
-            raise RuntimeError(
-                f"Unable to reach Upstox: {exc}"
-            ) from exc
+            raise RuntimeError(f"Unable to reach Upstox: {exc}") from exc
 
         if response.status_code >= 400:
             detail = response.text[:500]
-            raise RuntimeError(
-                f"Upstox returned HTTP {response.status_code}: {detail}"
-            )
+            raise RuntimeError(f"Upstox returned HTTP {response.status_code}: {detail}")
 
         try:
             payload = response.json()
         except ValueError as exc:
-            raise RuntimeError(
-                "Upstox returned invalid JSON."
-            ) from exc
+            raise RuntimeError("Upstox returned invalid JSON.") from exc
 
         if not isinstance(payload, dict):
-            raise RuntimeError(
-                "Upstox returned an unexpected response."
-            )
+            raise RuntimeError("Upstox returned an unexpected response.")
 
         if payload.get("status") not in (None, "success"):
-            raise RuntimeError(
-                f"Upstox request failed: {payload}"
-            )
+            raise RuntimeError(f"Upstox request failed: {payload}")
 
         return payload
 
@@ -94,14 +84,10 @@ class UpstoxClient:
                     headers=headers,
                 )
         except httpx.HTTPError as exc:
-            raise RuntimeError(
-                f"Unable to reach Upstox: {exc}"
-            ) from exc
+            raise RuntimeError(f"Unable to reach Upstox: {exc}") from exc
         if response.status_code >= 400:
             detail = response.text[:500]
-            raise RuntimeError(
-                f"Upstox returned HTTP {response.status_code}: {detail}"
-            )
+            raise RuntimeError(f"Upstox returned HTTP {response.status_code}: {detail}")
         try:
             payload = response.json()
         except ValueError as exc:
@@ -140,7 +126,8 @@ class UpstoxClient:
             return None
 
         valid = [
-            candle for candle in candles
+            candle
+            for candle in candles
             if isinstance(candle, list) and len(candle) >= 7
         ]
         if not valid:
@@ -162,27 +149,16 @@ class UpstoxClient:
         if not isinstance(rows, list):
             return []
 
-        return [
-            row
-            for row in rows
-            if isinstance(row, dict)
-        ]
+        return [row for row in rows if isinstance(row, dict)]
 
     def find_underlying(
         self,
         symbol: str,
     ) -> dict[str, Any]:
-        underlying = (
-            symbol
-            .strip()
-            .upper()
-            .removesuffix(".NS")
-        )
+        underlying = symbol.strip().upper().removesuffix(".NS")
 
         if not underlying:
-            raise RuntimeError(
-                "A valid NSE symbol is required."
-            )
+            raise RuntimeError("A valid NSE symbol is required.")
 
         payload = self._get(
             "/instruments/search",
@@ -201,26 +177,20 @@ class UpstoxClient:
             row
             for row in rows
             if (
-                str(row.get("trading_symbol", "")).upper()
-                == underlying
-                and str(row.get("segment", "")).upper()
-                == "NSE_EQ"
+                str(row.get("trading_symbol", "")).upper() == underlying
+                and str(row.get("segment", "")).upper() == "NSE_EQ"
             )
         ]
 
         candidates = exact or rows[:1]
 
         if not candidates:
-            raise RuntimeError(
-                f"Upstox could not resolve {underlying}."
-            )
+            raise RuntimeError(f"Upstox could not resolve {underlying}.")
 
         instrument = candidates[0]
 
         if not instrument.get("instrument_key"):
-            raise RuntimeError(
-                f"Upstox could not resolve {underlying}."
-            )
+            raise RuntimeError(f"Upstox could not resolve {underlying}.")
 
         return instrument
 
@@ -230,9 +200,7 @@ class UpstoxClient:
         expiry_date: str | None = None,
     ) -> list[dict[str, Any]]:
         if not underlying_key:
-            raise RuntimeError(
-                "A valid underlying instrument key is required."
-            )
+            raise RuntimeError("A valid underlying instrument key is required.")
 
         params: dict[str, Any] = {
             "instrument_key": underlying_key,
@@ -254,14 +222,10 @@ class UpstoxClient:
         expiry: str,
     ) -> list[dict[str, Any]]:
         if not underlying_key:
-            raise RuntimeError(
-                "A valid underlying instrument key is required."
-            )
+            raise RuntimeError("A valid underlying instrument key is required.")
 
         if not expiry:
-            raise RuntimeError(
-                "A valid option expiry is required."
-            )
+            raise RuntimeError("A valid option expiry is required.")
 
         return self._rows(
             self._get(
@@ -277,11 +241,7 @@ class UpstoxClient:
         self,
         instrument_keys: list[str],
     ) -> dict[str, Any]:
-        keys = [
-            str(key).strip()
-            for key in instrument_keys
-            if key and str(key).strip()
-        ]
+        keys = [str(key).strip() for key in instrument_keys if key and str(key).strip()]
 
         if not keys:
             return {}
@@ -301,17 +261,10 @@ class UpstoxClient:
         self,
         symbol: str,
     ) -> list[dict[str, Any]]:
-        underlying = (
-            symbol
-            .strip()
-            .upper()
-            .removesuffix(".NS")
-        )
+        underlying = symbol.strip().upper().removesuffix(".NS")
 
         if not underlying:
-            raise RuntimeError(
-                "A valid NSE symbol is required."
-            )
+            raise RuntimeError("A valid NSE symbol is required.")
 
         payload = self._get(
             "/instruments/search",
@@ -331,31 +284,18 @@ class UpstoxClient:
             row
             for row in rows
             if (
-                str(row.get("instrument_type", "")).upper()
-                == "FUT"
-                and str(
-                    row.get("underlying_symbol", "")
-                ).upper()
-                == underlying
+                str(row.get("instrument_type", "")).upper() == "FUT"
+                and str(row.get("underlying_symbol", "")).upper() == underlying
                 and row.get("instrument_key")
             )
         ]
 
-        futures.sort(
-            key=lambda row: str(
-                row.get("expiry", "9999-99-99")
-            )
-        )
+        futures.sort(key=lambda row: str(row.get("expiry", "9999-99-99")))
 
         if not futures:
             return []
 
-        quotes = self.get_quotes(
-            [
-                str(row["instrument_key"])
-                for row in futures
-            ]
-        )
+        quotes = self.get_quotes([str(row["instrument_key"]) for row in futures])
 
         for row in futures:
             key = str(row["instrument_key"])

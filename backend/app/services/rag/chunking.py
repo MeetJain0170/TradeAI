@@ -5,6 +5,12 @@ from __future__ import annotations
 import hashlib
 
 from app.domain.schemas.rag import DocumentChunk, RAGDocument
+from app.services.research.source_registry import (
+    is_primary,
+    region_for_symbol,
+    source_quality,
+    source_tier,
+)
 
 
 def content_hash(text: str) -> str:
@@ -59,6 +65,20 @@ def chunk_document(
         "event_type": document.event_type,
         "language": document.language,
         "content_hash": content_hash(document.content),
+        "region": region_for_symbol(document.symbol or ""),
+        "source_quality": source_quality(
+            document.source,
+            str(document.source_url) if document.source_url else None,
+            region_for_symbol(document.symbol or ""),
+        ),
+        "source_tier": source_tier(
+            document.source,
+            str(document.source_url) if document.source_url else None,
+        ),
+        "source_primary": is_primary(
+            document.source,
+            str(document.source_url) if document.source_url else None,
+        ),
     }
 
     if len(words) <= chunk_size:
@@ -76,7 +96,7 @@ def chunk_document(
     return [
         DocumentChunk(
             chunk_id=hashlib.sha256(
-                f"{doc_id}:{index}:{chunk}".encode("utf-8")
+                f"{doc_id}:{index}:{chunk}".encode()
             ).hexdigest(),
             document_id=doc_id,
             title=document.title,

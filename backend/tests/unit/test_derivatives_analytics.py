@@ -7,7 +7,15 @@ from app.domain.schemas.market_data import FutureItem, OptionItem
 from app.services.derivatives import build_derivatives_analytics
 
 
-def _option(side: str, strike: float, oi: int, prev_oi: int, ltp: float, close: float, volume: int = 1000) -> OptionItem:
+def _option(
+    side: str,
+    strike: float,
+    oi: int,
+    prev_oi: int,
+    ltp: float,
+    close: float,
+    volume: int = 1000,
+) -> OptionItem:
     return OptionItem(
         symbol=f"R {strike} {side}",
         expiry=date(2026, 9, 29),
@@ -41,15 +49,15 @@ def test_derivatives_analytics_calculates_pcr_and_zones() -> None:
 
 
 def test_derivatives_analytics_handles_empty_data() -> None:
-    result = build_derivatives_analytics(
-        "RELIANCE.NS", [], [], [], None, None
-    )
+    result = build_derivatives_analytics("RELIANCE.NS", [], [], [], None, None)
     assert result.market_bias is None
     assert result.pcr_oi is None
     assert result.options == []
 
 
-def _future(last: float, close: float, oi: int, prev_oi: int, expiry: str = "2026-09-29") -> FutureItem:
+def _future(
+    last: float, close: float, oi: int, prev_oi: int, expiry: str = "2026-09-29"
+) -> FutureItem:
     return FutureItem(
         symbol="RELIANCE FUT",
         expiry=date.fromisoformat(expiry),
@@ -107,7 +115,9 @@ def test_option_positioning_uses_weighted_premium_and_oi_change() -> None:
         _option("put", 1300, 2000, 2500, 18, 20),
         _option("put", 1320, 1000, 1500, 8, 10),
     ]
-    result = build_derivatives_analytics("RELIANCE.NS", options, [], ["2026-09-29"], "2026-09-29", 1302.5)
+    result = build_derivatives_analytics(
+        "RELIANCE.NS", options, [], ["2026-09-29"], "2026-09-29", 1302.5
+    )
     assert result.call_positioning == "Long buildup"
     assert result.put_positioning == "Long unwinding"
 
@@ -121,7 +131,9 @@ def test_futures_positioning_selects_nearest_expiry() -> None:
 
 def test_derivatives_analytics_exposes_data_quality_and_signed_oi_change() -> None:
     options = [_option("put", 1300, 800, 1000, 10, 10)]
-    result = build_derivatives_analytics("RELIANCE.NS", options, [], ["2026-09-29"], "2026-09-29", 1302.5)
+    result = build_derivatives_analytics(
+        "RELIANCE.NS", options, [], ["2026-09-29"], "2026-09-29", 1302.5
+    )
     assert result.data_quality.status == "partial"
     assert result.data_quality.futures_count == 0
     assert result.highest_put_oi_change is not None

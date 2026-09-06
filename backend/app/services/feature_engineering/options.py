@@ -36,18 +36,24 @@ def calculate_pcr(
 
     oi_ratio = (
         put_oi / call_oi
-        if call_oi_available and put_oi_available and call_oi
+        if call_oi_available
+        and put_oi_available
+        and call_oi is not None
+        and call_oi != 0
+        and put_oi is not None
         else None
     )
     volume_ratio = (
         put_volume / call_volume
-        if call_volume_available and put_volume_available and call_volume
+        if call_volume_available
+        and put_volume_available
+        and call_volume is not None
+        and call_volume != 0
+        and put_volume is not None
         else None
     )
     providers = {
-        str(getattr(o, "provider", ""))
-        for o in options
-        if getattr(o, "provider", None)
+        str(getattr(o, "provider", "")) for o in options if getattr(o, "provider", None)
     }
     source = (
         next(iter(providers))
@@ -71,11 +77,29 @@ def calculate_pcr(
 
 def calculate_max_pain(options: list[Any]) -> float | None:
     """Return the strike with the minimum aggregate option payout at expiry."""
-    strikes = sorted({float(getattr(o, "strike", 0)) for o in options if getattr(o, "strike", None) is not None})
+    strikes = sorted(
+        {
+            float(getattr(o, "strike", 0))
+            for o in options
+            if getattr(o, "strike", None) is not None
+        }
+    )
     if not strikes:
         return None
-    calls = [(float(o.strike), int(o.open_interest)) for o in options if str(o.option_type).lower() == "call" and getattr(o, "open_interest", None) is not None and int(o.open_interest) > 0]
-    puts = [(float(o.strike), int(o.open_interest)) for o in options if str(o.option_type).lower() == "put" and getattr(o, "open_interest", None) is not None and int(o.open_interest) > 0]
+    calls = [
+        (float(o.strike), int(o.open_interest))
+        for o in options
+        if str(o.option_type).lower() == "call"
+        and getattr(o, "open_interest", None) is not None
+        and int(o.open_interest) > 0
+    ]
+    puts = [
+        (float(o.strike), int(o.open_interest))
+        for o in options
+        if str(o.option_type).lower() == "put"
+        and getattr(o, "open_interest", None) is not None
+        and int(o.open_interest) > 0
+    ]
     if not calls or not puts:
         return None
     losses = {}
@@ -83,4 +107,4 @@ def calculate_max_pain(options: list[Any]) -> float | None:
         call_loss = sum(max(0.0, settlement - strike) * oi for strike, oi in calls)
         put_loss = sum(max(0.0, strike - settlement) * oi for strike, oi in puts)
         losses[settlement] = call_loss + put_loss
-    return min(losses, key=losses.get)
+    return min(losses, key=lambda strike: losses[strike])

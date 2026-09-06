@@ -72,17 +72,24 @@ class RAGSearchRequest(BaseModel):
     symbol: str | None = Field(default=None, max_length=64)
     document_type: DocumentType | None = None
     source: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=8)
+    source_tier: int | None = Field(default=None, ge=1, le=3)
     top_k: int = Field(default=20, ge=1, le=100)
     top_n: int = Field(default=5, ge=1, le=50)
     score_threshold: float | None = Field(default=None, ge=-1, le=1)
     published_after: datetime | None = None
     published_before: datetime | None = None
+    freshness_days: int | None = Field(default=None, ge=1, le=3650)
 
     @model_validator(mode="after")
-    def validate_ranking_window(self) -> "RAGSearchRequest":
+    def validate_ranking_window(self) -> RAGSearchRequest:
         if self.top_n > self.top_k:
             raise ValueError("top_n cannot exceed top_k.")
-        if self.published_after and self.published_before and self.published_after > self.published_before:
+        if (
+            self.published_after
+            and self.published_before
+            and self.published_after > self.published_before
+        ):
             raise ValueError("published_after must be before published_before.")
         return self
 
@@ -108,6 +115,12 @@ class Evidence(BaseModel):
     retrieval_score: float
     rerank_score: float | None = None
     rank: int
+    final_evidence_score: float | None = None
+    source_quality: float | None = None
+    source_tier: int | None = None
+    corroboration_count: int = 1
+    source_primary: bool = False
+    freshness_score: float | None = Field(default=None, ge=0, le=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

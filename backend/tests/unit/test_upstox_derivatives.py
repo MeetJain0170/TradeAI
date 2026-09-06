@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from datetime import date
 from types import SimpleNamespace
 
 import pytest
-
 from app.services.feature_engineering.options import calculate_max_pain, calculate_pcr
 from app.services.market_data.providers.upstox import UpstoxDerivativesProvider
 
@@ -40,22 +38,78 @@ async def test_upstox_provider_normalizes_option_chain(monkeypatch) -> None:
             return [{"expiry": "2026-09-24"}]
 
         def get_option_chain(self, key, expiry):
-            return [{
-                "expiry": "2026-09-24",
-                "strike_price": 1500,
-                "call_options": {"instrument_key": "NSE_FO|1", "trading_symbol": "RELIANCE 1500 CE", "market_data": {"ltp": 20, "volume": 100, "oi": 1000, "bid_price": 19, "ask_price": 21, "prev_oi": 900}, "option_greeks": {"delta": .5, "gamma": .01, "theta": -.2, "vega": .1, "iv": .22}},
-                "put_options": {"instrument_key": "NSE_FO|2", "trading_symbol": "RELIANCE 1500 PE", "market_data": {"ltp": 18, "volume": 200, "oi": 1200, "bid_price": 17, "ask_price": 19, "prev_oi": 1100}, "option_greeks": {"delta": -.5, "gamma": .01, "theta": -.2, "vega": .1, "iv": .24}},
-            }]
+            return [
+                {
+                    "expiry": "2026-09-24",
+                    "strike_price": 1500,
+                    "call_options": {
+                        "instrument_key": "NSE_FO|1",
+                        "trading_symbol": "RELIANCE 1500 CE",
+                        "market_data": {
+                            "ltp": 20,
+                            "volume": 100,
+                            "oi": 1000,
+                            "bid_price": 19,
+                            "ask_price": 21,
+                            "prev_oi": 900,
+                        },
+                        "option_greeks": {
+                            "delta": 0.5,
+                            "gamma": 0.01,
+                            "theta": -0.2,
+                            "vega": 0.1,
+                            "iv": 0.22,
+                        },
+                    },
+                    "put_options": {
+                        "instrument_key": "NSE_FO|2",
+                        "trading_symbol": "RELIANCE 1500 PE",
+                        "market_data": {
+                            "ltp": 18,
+                            "volume": 200,
+                            "oi": 1200,
+                            "bid_price": 17,
+                            "ask_price": 19,
+                            "prev_oi": 1100,
+                        },
+                        "option_greeks": {
+                            "delta": -0.5,
+                            "gamma": 0.01,
+                            "theta": -0.2,
+                            "vega": 0.1,
+                            "iv": 0.24,
+                        },
+                    },
+                }
+            ]
 
         def get_futures(self, symbol):
-            return [{"expiry": "2026-09-24", "instrument_key": "NSE_FO|3", "trading_symbol": "RELIANCE FUT 24 SEP 26", "lot_size": 500, "tick_size": 0.05, "underlying_symbol": "RELIANCE", "market_quote": {"last_price": 1510, "volume": 5000, "oi": 30000, "prev_oi": 29000, "oi_day_high": 32000, "oi_day_low": 28000, "ohlc": {"close": 1495}}}]
+            return [
+                {
+                    "expiry": "2026-09-24",
+                    "instrument_key": "NSE_FO|3",
+                    "trading_symbol": "RELIANCE FUT 24 SEP 26",
+                    "lot_size": 500,
+                    "tick_size": 0.05,
+                    "underlying_symbol": "RELIANCE",
+                    "market_quote": {
+                        "last_price": 1510,
+                        "volume": 5000,
+                        "oi": 30000,
+                        "prev_oi": 29000,
+                        "oi_day_high": 32000,
+                        "oi_day_low": 28000,
+                        "ohlc": {"close": 1495},
+                    },
+                }
+            ]
 
     provider = UpstoxDerivativesProvider.__new__(UpstoxDerivativesProvider)
     provider.client = FakeClient()
     options, note = await provider.get_options_chain("RELIANCE.NS")
     assert note is None
     assert len(options) == 2
-    assert options[0].iv == .22
+    assert options[0].iv == 0.22
     assert options[0].previous_close is None
     futures, note = await provider.get_futures("RELIANCE.NS")
     assert note is None
@@ -66,8 +120,21 @@ async def test_upstox_provider_normalizes_option_chain(monkeypatch) -> None:
 
 def test_relative_expiry_resolution_uses_calendar_months() -> None:
     from app.services.market_data.providers.upstox import UpstoxDerivativesProvider
+
     expiries = ["2026-09-03", "2026-09-10", "2026-09-29", "2026-10-29", "2026-11-26"]
-    assert UpstoxDerivativesProvider._resolve_relative_expiry("current_week", expiries) == "2026-09-03"
-    assert UpstoxDerivativesProvider._resolve_relative_expiry("next_week", expiries) == "2026-09-10"
-    assert UpstoxDerivativesProvider._resolve_relative_expiry("current_month", expiries) == "2026-09-03"
-    assert UpstoxDerivativesProvider._resolve_relative_expiry("next_month", expiries) == "2026-10-29"
+    assert (
+        UpstoxDerivativesProvider._resolve_relative_expiry("current_week", expiries)
+        == "2026-09-03"
+    )
+    assert (
+        UpstoxDerivativesProvider._resolve_relative_expiry("next_week", expiries)
+        == "2026-09-10"
+    )
+    assert (
+        UpstoxDerivativesProvider._resolve_relative_expiry("current_month", expiries)
+        == "2026-09-03"
+    )
+    assert (
+        UpstoxDerivativesProvider._resolve_relative_expiry("next_month", expiries)
+        == "2026-10-29"
+    )

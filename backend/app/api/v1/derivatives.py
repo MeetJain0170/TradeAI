@@ -51,7 +51,10 @@ async def get_pcr(
     symbol: str,
     _user: CurrentActiveUserDep,
     market_data_service: MarketDataServiceDep,
-    expiry: str | None = Query(default=None, description="Explicit expiry date or supported relative expiry alias."),
+    expiry: str | None = Query(
+        default=None,
+        description="Explicit expiry date or supported relative expiry alias.",
+    ),
 ) -> SuccessResponse[PCRSummary]:
     options = await market_data_service.get_options_chain(symbol, expiry=expiry)
     data = calculate_pcr(options.options, options.provider_note)

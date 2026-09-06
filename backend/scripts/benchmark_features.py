@@ -1,5 +1,7 @@
 """Benchmark the Phase 5 feature pipeline on synthetic OHLCV data."""
+
 from __future__ import annotations
+
 import sys
 from pathlib import Path
 

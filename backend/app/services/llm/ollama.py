@@ -13,7 +13,14 @@ from app.core.exceptions import InfrastructureError
 class OllamaQwenProvider:
     """HTTP adapter for a locally hosted Qwen model in Ollama."""
 
-    def __init__(self, base_url: str, model: str, timeout: float, temperature: float, context_length: int) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        timeout: float,
+        temperature: float,
+        context_length: int,
+    ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
@@ -26,7 +33,10 @@ class OllamaQwenProvider:
                 response = await client.get(f"{self.base_url}/api/tags")
             if not response.is_success:
                 return False
-            return any(item.get("name") == self.model for item in response.json().get("models", []))
+            return any(
+                item.get("name") == self.model
+                for item in response.json().get("models", [])
+            )
         except (httpx.HTTPError, ValueError):
             return False
 
@@ -71,10 +81,14 @@ class OllamaQwenProvider:
         }
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(f"{self.base_url}/api/generate", json=payload)
+                response = await client.post(
+                    f"{self.base_url}/api/generate", json=payload
+                )
                 response.raise_for_status()
                 body = response.json()
             raw = str(body.get("response") or "")
             return self._parse_json(raw)
         except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
-            raise InfrastructureError("Qwen3-8B generation failed or returned invalid JSON.") from exc
+            raise InfrastructureError(
+                "Qwen3-8B generation failed or returned invalid JSON."
+            ) from exc

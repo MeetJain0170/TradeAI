@@ -8,7 +8,11 @@ from config.settings import get_settings
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.schemas.market_data import (
-    HistoryResponse, IndicesResponse, OptionsResponse, QuoteResponse, FuturesResponse,
+    FuturesResponse,
+    HistoryResponse,
+    IndicesResponse,
+    OptionsResponse,
+    QuoteResponse,
 )
 from app.infrastructure.database.models.market_data import MarketData
 from app.infrastructure.database.repositories.market_data_repository import (

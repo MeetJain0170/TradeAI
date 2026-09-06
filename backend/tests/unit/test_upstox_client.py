@@ -16,8 +16,14 @@ def test_option_chain_and_contract_paths(monkeypatch) -> None:
     assert client.get_option_contracts("NSE_EQ|INE002A01018", "2026-09-29")
     assert client.get_option_chain("NSE_EQ|INE002A01018", "2026-09-29")
     assert calls == [
-        ("/option/contract", {"instrument_key": "NSE_EQ|INE002A01018", "expiry_date": "2026-09-29"}),
-        ("/option/chain", {"instrument_key": "NSE_EQ|INE002A01018", "expiry_date": "2026-09-29"}),
+        (
+            "/option/contract",
+            {"instrument_key": "NSE_EQ|INE002A01018", "expiry_date": "2026-09-29"},
+        ),
+        (
+            "/option/chain",
+            {"instrument_key": "NSE_EQ|INE002A01018", "expiry_date": "2026-09-29"},
+        ),
     ]
 
 

@@ -93,12 +93,7 @@ class YahooFinanceClient:
             except (ValueError, TypeError, KeyError):
                 continue
 
-            if (
-                math.isnan(o)
-                or math.isnan(h)
-                or math.isnan(low)
-                or math.isnan(c)
-            ):
+            if math.isnan(o) or math.isnan(h) or math.isnan(low) or math.isnan(c):
                 continue
 
             if isinstance(idx, datetime):
@@ -178,11 +173,36 @@ class YahooFinanceClient:
 
         return results
 
-
     def fetch_fundamentals(self, symbol: str) -> dict[str, Any]:
         """Fetch a normalized raw fundamentals dictionary from Yahoo Finance."""
         ticker = yf.Ticker(symbol)
         return ticker.info or {}
+
+    def fetch_fundamentals_bundle(self, symbol: str) -> dict[str, Any]:
+        """Fetch summary plus financial-statement data in one provider call.
+
+        yfinance exposes several lazily fetched DataFrames. This method keeps
+        those SDK details outside the application layer and returns a tolerant
+        bundle; unavailable statements are represented as None.
+        """
+        ticker = yf.Ticker(symbol)
+        info = ticker.info or {}
+
+        def safe_frame(attr: str) -> Any:
+            try:
+                return getattr(ticker, attr)
+            except Exception:
+                return None
+
+        return {
+            "info": info,
+            "quarterly_income": safe_frame("quarterly_income_stmt"),
+            "annual_income": safe_frame("income_stmt"),
+            "quarterly_balance": safe_frame("quarterly_balance_sheet"),
+            "annual_balance": safe_frame("balance_sheet"),
+            "quarterly_cashflow": safe_frame("quarterly_cashflow"),
+            "annual_cashflow": safe_frame("cashflow"),
+        }
 
     def fetch_calendar(self, symbol: str) -> Any:
         """Fetch Yahoo Finance calendar/event data for a symbol."""

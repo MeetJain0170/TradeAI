@@ -31,6 +31,21 @@ class QdrantVectorStore:
         self.base_url = base_url.rstrip("/")
         self.collection = collection
         self.timeout = timeout
+        self._client: httpx.AsyncClient | None = None
+        self._client_lock = None
+        self._collection_ready = False
+
+    async def _get_client(self) -> httpx.AsyncClient:
+        """Reuse one HTTP connection pool for the lifetime of the store."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(timeout=self.timeout)
+        return self._client
+
+    async def close(self) -> None:
+        if self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
+        self._collection_ready = False
 
     @staticmethod
     def _qdrant_point_id(point_id: str | int) -> str | int:
@@ -90,22 +105,16 @@ class QdrantVectorStore:
 
         for point in points:
             if not isinstance(point, dict):
-                raise InfrastructureError(
-                    "Each Qdrant point must be a dictionary."
-                )
+                raise InfrastructureError("Each Qdrant point must be a dictionary.")
 
             if "id" not in point:
-                raise InfrastructureError(
-                    "Every Qdrant point must contain an 'id'."
-                )
+                raise InfrastructureError("Every Qdrant point must contain an 'id'.")
 
             normalized_point = dict(point)
             normalized_point["id"] = self._qdrant_point_id(point["id"])
 
             if "vector" not in normalized_point:
-                raise InfrastructureError(
-                    "Every Qdrant point must contain a 'vector'."
-                )
+                raise InfrastructureError("Every Qdrant point must contain a 'vector'.")
 
             vector = normalized_point["vector"]
 
@@ -137,10 +146,8 @@ class QdrantVectorStore:
     async def health(self) -> bool:
         """Return whether Qdrant is reachable."""
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.get(
-                    f"{self.base_url}/collections"
-                )
+            client = await self._get_client()
+            response = await client.get(f"{self.base_url}/collections")
 
             return response.is_success
 
@@ -184,70 +191,53 @@ class QdrantVectorStore:
 
     async def ensure_collection(self, dimension: int) -> None:
         """Ensure the collection exists and has the expected vector size."""
+        if self._collection_ready:
+            return
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.get(
-                    f"{self.base_url}/collections/{self.collection}"
+            client = await self._get_client()
+            response = await client.get(
+                f"{self.base_url}/collections/{self.collection}"
+            )
+
+            if response.is_success:
+                existing = (
+                    response.json()
+                    .get("result", {})
+                    .get("config", {})
+                    .get("params", {})
                 )
-
-                if response.is_success:
-                    existing = (
-                        response.json()
-                        .get("result", {})
-                        .get("config", {})
-                        .get("params", {})
-                    )
-
-                    vectors = existing.get("vectors", {})
-
-                    existing_size = (
-                        vectors.get("size")
-                        if isinstance(vectors, dict)
-                        else None
-                    )
-
-                    if (
-                        existing_size is not None
-                        and int(existing_size) != dimension
-                    ):
-                        raise InfrastructureError(
-                            f"Qdrant collection '{self.collection}' "
-                            f"has vector size {existing_size}, "
-                            f"expected {dimension}."
-                        )
-
-                    await self._ensure_payload_indexes(client)
-                    return
-
-                if response.status_code != 404:
-                    raise InfrastructureError(
-                        "Qdrant collection check failed with "
-                        f"HTTP {response.status_code}: {response.text}"
-                    )
-
-                create = await client.put(
-                    f"{self.base_url}/collections/{self.collection}",
-                    json={
-                        "vectors": {
-                            "size": dimension,
-                            "distance": "Cosine",
-                        }
-                    },
+                vectors = existing.get("vectors", {})
+                existing_size = (
+                    vectors.get("size") if isinstance(vectors, dict) else None
                 )
-
-                if not create.is_success:
+                if existing_size is not None and int(existing_size) != dimension:
                     raise InfrastructureError(
-                        f"Unable to create Qdrant collection "
-                        f"'{self.collection}' "
-                        f"(HTTP {create.status_code}): {create.text}"
+                        f"Qdrant collection '{self.collection}' has vector size "
+                        f"{existing_size}, expected {dimension}."
                     )
-
                 await self._ensure_payload_indexes(client)
+                self._collection_ready = True
+                return
 
+            if response.status_code != 404:
+                raise InfrastructureError(
+                    "Qdrant collection check failed with "
+                    f"HTTP {response.status_code}: {response.text}"
+                )
+
+            create = await client.put(
+                f"{self.base_url}/collections/{self.collection}",
+                json={"vectors": {"size": dimension, "distance": "Cosine"}},
+            )
+            if not create.is_success:
+                raise InfrastructureError(
+                    f"Unable to create Qdrant collection '{self.collection}' "
+                    f"(HTTP {create.status_code}): {create.text}"
+                )
+            await self._ensure_payload_indexes(client)
+            self._collection_ready = True
         except httpx.HTTPError as exc:
-            raise InfrastructureError(
-                "Unable to connect to Qdrant."
-            ) from exc
+            raise InfrastructureError("Unable to connect to Qdrant.") from exc
 
     async def upsert(
         self,
@@ -260,14 +250,11 @@ class QdrantVectorStore:
         normalized_points = self._normalize_points(points)
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.put(
-                    f"{self.base_url}/collections/"
-                    f"{self.collection}/points?wait=true",
-                    json={
-                        "points": normalized_points,
-                    },
-                )
+            client = await self._get_client()
+            response = await client.put(
+                f"{self.base_url}/collections/{self.collection}/points?wait=true",
+                json={"points": normalized_points},
+            )
 
             if not response.is_success:
                 raise InfrastructureError(
@@ -276,9 +263,7 @@ class QdrantVectorStore:
                 )
 
         except httpx.HTTPError as exc:
-            raise InfrastructureError(
-                "Unable to write vectors to Qdrant."
-            ) from exc
+            raise InfrastructureError("Unable to write vectors to Qdrant.") from exc
 
     async def search(
         self,
@@ -290,9 +275,7 @@ class QdrantVectorStore:
     ) -> list[dict[str, Any]]:
         """Search Qdrant using cosine similarity."""
         if limit <= 0:
-            raise InfrastructureError(
-                "Qdrant search limit must be greater than zero."
-            )
+            raise InfrastructureError("Qdrant search limit must be greater than zero.")
 
         if hasattr(vector, "tolist"):
             vector = vector.tolist()
@@ -315,12 +298,11 @@ class QdrantVectorStore:
             payload["filter"] = query_filter
 
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(
-                    f"{self.base_url}/collections/"
-                    f"{self.collection}/points/search",
-                    json=payload,
-                )
+            client = await self._get_client()
+            response = await client.post(
+                f"{self.base_url}/collections/{self.collection}/points/search",
+                json=payload,
+            )
 
             if not response.is_success:
                 raise InfrastructureError(
@@ -333,6 +315,4 @@ class QdrantVectorStore:
             return result if isinstance(result, list) else []
 
         except httpx.HTTPError as exc:
-            raise InfrastructureError(
-                "Unable to search Qdrant."
-            ) from exc
+            raise InfrastructureError("Unable to search Qdrant.") from exc

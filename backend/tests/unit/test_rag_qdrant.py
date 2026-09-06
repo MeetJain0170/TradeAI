@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
 from app.services.rag.vector_store.qdrant import QdrantVectorStore
 
 
@@ -26,7 +25,9 @@ async def test_qdrant_search_payload(monkeypatch: pytest.MonkeyPatch) -> None:
         async def post(self, url: str, **kwargs: object) -> httpx.Response:
             captured["url"] = url
             captured["json"] = kwargs["json"]
-            return httpx.Response(200, json={"result": [{"id": "1", "score": 0.9, "payload": {}}]})
+            return httpx.Response(
+                200, json={"result": [{"id": "1", "score": 0.9, "payload": {}}]}
+            )
 
     monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
     result = await store.search(
