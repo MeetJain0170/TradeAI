@@ -1,5 +1,5 @@
 /**
- * TraderAI API client.
+ * TradeAI API client.
  *
  * Every function in this file talks to the REAL FastAPI backend.
  * No market data is fabricated in the frontend.
@@ -361,7 +361,7 @@ export async function refreshAccessToken(): Promise<string | null> {
       }
 
       console.error(
-        "[TraderAI] Token refresh failed:",
+        "[TradeAI] Token refresh failed:",
         error,
       );
 
@@ -402,7 +402,7 @@ export async function apiFetch<T>(
     const headers = new Headers(
       requestOptions.headers,
     );
-  
+
     if (
       requestOptions.body != null &&
       !headers.has("Content-Type")
@@ -412,7 +412,7 @@ export async function apiFetch<T>(
         "application/json",
       );
     }
-  
+
     if (token) {
       headers.set(
         "Authorization",
@@ -421,28 +421,28 @@ export async function apiFetch<T>(
     } else {
       headers.delete("Authorization");
     }
-  
+
     const url = buildUrl(path);
-  
-    console.log("[TraderAI] API REQUEST", {
+
+    console.log("[TradeAI] API REQUEST", {
       url,
       method: requestOptions.method ?? "GET",
       hasToken: Boolean(token),
     });
-  
+
     try {
       const response = await fetch(url, {
         ...requestOptions,
         headers,
         cache: "no-store",
       });
-  
-      console.log("[TraderAI] API RESPONSE", {
+
+      console.log("[TradeAI] API RESPONSE", {
         url,
         status: response.status,
         ok: response.ok,
       });
-  
+
       return response;
     } catch (error: unknown) {
       /*
@@ -460,13 +460,13 @@ export async function apiFetch<T>(
         error.name === "AbortError"
       ) {
         console.debug(
-          "[TraderAI] Request cancelled:",
+          "[TradeAI] Request cancelled:",
           url,
         );
-  
+
         throw error;
       }
-  
+
       /*
        * Some browsers/frameworks don't expose the
        * native error as a normal DOMException.
@@ -476,13 +476,13 @@ export async function apiFetch<T>(
         error.name === "AbortError"
       ) {
         console.debug(
-          "[TraderAI] Request cancelled:",
+          "[TradeAI] Request cancelled:",
           url,
         );
-  
+
         throw error;
       }
-  
+
       /*
        * Log the actual error properties.
        *
@@ -490,7 +490,7 @@ export async function apiFetch<T>(
        * when passed directly to console.error().
        */
       console.error(
-        "[TraderAI] NETWORK REQUEST FAILED",
+        "[TradeAI] NETWORK REQUEST FAILED",
         {
           url,
           method: requestOptions.method ?? "GET",
@@ -510,9 +510,11 @@ export async function apiFetch<T>(
           error,
         },
       );
-  
+
       throw new ApiError(
-        `Unable to reach TraderAI backend at ${url}.`,
+        error instanceof Error
+          ? `Network request failed: ${error.message}`
+          : `Unable to reach TradeAI backend at ${url}.`,
       );
     }
   };
@@ -596,7 +598,7 @@ export async function apiFetch<T>(
   if (!body.success) {
     throw new ApiError(
       body.error?.message ??
-        "API returned an unsuccessful response.",
+      "API returned an unsuccessful response.",
       response.status,
       body.error?.code,
       body.error?.request_id,
@@ -640,12 +642,12 @@ export async function loginUser(
     }
 
     console.error(
-      "[TraderAI] Login network error:",
+      "[TradeAI] Login network error:",
       error,
     );
 
     throw new ApiError(
-      "Unable to reach the TraderAI backend.",
+      "Unable to reach the TradeAI backend.",
     );
   }
 
@@ -657,7 +659,7 @@ export async function loginUser(
   if (!response.ok || !body?.success) {
     throw new ApiError(
       body?.error?.message ??
-        `Login failed: ${response.status}`,
+      `Login failed: ${response.status}`,
       response.status,
       body?.error?.code,
       body?.error?.request_id,
@@ -712,12 +714,12 @@ export async function registerUser(
     }
 
     console.error(
-      "[TraderAI] Registration network error:",
+      "[TradeAI] Registration network error:",
       error,
     );
 
     throw new ApiError(
-      "Unable to reach the TraderAI backend.",
+      "Unable to reach the TradeAI backend.",
     );
   }
 
@@ -729,7 +731,7 @@ export async function registerUser(
   if (!response.ok || !body?.success) {
     throw new ApiError(
       body?.error?.message ??
-        `Registration failed: ${response.status}`,
+      `Registration failed: ${response.status}`,
       response.status,
       body?.error?.code,
       body?.error?.request_id,
@@ -773,7 +775,7 @@ export async function logoutUser(): Promise<void> {
     }
   } catch (error) {
     console.error(
-      "[TraderAI] Backend logout failed:",
+      "[TradeAI] Backend logout failed:",
       error,
     );
   } finally {
@@ -815,7 +817,7 @@ export async function fetchHealth(
     }
 
     throw new ApiError(
-      "Unable to reach the TraderAI backend health endpoint.",
+      "Unable to reach the TradeAI backend health endpoint.",
     );
   }
 
@@ -1136,6 +1138,12 @@ export type RAGEvidence = {
   rerank_score: number | null;
   rank: number;
   metadata: Record<string, unknown>;
+  final_evidence_score: number | null;
+  source_quality: number | null;
+  source_tier: number | null;
+  corroboration_count: number;
+  source_primary: boolean;
+  freshness_score: number | null;
 };
 
 export type RAGSearchResponse = {
@@ -1150,9 +1158,13 @@ export type RAGSearchRequest = {
   symbol?: string;
   document_type?: string;
   source?: string;
+  region?: string;
+  source_tier?: number;
   top_k?: number;
   top_n?: number;
   score_threshold?: number;
+  published_after?: string;
+  published_before?: string;
 };
 
 export async function searchRAG(
@@ -1174,6 +1186,8 @@ export type ResearchRequest = {
   top_k?: number;
   top_n?: number;
   refresh_news?: boolean;
+  news_limit?: number;
+  horizon?: "short" | "medium" | "long";
 };
 
 export type ResearchEvent = {
@@ -1216,15 +1230,41 @@ export type ResearchAnalysis = {
     negative: number;
     average_score: number | null;
     window: string;
+    confidence: number | null;
+    sources: string[];
   };
   catalysts: string[];
   risks: string[];
   upcoming_events: ResearchEvent[];
   overall_assessment: string;
+  signal: string;
+  signal_score: number | null;
   confidence: number | null;
+  signal_components: Record<string, {
+    score: number;
+    weight: number;
+    confidence: number;
+  }>;
+  confidence_breakdown: Record<string, number>;
+  claims: ResearchClaim[];
+  validation: Record<string, unknown>;
+  decision_context: ResearchDecisionContext;
   evidence: RAGEvidence[];
   generated_at: string;
   data_quality: Record<string, string>;
+};
+
+export type ResearchDecisionContext = {
+  bullish_confirmation: string[];
+  bearish_confirmation: string[];
+  key_unknowns: string[];
+};
+
+export type ResearchClaim = {
+  claim: string;
+  evidence_ids: string[];
+  importance: string;
+  direction: string | null;
 };
 
 export async function analyzeResearch(

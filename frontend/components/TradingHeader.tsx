@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import StockSearch from "./StockSearch";
 import type { ProfileResponse } from "@/lib/api";
-import { applyTheme, getStoredTheme, type TraderAITheme } from "@/lib/theme";
+import { applyTheme, getStoredTheme, type TradeAITheme } from "@/lib/theme";
 
 function useMarketSessionEstimate() {
   const [isLikelyOpen, setIsLikelyOpen] = useState(false);
@@ -26,7 +26,7 @@ function useMarketSessionEstimate() {
   return isLikelyOpen;
 }
 
-function ThemeGlyph({ theme }: { theme: TraderAITheme }) {
+function ThemeGlyph({ theme }: { theme: TradeAITheme }) {
   return (
     <span className="relative flex h-7 w-7 items-center justify-center overflow-hidden">
       <svg
@@ -83,7 +83,7 @@ export default function TradingHeader({
 }) {
   const isLikelyOpen = useMarketSessionEstimate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [theme, setTheme] = useState<TraderAITheme>("dark");
+  const [theme, setTheme] = useState<TradeAITheme>("dark");
 
   const profileLabel =
     (profile?.["email"] as string | undefined) ??
@@ -97,7 +97,7 @@ export default function TradingHeader({
   }, []);
 
   function toggleTheme() {
-    const next: TraderAITheme = theme === "dark" ? "light" : "dark";
+    const next: TradeAITheme = theme === "dark" ? "light" : "dark";
     setTheme(next);
     applyTheme(next);
   }
@@ -131,7 +131,7 @@ export default function TradingHeader({
 
           <div className="hidden min-w-0 sm:block">
             <div className="flex items-center gap-2">
-              <h1 className="text-[17px] font-semibold tracking-tight text-[var(--tr-text)]">TraderAI</h1>
+              <h1 className="text-[17px] font-semibold tracking-tight text-[var(--tr-text)]">TradeAI</h1>
               <span className="rounded-md border border-[var(--tr-border)] bg-[var(--tr-panel)] px-1.5 py-[3px] text-[8px] font-semibold tracking-[0.12em] text-[var(--tr-text-muted)]">
                 DEV
               </span>

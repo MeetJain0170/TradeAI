@@ -124,7 +124,7 @@ export default function AuthScreen({
         =============================================================== */}
         <div className="mb-8 text-center">
           <div className="flex items-center justify-center gap-3">
-            {/* TraderAI Logo */}
+            {/* TradeAI Logo */}
             <span className="relative flex h-10 w-10 items-center justify-center">
               <span className="logo-glow absolute inset-0 rounded-xl bg-emerald-400/30 blur-md" />
               <span className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/25 bg-white/[0.04] shadow-[0_0_0_1px_rgba(255,255,255,0.02)] backdrop-blur-xl">
@@ -372,14 +372,8 @@ export default function AuthScreen({
                 <span className="text-xs text-white/45">{statusLabel}</span>
               </div>
             </div>
-
-            <p className="mt-2 truncate text-[11px] text-white/25">{apiUrl}</p>
           </div>
         </section>
-
-        <p className="mt-5 text-center text-xs text-white/25">
-          JWT authentication is handled automatically. No manual token pasting required.
-        </p>
       </div>
 
       <style jsx>{`

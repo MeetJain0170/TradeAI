@@ -622,7 +622,7 @@ export default function CandlestickChart({
         }
 
         console.error(
-          "[TraderAI] Indicator request failed:",
+          "[TradeAI] Indicator request failed:",
           error instanceof Error
             ? {
                 name: error.name,

@@ -80,8 +80,13 @@ export default function Home() {
       const accessToken = getAccessToken();
 
       if (accessToken) {
-        if (mounted) setAuthenticated(true);
-        return;
+        try {
+          await fetchProfile();
+          if (mounted) setAuthenticated(true);
+          return;
+        } catch {
+          logoutUser();
+        }
       }
 
       const refreshToken = getRefreshToken();

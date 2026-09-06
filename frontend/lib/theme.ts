@@ -1,13 +1,13 @@
-export type TraderAITheme = "dark" | "light";
+export type TradeAITheme = "dark" | "light";
 
 export const THEME_STORAGE_KEY = "traderai-theme";
 
-export function getStoredTheme(): TraderAITheme {
+export function getStoredTheme(): TradeAITheme {
   if (typeof window === "undefined") return "dark";
   return localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
 }
 
-export function applyTheme(theme: TraderAITheme) {
+export function applyTheme(theme: TradeAITheme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_STORAGE_KEY, theme);
   window.dispatchEvent(new CustomEvent("traderai-theme-change", { detail: theme }));
