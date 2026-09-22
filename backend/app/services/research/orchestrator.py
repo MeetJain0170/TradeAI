@@ -8,15 +8,20 @@ source of truth for signal or confidence.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import re
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from pydantic import HttpUrl
 
-from app.domain.schemas.rag import DocumentType, RAGDocument, RAGSearchRequest
+from app.domain.schemas.forecasting import ForecastHorizon
+from app.domain.schemas.rag import (
+    DocumentType,
+    EvidencePack,
+    RAGDocument,
+    RAGSearchRequest,
+)
 from app.domain.schemas.research import (
     CorporateEvent,
     DecisionContext,
@@ -31,11 +36,19 @@ from app.domain.schemas.research import (
 )
 from app.services.derivatives import build_derivatives_analytics
 from app.services.feature_engineering.pipeline import FeaturePipeline
+from app.services.forecasting.service import ForecastingService
 from app.services.llm.ollama import OllamaQwenProvider
 from app.services.market_data.service import MarketDataService
 from app.services.rag.service import RAGService
 from app.services.research.dedup import deduplicate
+from app.services.research.entity import (
+    CompanyIdentity,
+    enrich_evidence_metadata,
+    resolve_company,
+)
 from app.services.research.events import YahooEventsProvider
+from app.services.research.evidence_gate import evaluate_evidence
+from app.services.research.evidence_quality import contradiction_pairs
 from app.services.research.fundamentals import YahooFundamentalsProvider
 from app.services.research.providers.base import NewsProvider
 from app.services.research.sentiment import analyze
@@ -47,7 +60,10 @@ from app.services.research.signal import (
     rag_score,
     technical_score,
 )
-from app.services.research.source_registry import region_for_symbol, source_quality
+from app.services.research.source_registry import (
+    canonical_source,
+    source_quality,
+)
 
 RESEARCH_DIMENSIONS = (
     "recent financial performance earnings revenue profit growth",
@@ -70,6 +86,7 @@ class ResearchOrchestrator:
         rag: RAGService,
         llm: OllamaQwenProvider,
         news_providers: list[NewsProvider],
+        forecasting: ForecastingService | None = None,
     ) -> None:
         self.market_data = market_data
         self.rag = rag
@@ -77,6 +94,10 @@ class ResearchOrchestrator:
         self.news_providers = news_providers
         self.fundamentals = YahooFundamentalsProvider()
         self.events = YahooEventsProvider()
+        self.forecasting = forecasting or ForecastingService()
+        self._last_rag_diagnostics: dict[str, Any] = {
+            "status": "NOT_RUN",
+        }
 
     @staticmethod
     def _company_from_quote(quote: Any, symbol: str) -> str:
@@ -243,10 +264,14 @@ class ResearchOrchestrator:
         fundamentals: Any,
         market: MarketResearchSnapshot,
         events: list[Any],
+        rag_ingest_status: str = "NOT_RUN",
+        rag_search_status: str = "NOT_RUN",
     ) -> dict[str, str]:
         return {
             "llm": "unavailable",
-            "rag": "available" if evidence else "no_evidence",
+            "rag": "success" if evidence else "insufficient_evidence",
+            "rag_ingest": rag_ingest_status.lower(),
+            "rag_search": rag_search_status.lower(),
             "news": "available" if articles else "unavailable",
             "fundamentals": (
                 "available"
@@ -266,80 +291,290 @@ class ResearchOrchestrator:
         top_k: int,
         top_n: int,
         freshness_days: int | None = None,
+        company: str | None = None,
+        horizon: str = "medium",
     ) -> list[Any]:
-        """Retrieve a compact set of high-value research families.
+        """Retrieve decision-quality evidence with recall-first fallback.
 
-        Queries are embedded in one batch, searched concurrently, then merged
-        with source/event diversity. This reduces local embedding overhead while
-        retaining broad research coverage.
+        The first pass uses the instrument symbol for precision. If that pass
+        does not produce enough entity-matching evidence, a second recall pass
+        removes the symbol metadata filter while retaining the geographic
+        constraint. Deterministic entity resolution then decides what survives.
+
+        This prevents missing valid documents whose corpus metadata contains
+        ``RELIANCE`` instead of ``RELIANCE.NS`` (or has no symbol field) while
+        still rejecting semantically similar documents about other companies.
         """
+        identity = resolve_company(symbol, company)
         base_symbol = symbol.replace(".NS", "").replace(".BO", "")
+        company_anchor = identity.canonical_name
+        region = identity.region
+        query_limit = min(40, max(top_k, 12))
+        result_limit = min(8, max(4, top_n))
+
         query_families = (
             "financial performance earnings revenue profit margins growth",
-            "balance sheet debt leverage cash flow liquidity receivables",
-            "rating regulatory legal governance promoter risk",
+            "quarterly results annual report balance sheet debt leverage cash flow "
+            "liquidity",
+            "shareholding promoter FII DII governance management directors",
+            "regulatory legal compliance litigation approvals investigations",
             "operations capacity production utilisation margins",
-            "management commentary guidance outlook strategy",
+            "management commentary guidance outlook strategy future plans",
             "industry sector competition market share conditions",
             "corporate actions dividends AGM board fundraising acquisitions",
             "recent material catalysts risks downside developments",
         )
-        queries = [
-            RAGSearchRequest(
-                query=f"{base_symbol} {family}",
-                symbol=symbol,
-                region=region_for_symbol(symbol),
-                top_k=min(40, max(top_k, 12)),
-                top_n=min(8, max(4, top_n)),
-                freshness_days=freshness_days,
-            )
-            for family in query_families
-        ]
-        queries.append(
-            RAGSearchRequest(
-                query=question,
-                symbol=symbol,
-                region=region_for_symbol(symbol),
-                top_k=min(40, max(top_k, 12)),
-                top_n=min(8, max(4, top_n)),
-                freshness_days=freshness_days,
-            )
-        )
 
-        responses = await self.rag.search_many(queries)
+        def build_queries(*, strict_symbol: bool) -> list[RAGSearchRequest]:
+            requests: list[RAGSearchRequest] = [
+                RAGSearchRequest(
+                    query=f"{company_anchor} {base_symbol} {family}",
+                    symbol=symbol if strict_symbol else None,
+                    region=region,
+                    top_k=query_limit,
+                    top_n=result_limit,
+                    freshness_days=freshness_days,
+                    horizon=horizon,
+                )
+                for family in query_families
+            ]
 
-        by_chunk: dict[str, Any] = {}
-        for response in responses:
-            for item in response.evidence:
-                current = by_chunk.get(item.chunk_id)
-                if current is None or (item.final_evidence_score or 0) > (
-                    current.final_evidence_score or 0
-                ):
-                    by_chunk[item.chunk_id] = item
+            for anchor in identity.entity_anchors:
+                requests.append(
+                    RAGSearchRequest(
+                        query=f"{company_anchor} {base_symbol} {anchor}",
+                        symbol=symbol if strict_symbol else None,
+                        region=region,
+                        top_k=query_limit,
+                        top_n=result_limit,
+                        freshness_days=freshness_days,
+                        horizon=horizon,
+                    )
+                )
+
+            requests.append(
+                RAGSearchRequest(
+                    query=f"{company_anchor} {question}",
+                    symbol=symbol if strict_symbol else None,
+                    region=region,
+                    top_k=query_limit,
+                    top_n=result_limit,
+                    freshness_days=freshness_days,
+                    horizon=horizon,
+                )
+            )
+            return requests
+
+        rag_query_errors: list[str] = []
+        retrieval_metrics: dict[str, Any] = {
+            "queries_total": 0,
+            "queries_successful": 0,
+            "queries_failed": 0,
+            "candidates_retrieved": 0,
+            "errors": [],
+        }
+
+        async def collect(
+            requests: list[RAGSearchRequest],
+        ) -> dict[str, Any]:
+            responses = await self.rag.search_many(requests)
+            by_chunk: dict[str, Any] = {}
+            for response in responses:
+                if response.retrieval_status in {"SUCCESS", "DEGRADED", "EMPTY"}:
+                    retrieval_metrics["queries_successful"] += 1
+                else:
+                    retrieval_metrics["queries_failed"] += 1
+                retrieval_metrics["candidates_retrieved"] += response.candidates
+                for error in response.errors:
+                    if error not in retrieval_metrics["errors"]:
+                        retrieval_metrics["errors"].append(error)
+                for error in response.errors:
+                    if error not in rag_query_errors:
+                        rag_query_errors.append(error)
+                for item in response.evidence:
+                    current = by_chunk.get(item.chunk_id)
+                    if current is None or (
+                        item.final_evidence_score or 0.0
+                    ) > (current.final_evidence_score or 0.0):
+                        by_chunk[item.chunk_id] = item
+            retrieval_metrics["queries_total"] += len(requests)
+            return by_chunk
+
+        # Precision pass: use the exact instrument metadata when available.
+        by_chunk = await collect(build_queries(strict_symbol=True))
+
+        def count_entity_candidates(items: dict[str, Any]) -> int:
+            count = 0
+            for item in items.values():
+                relevance = enrich_evidence_metadata(item, identity)
+                if relevance.score >= 0.75 and not relevance.negative_entity_match:
+                    count += 1
+            return count
+
+        # Recall pass: only broaden retrieval when precision retrieval is weak.
+        # Entity resolution remains the hard safety boundary.
+        if count_entity_candidates(by_chunk) < max(3, min(top_n, 3)):
+            fallback = await collect(build_queries(strict_symbol=False))
+            for chunk_id, item in fallback.items():
+                current = by_chunk.get(chunk_id)
+                if current is None or (
+                    item.final_evidence_score or 0.0
+                ) > (current.final_evidence_score or 0.0):
+                    by_chunk[chunk_id] = item
+
+        if not by_chunk and rag_query_errors:
+            self._last_rag_diagnostics = {
+                "status": "FAILED",
+                **retrieval_metrics,
+                "stage": "retrieval",
+            }
+            raise RuntimeError(
+                "All RAG retrieval queries failed: "
+                + " | ".join(rag_query_errors[:3])
+            )
+
+        self._last_rag_diagnostics = {
+            "status": (
+                "DEGRADED"
+                if retrieval_metrics["queries_failed"] > 0
+                else "READY"
+            ),
+            **retrieval_metrics,
+            "stage": "retrieval",
+            "unique_chunks": len(by_chunk),
+        }
 
         ranked = sorted(
             by_chunk.values(),
-            key=lambda item: item.final_evidence_score or 0,
+            key=lambda item: item.final_evidence_score or 0.0,
             reverse=True,
         )
+        entity_candidates = 0
+        entity_rejected_count = 0
+        for item in ranked:
+            relevance = enrich_evidence_metadata(item, identity)
+            if relevance.score >= 0.75 and not relevance.negative_entity_match:
+                entity_candidates += 1
+            else:
+                entity_rejected_count += 1
+        self._last_rag_diagnostics.update(
+            {
+                "entity_candidates":entity_candidates,
+                "entity_rejected": entity_rejected_count,
+                "entity_filter_started": True,
+            }
+        )
+
+        # Apply entity resolution before diversity selection so unrelated
+        # semantic matches cannot consume the limited evidence slots.
+        entity_ranked: list[Any] = []
+        for item in ranked:
+            relevance = enrich_evidence_metadata(item, identity)
+            if relevance.score >= 0.75 and not relevance.negative_entity_match:
+                updated = item.model_copy(
+                    update={
+                        "entity_relevance_score": relevance.score,
+                        "metadata": {
+                            **getattr(item, "metadata", {}),
+                            "entity_relevance_score": relevance.score,
+                            "canonical_company": identity.canonical_name,
+                        },
+                    }
+                )
+                updated = updated.model_copy(
+                    update={
+                        "final_evidence_score": RAGService.evidence_score_with_entity(
+                            updated,
+                            relevance.score,
+                        )
+                    }
+                )
+                entity_ranked.append(updated)
 
         selected: list[Any] = []
         source_counts: dict[str, int] = {}
         cluster_counts: dict[str, int] = {}
-        for item in ranked:
+        for item in entity_ranked:
             source_key = item.source.lower().strip() or "unknown"
-            cluster_key = str(item.metadata.get("event_cluster_id") or item.document_id)
+            cluster_key = str(
+                item.metadata.get("event_cluster_id") or item.document_id
+            )
             source_limit = 3 if item.source_tier == 1 else 2
             if source_counts.get(source_key, 0) >= source_limit:
                 continue
             if cluster_counts.get(cluster_key, 0) >= 1:
                 continue
+
             selected.append(item)
             source_counts[source_key] = source_counts.get(source_key, 0) + 1
             cluster_counts[cluster_key] = cluster_counts.get(cluster_key, 0) + 1
+
             if len(selected) >= max(top_n, 8):
                 break
+
+        # If a Tier-1 source is available, expose it unless its evidence score
+        # is materially below the current cutoff.
+        if selected and not any(item.source_tier == 1 for item in selected):
+            primary = next(
+                (item for item in entity_ranked if item.source_tier == 1),
+                None,
+            )
+            if primary and (
+                (selected[-1].final_evidence_score or 0.0)
+                - (primary.final_evidence_score or 0.0)
+                <= 0.18
+            ):
+                selected[-1] = primary
+
+        # Do not manufacture diversity by admitting unrelated documents.
+        selected = selected[: max(top_n, 8)]
+        self._last_rag_diagnostics.update(
+            {
+                "selected_entity_evidence": len(selected),
+                "source_diversity": len(
+                    {item.source for item in selected if item.source}
+                ),
+                "primary_sources": sum(
+                    1 for item in selected if item.source_primary
+                ),
+            }
+        )
         return selected
+
+    @staticmethod
+    def _filter_entity_evidence(
+        evidence: list[Any],
+        identity: CompanyIdentity,
+    ) -> tuple[list[Any], int, dict[str, int]]:
+        """Hard-filter RAG evidence that lacks a deterministic target entity anchor."""
+        accepted: list[Any] = []
+        rejection_reasons: dict[str, int] = {}
+        for item in evidence:
+            relevance = enrich_evidence_metadata(item, identity)
+            if relevance.score < 0.75 or relevance.negative_entity_match:
+                reason = relevance.rejection_reason or "entity_mismatch"
+                rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
+                continue
+            updated = item.model_copy(
+                update={
+                    "entity_relevance_score": relevance.score,
+                    "metadata": {
+                        **getattr(item, "metadata", {}),
+                        "entity_relevance_score": relevance.score,
+                        "canonical_company": identity.canonical_name,
+                    },
+                }
+            )
+            updated = updated.model_copy(
+                update={
+                    "final_evidence_score": RAGService.evidence_score_with_entity(
+                        updated,
+                        relevance.score,
+                    )
+                }
+            )
+            accepted.append(updated)
+        return accepted, len(evidence) - len(accepted), rejection_reasons
 
     @staticmethod
     def _grounded_list(items: Any, evidence: list[Any], *, limit: int = 5) -> list[str]:
@@ -381,6 +616,11 @@ class ResearchOrchestrator:
         fundamentals: FundamentalResearch,
         market: MarketResearchSnapshot,
         evidence: list[Any],
+        trade_readiness: str = "UNAVAILABLE",
+        forecast_alignment: str = "UNAVAILABLE",
+        entry_zone: list[float] | None = None,
+        invalidation: float | None = None,
+        risk_reward: float | None = None,
     ) -> DecisionContext:
         bullish: list[str] = []
         bearish: list[str] = []
@@ -480,6 +720,11 @@ class ResearchOrchestrator:
             bullish_confirmation=bullish[:4],
             bearish_confirmation=bearish[:4],
             key_unknowns=unknowns[:4],
+            trade_readiness=trade_readiness,
+            forecast_alignment=forecast_alignment,
+            entry_zone=entry_zone or [],
+            invalidation=invalidation,
+            risk_reward=risk_reward,
         )
 
     @staticmethod
@@ -591,6 +836,7 @@ class ResearchOrchestrator:
         rag_score_value: float,
         events_score_value: float,
         fundamentals: FundamentalsSnapshot | None,
+        evidence: list[RAGDocument] | None = None,
     ) -> dict[str, Any]:
         components = {
             "technical": technical_score_value,
@@ -635,10 +881,18 @@ class ResearchOrchestrator:
                 "Bank-specific asset-quality and capital metrics are unavailable "
                 "from the current provider."
             )
+        evidence_conflicts = contradiction_pairs(
+            [
+                {
+                    "content": str(getattr(item, "content", "")),
+                }
+                for item in (evidence or [])
+            ]
+        )
         return {
             "bullish_components": bullish,
             "bearish_components": bearish,
-            "conflicts": conflicts,
+            "conflicts": conflicts + evidence_conflicts,
             "unknowns": unknowns,
         }
 
@@ -668,6 +922,150 @@ class ResearchOrchestrator:
             else:
                 groups["historical"].append(event)
         return groups
+
+    @staticmethod
+    def _forecast_alignment(
+        technical_trend: str | None,
+        forecast_direction: str,
+        agreement: str,
+    ) -> str:
+        if not forecast_direction or forecast_direction == "NEUTRAL":
+            return "NEUTRAL" if forecast_direction else "UNAVAILABLE"
+        if agreement == "LOW":
+            return "HIGH_DISAGREEMENT"
+        trend = (technical_trend or "").lower()
+        direction = forecast_direction.lower()
+        if trend and trend == direction:
+            return "STRONGLY_SUPPORTIVE" if agreement == "HIGH" else "SUPPORTIVE"
+        if trend in {"bullish", "bearish"} and trend != direction:
+            return "CONTRADICTORY"
+        return "SUPPORTIVE" if agreement == "HIGH" else "NEUTRAL"
+
+    @staticmethod
+    def _trade_readiness(
+        *,
+        signal: str,
+        confidence: float,
+        evidence_ok: bool,
+        forecast_alignment: str,
+        price: float | None,
+        resistance: list[float],
+        support: list[float],
+    ) -> str:
+        if not evidence_ok or signal == "UNAVAILABLE":
+            return "UNAVAILABLE"
+        if confidence < 0.55:
+            return "NOT_READY"
+        normalized = signal.upper()
+        if normalized in {"BULLISH", "WATCH_BULLISH"}:
+            if forecast_alignment == "CONTRADICTORY":
+                return "NOT_READY"
+            if (
+                price is not None
+                and resistance
+                and price >= max(resistance)
+            ):
+                return "CONDITIONAL_ENTRY"
+            return "WATCH"
+        if normalized in {"BEARISH", "WATCH_BEARISH"}:
+            if forecast_alignment == "CONTRADICTORY":
+                return "NOT_READY"
+            if price is not None and support and price <= min(support):
+                return "CONDITIONAL_ENTRY"
+            return "WATCH"
+        return "NOT_READY"
+
+    @staticmethod
+    def _risk_reward(
+        *,
+        price: float | None,
+        resistance: list[float],
+        support: list[float],
+    ) -> float | None:
+        if price is None or not resistance or not support:
+            return None
+        target = max(resistance)
+        stop = min(support)
+        risk = price - stop
+        reward = target - price
+        if risk <= 0 or reward <= 0:
+            return None
+        return reward / risk
+
+    async def _forecast(
+        self,
+        symbol: str,
+        horizon: str,
+        current_price: float | None,
+    ) -> Any:
+        try:
+            history = await self.market_data.get_history(
+                symbol,
+                period="2y",
+                interval="1d",
+            )
+            timestamps = [bar.timestamp for bar in history.bars]
+            values = [float(bar.close) for bar in history.bars]
+            if len(values) < 20:
+                return None
+            return await self.forecasting.forecast(
+                symbol,
+                values,
+                timestamps,
+                cast(ForecastHorizon, horizon),
+                current_price=current_price,
+            )
+        except Exception:
+            return None
+
+    @staticmethod
+    def _deterministic_trade_thesis(
+        *,
+        signal: str,
+        confidence: float,
+        technical: TechnicalResearch,
+        fundamentals: FundamentalResearch,
+        forecast: Any,
+        trade_readiness: str,
+        forecast_alignment: str,
+        entry_zone: list[float],
+        invalidation: float | None,
+    ) -> str:
+        parts = [
+            f"{signal.replace('_', ' ').title()} setup with "
+            f"{confidence:.0%} confidence.",
+        ]
+        if technical.trend:
+            parts.append(f"Technical trend is {technical.trend}.")
+        if fundamentals.growth:
+            parts.append(f"Fundamental growth is {fundamentals.growth}.")
+        if forecast:
+            direction = str(forecast.direction).lower()
+            expected = (
+                f"{forecast.expected_return:.1%}"
+                if forecast.expected_return is not None
+                else "unavailable"
+            )
+            parts.append(
+                f"Local forecasting is {direction} with an expected move of "
+                f"{expected} and {forecast.agreement.lower()} model agreement."
+            )
+        if forecast_alignment != "UNAVAILABLE":
+            parts.append(
+                f"Forecast alignment is {forecast_alignment.lower().replace('_', ' ')}."
+            )
+        if entry_zone:
+            parts.append(
+                f"Confirmation level is around {entry_zone[0]:.2f}."
+            )
+        if invalidation is not None:
+            parts.append(f"Invalidation is around {invalidation:.2f}.")
+        parts.append(
+            f"Trade readiness is {trade_readiness.lower().replace('_', ' ')}; "
+            "wait for the stated confirmation rather than treating the signal "
+            "as an unconditional entry."
+        )
+        return " ".join(parts)
 
     async def analyze(self, request: ResearchRequest) -> ResearchAnalysis:
         symbol = request.symbol.strip().upper()
@@ -717,6 +1115,7 @@ class ResearchOrchestrator:
             if quote
             else symbol.replace(".NS", "").replace(".BO", "")
         )
+        identity = resolve_company(symbol, company)
 
         if quote:
             prev_close = float(quote.prev_close) if quote.prev_close else None
@@ -753,7 +1152,7 @@ class ResearchOrchestrator:
                     articles.extend(batch)
 
         enriched_articles = []
-        region = region_for_symbol(symbol)
+        region = identity.region
         for article in articles:
             enriched_articles.append(
                 article.model_copy(
@@ -767,6 +1166,12 @@ class ResearchOrchestrator:
                                 article.source_url,
                                 region,
                             ),
+                            "canonical_source": canonical_source(
+                                article.source,
+                                article.source_url,
+                            ),
+                            "corpus_origin": "fresh_news",
+                            "canonical_company_id": identity.ticker,
                         },
                     }
                 )
@@ -799,7 +1204,13 @@ class ResearchOrchestrator:
                         company=company,
                         published_at=article.published_at,
                         retrieved_at=article.retrieved_at,
-                        language=article.language,
+                        canonical_company_id=identity.ticker,
+                        canonical_source=canonical_source(
+                            article.source,
+                            article.source_url,
+                        ),
+                        corpus_origin="fresh_news",
+                        event_cluster_id=article.metadata.get("event_cluster_id"),
                         metadata={
                             **article.metadata,
                             "sentiment_label": article.sentiment_label,
@@ -816,12 +1227,25 @@ class ResearchOrchestrator:
             except Exception:
                 continue
         rag_ingest_started = time.perf_counter()
+        rag_ingest_error: str | None = None
         if documents:
-            with contextlib.suppress(Exception):
+            try:
                 await self.rag.ingest_many(documents)
+            except Exception as exc:
+                # Never hide ingestion failures: an empty evidence set can mean
+                # either "no evidence" or "RAG infrastructure failed".
+                rag_ingest_error = f"{type(exc).__name__}: {exc}"
         timings["rag_ingest_ms"] = (time.perf_counter() - rag_ingest_started) * 1000
+        rag_ingest_status = (
+            "FAILED"
+            if rag_ingest_error
+            else "SUCCESS"
+            if documents
+            else "NO_DOCUMENTS"
+        )
 
         rag_search_started = time.perf_counter()
+        rag_search_error: str | None = None
         try:
             evidence = await self._retrieve_evidence(
                 symbol,
@@ -829,9 +1253,59 @@ class ResearchOrchestrator:
                 request.top_k,
                 request.top_n,
                 freshness_days=365 if request.horizon in {"short", "medium"} else 1095,
+                company=company,
+                horizon=request.horizon,
             )
-        except Exception:
+        except Exception as exc:
+            rag_search_error = f"{type(exc).__name__}: {exc}"
             evidence = []
+        rag_diagnostics = getattr(self, "_last_rag_diagnostics", {})
+        raw_evidence_count = len(evidence)
+        (
+            evidence,
+            rejected_evidence_count,
+            rejection_reasons,
+        ) = self._filter_entity_evidence(evidence, identity)
+        evidence_gate = evaluate_evidence(
+            evidence,
+            rejected_count=rejected_evidence_count,
+            rejection_reasons=rejection_reasons,
+        )
+        evidence_pack = EvidencePack(
+            company=identity.canonical_name,
+            symbol=symbol,
+            horizon=request.horizon,
+            evidence=evidence,
+            source_diversity=len(
+                {item.source for item in evidence if item.source}
+            ),
+            primary_source_count=sum(
+                1 for item in evidence if item.source_primary
+            ),
+            tier_1_source_count=sum(
+                1 for item in evidence if item.source_tier == 1
+            ),
+            fresh_evidence_count=sum(
+                1
+                for item in evidence
+                if (item.freshness_score or 0.0) >= 0.45
+            ),
+            decision_relevance_average=(
+                sum(item.decision_relevance_score for item in evidence)
+                / len(evidence)
+                if evidence
+                else 0.0
+            ),
+            quality_score=evidence_gate.score,
+            sufficiency_status=evidence_gate.status,
+            rejection_count=rejected_evidence_count,
+            rejection_reasons=rejection_reasons,
+            warnings=[
+                *list(evidence_gate.warnings),
+                *([rag_ingest_error] if rag_ingest_error else []),
+                *([rag_search_error] if rag_search_error else []),
+            ],
+        )
         timings["rag_search_ms"] = (time.perf_counter() - rag_search_started) * 1000
 
         technical_score_value, technical_confidence = technical_score(
@@ -846,6 +1320,15 @@ class ResearchOrchestrator:
             [item.model_dump(mode="json") for item in evidence]
         )
         event_score_value, event_confidence = self._event_score(events)
+
+        forecast_started = time.perf_counter()
+        forecast_response = await self._forecast(
+            symbol,
+            request.horizon,
+            market_snapshot.price,
+        )
+        forecast = forecast_response.ensemble if forecast_response else None
+        timings["forecast_ms"] = (time.perf_counter() - forecast_started) * 1000
 
         # Time-horizon-aware weights. These are deterministic policy defaults;
         # the LLM cannot change them. Short-term research leans on price action,
@@ -886,6 +1369,49 @@ class ResearchOrchestrator:
                 event_score_value, event_confidence, weights["events"]
             ),
         )
+
+        if evidence_gate.passed:
+            final_signal = result.signal
+            final_score = result.score
+            final_confidence = result.confidence
+        else:
+            final_signal = "UNAVAILABLE"
+            final_score = 0.0
+            final_confidence = 0.0
+
+        forecast_alignment = (
+            self._forecast_alignment(
+                market_snapshot.trend,
+                forecast.direction,
+                forecast.agreement,
+            )
+            if forecast
+            else "UNAVAILABLE"
+        )
+        if evidence_gate.passed and forecast and forecast.status != "UNAVAILABLE":
+            # Forecasting is a bounded tenth-weight modifier. Existing signal
+            # components retain 90% of their influence and remain inspectable.
+            final_score = max(
+                -1.0,
+                min(1.0, 0.90 * final_score + 0.10 * forecast.score),
+            )
+            final_confidence = max(
+                0.0,
+                min(
+                    1.0,
+                    0.90 * final_confidence + 0.10 * forecast.confidence,
+                ),
+            )
+            if final_score >= 0.45:
+                final_signal = "BULLISH"
+            elif final_score >= 0.15:
+                final_signal = "WATCH_BULLISH"
+            elif final_score <= -0.45:
+                final_signal = "BEARISH"
+            elif final_score <= -0.15:
+                final_signal = "WATCH_BEARISH"
+            else:
+                final_signal = "NEUTRAL"
 
         technical = TechnicalResearch(
             trend=market_snapshot.trend,
@@ -1115,6 +1641,33 @@ class ResearchOrchestrator:
             payload["content"] = str(payload.get("content") or "")[:1400]
             evidence_for_llm.append(payload)
 
+        entry_zone = (
+            technical.resistance[:1]
+            if final_signal in {"BULLISH", "WATCH_BULLISH"}
+            else technical.support[:1]
+        )
+        invalidation = (
+            min(technical.support)
+            if final_signal in {"BULLISH", "WATCH_BULLISH"} and technical.support
+            else max(technical.resistance)
+            if final_signal in {"BEARISH", "WATCH_BEARISH"} and technical.resistance
+            else None
+        )
+        risk_reward = self._risk_reward(
+            price=market_snapshot.price,
+            resistance=technical.resistance,
+            support=technical.support,
+        )
+        trade_readiness = self._trade_readiness(
+            signal=final_signal,
+            confidence=final_confidence,
+            evidence_ok=evidence_gate.passed,
+            forecast_alignment=forecast_alignment,
+            price=market_snapshot.price,
+            resistance=technical.resistance,
+            support=technical.support,
+        )
+
         context = {
             "authoritative_market": market_snapshot.model_dump(mode="json"),
             "authoritative_technical": technical.model_dump(mode="json"),
@@ -1129,9 +1682,9 @@ class ResearchOrchestrator:
             "events": [event.model_dump(mode="json") for event in events[:10]],
             "derivatives": derivative.model_dump(mode="json") if derivative else None,
             "signal": {
-                "signal": result.signal,
-                "score": result.score,
-                "confidence": result.confidence,
+                "signal": final_signal,
+                "score": final_score,
+                "confidence": final_confidence,
                 "components": {
                     key: {
                         "score": value.score,
@@ -1144,6 +1697,9 @@ class ResearchOrchestrator:
             },
             "evidence_quality": {
                 "count": len(evidence),
+                "raw_retrieved_count": raw_evidence_count,
+                "rejected_count": rejected_evidence_count,
+                "rejection_reasons": rejection_reasons,
                 "primary_sources": sum(1 for item in evidence if item.source_primary),
                 "source_diversity": len(
                     {item.source for item in evidence if item.source}
@@ -1151,7 +1707,21 @@ class ResearchOrchestrator:
                 "fresh_evidence": sum(
                     1 for item in evidence if (item.freshness_score or 0) >= 0.45
                 ),
+                "entity_relevant": evidence_gate.company_evidence_count,
+                "entity_relevance_threshold": 0.75,
+                "sufficiency": {
+                    "status": evidence_gate.status,
+                    "score": evidence_gate.score,
+                    "reasons": list(evidence_gate.reasons),
+                    "sections_covered": list(evidence_gate.sections_covered),
+                    "unique_sources": evidence_gate.unique_sources,
+                    "tier_1_sources": evidence_gate.tier_1_sources,
+                    "decision_relevance_average": (
+                        evidence_gate.decision_relevance_average
+                    ),
+                },
             },
+            "evidence_pack": evidence_pack.model_dump(mode="json"),
             "contradictions": self._contradictions(
                 technical_score_value=technical_score_value,
                 fundamental_score_value=fundamental_score_value,
@@ -1159,20 +1729,32 @@ class ResearchOrchestrator:
                 rag_score_value=rag_score_value,
                 events_score_value=event_score_value,
                 fundamentals=fundamentals,
+                evidence=evidence,
             ),
             "decision_context": self._decision_context(
                 technical=technical,
                 fundamentals=fundamentals_view,
                 market=market_snapshot,
                 evidence=evidence,
+                trade_readiness=trade_readiness,
+                forecast_alignment=forecast_alignment,
+                entry_zone=entry_zone,
+                invalidation=invalidation,
+                risk_reward=risk_reward,
             ).model_dump(mode="json"),
+            "forecast": forecast.model_dump(mode="json") if forecast else None,
             "evidence": evidence_for_llm,
         }
 
         system = """You are TradeAI's evidence-grounded financial research synthesizer.
 
 The input contains AUTHORITATIVE STRUCTURED DATA, FINANCIAL NEWS INTELLIGENCE,
-and RETRIEVED EVIDENCE.
+RETRIEVED EVIDENCE, and (when available) LOCAL FORECASTING OUTPUT.
+
+Your primary narrative job is to produce a concise TRADE THESIS, not a source
+recap. Explain the current posture, the strongest supporting factors, the
+strongest opposing factors, forecast alignment, confirmation conditions,
+invalidation/risk conditions, and what remains unknown.
 
 RULES:
 1. Authoritative structured data is the source of truth.
@@ -1189,6 +1771,11 @@ RULES:
 12. The summary must synthesize at least two independent dimensions
 (for example technicals plus fundamentals) and mention material conflicts
 when they exist.
+12a. The summary should be decision-oriented: state the current posture,
+why it exists, what would confirm it, what would invalidate it, and whether
+the setup appears ready, conditional, or not ready.
+12b. Use the supplied forecast only as an additional model signal. Never treat
+a forecast as certainty and explicitly mention meaningful model disagreement.
 13. Catalysts must be forward-looking drivers supported by retrieved evidence;
 do not label corroboration or sentiment as a catalyst.
 14. Risks must be company-specific and supported by retrieved evidence or
@@ -1252,21 +1839,80 @@ than inferring it from an unrelated metric.
             f"CONTEXT:\n{context}"
         )
 
+        rag_search_status = str(rag_diagnostics.get("status", "EMPTY"))
+        if rag_search_error:
+            rag_search_status = "FAILED"
+        elif evidence:
+            rag_search_status = "SUCCESS"
+        elif rag_search_status == "READY":
+            rag_search_status = "EMPTY"
+
         data_quality = self._data_quality(
             evidence=evidence,
             articles=articles,
             fundamentals=fundamentals,
             market=market_snapshot,
             events=events,
+            rag_ingest_status=rag_ingest_status,
+            rag_search_status=rag_search_status,
         )
+        data_quality["rag"] = (
+            "available"
+            if evidence_gate.passed
+            else "partial"
+            if evidence
+            else "error"
+            if rag_search_error
+            else "insufficient_evidence"
+        )
+        data_quality["forecast"] = (
+            "available"
+            if forecast and forecast.status == "AVAILABLE"
+            else "partial"
+            if forecast
+            else "unavailable"
+        )
+        rag_diagnostics = {
+            **rag_diagnostics,
+            "status": (
+                "INFRASTRUCTURE_ERROR"
+                if rag_search_error
+                else "EVIDENCE_GATE_FAILED"
+                if not evidence_gate.passed
+                else "HEALTHY"
+            ),
+            "candidate_count": raw_evidence_count,
+            "accepted_count": len(evidence),
+            "rejected_count": rejected_evidence_count,
+            "rejection_reasons": rejection_reasons,
+            "source_diversity": evidence_pack.source_diversity,
+            "primary_sources": evidence_pack.primary_source_count,
+            "tier_1_sources": evidence_pack.tier_1_source_count,
+            "fresh_evidence": evidence_pack.fresh_evidence_count,
+            "decision_relevance_average": evidence_pack.decision_relevance_average,
+            "gate_status": evidence_gate.status,
+            "gate_reasons": list(evidence_gate.reasons),
+            "gate_warnings": list(evidence_gate.warnings),
+            "ingest_status": rag_ingest_status,
+            "ingestion_error": rag_ingest_error,
+            "search_error": rag_search_error,
+            "persistent_corpus_supported": True,
+        }
 
         generated: dict[str, Any] = {}
         llm_started = time.perf_counter()
-        try:
-            generated = await self.llm.generate_json(system, prompt, synthesis_schema)
-            data_quality["llm"] = "available"
-        except Exception:
-            data_quality["llm"] = "unavailable"
+        if evidence_gate.passed:
+            try:
+                generated = await self.llm.generate_json(
+                    system,
+                    prompt,
+                    synthesis_schema,
+                )
+                data_quality["llm"] = "available"
+            except Exception:
+                data_quality["llm"] = "unavailable"
+        else:
+            data_quality["llm"] = "withheld_insufficient_evidence"
         timings["llm_ms"] = (time.perf_counter() - llm_started) * 1000
 
         evidence_ids = {item.document_id for item in evidence} | {
@@ -1302,11 +1948,48 @@ than inferring it from an unrelated metric.
                 )
             )
 
-        summary = str(
-            generated.get("summary")
-            or f"Deterministic research signal: {result.signal}. "
-            f"Technical conditions are {market_snapshot.trend or 'unavailable'}."
-        ).strip()
+        if not evidence_gate.passed:
+            reason_labels = {
+                "insufficient_company_specific_evidence": (
+                    "fewer than 3 company-specific evidence items passed "
+                    "entity validation"
+                ),
+                "insufficient_source_diversity": (
+                    "fewer than 2 independent sources passed the evidence gate"
+                ),
+                "no_primary_source": "no primary source was available",
+                "no_company_specific_evidence": (
+                    "no company-specific evidence passed entity validation"
+                ),
+                "low_decision_relevance": (
+                    "the retrieved evidence was not sufficiently relevant "
+                    "to the requested decision horizon"
+                ),
+            }
+            human_reasons = [
+                reason_labels.get(reason, reason.replace("_", " "))
+                for reason in evidence_gate.reasons
+            ]
+            summary = (
+                "Research conclusion withheld because the evidence gate did not "
+                "pass. "
+                f"Reasons: {'; '.join(human_reasons) or 'insufficient evidence'}."
+            )
+        else:
+            summary = str(
+                generated.get("summary")
+                or self._deterministic_trade_thesis(
+                    signal=final_signal,
+                    confidence=final_confidence,
+                    technical=technical,
+                    fundamentals=fundamentals_view,
+                    forecast=forecast,
+                    trade_readiness=trade_readiness,
+                    forecast_alignment=forecast_alignment,
+                    entry_zone=entry_zone,
+                    invalidation=invalidation,
+                )
+            ).strip()
 
         # Lightweight contradiction guard for the exact failure class observed in
         # RTNPOWER. Structured data remains authoritative; if the generated prose
@@ -1322,27 +2005,62 @@ than inferring it from an unrelated metric.
         )
         if contradiction:
             summary = (
-                f"{result.signal.replace('_', ' ').title()} research signal with "
-                f"{result.confidence:.0%} confidence. Technical trend is "
+                f"{final_signal.replace('_', ' ').title()} research signal with "
+                f"{final_confidence:.0%} confidence. Technical trend is "
                 f"{market_snapshot.trend or 'unavailable'}; fundamentals are "
                 f"{fundamentals_view.growth or 'partially available'}. "
                 "The narrative was withheld because generated text conflicted "
                 "with authoritative structured data."
             )
 
-        catalysts = self._grounded_list(
-            generated.get("catalysts", []), evidence, limit=5
+        catalysts = (
+            self._grounded_list(generated.get("catalysts", []), evidence, limit=5)
+            if evidence_gate.passed
+            else []
         )
-        risks = self._grounded_list(generated.get("risks", []), evidence, limit=5)
+        risks = (
+            self._grounded_list(generated.get("risks", []), evidence, limit=5)
+            if evidence_gate.passed
+            else []
+        )
         decision_context = self._decision_context(
             technical=technical,
             fundamentals=fundamentals_view,
             market=market_snapshot,
             evidence=evidence,
+            trade_readiness=trade_readiness,
+            forecast_alignment=forecast_alignment,
+            entry_zone=entry_zone,
+            invalidation=invalidation,
+            risk_reward=risk_reward,
         )
         validation = {
             "grounded_claims": len(claims),
             "evidence_count": len(evidence),
+            "raw_retrieved_evidence_count": raw_evidence_count,
+            "rejected_evidence_count": rejected_evidence_count,
+            "rejection_reasons": rejection_reasons,
+            "entity_resolution": {
+                "canonical_name": identity.canonical_name,
+                "ticker": identity.ticker,
+                "nse": identity.nse,
+                "bse": identity.bse,
+                "isin": identity.isin,
+            },
+            "evidence_sufficiency": {
+                "status": evidence_gate.status,
+                "score": evidence_gate.score,
+                "reasons": list(evidence_gate.reasons),
+                "company_evidence_count": evidence_gate.company_evidence_count,
+                "unique_sources": evidence_gate.unique_sources,
+                "primary_sources": evidence_gate.primary_sources,
+                "tier_1_sources": evidence_gate.tier_1_sources,
+                "fresh_evidence": evidence_gate.fresh_evidence,
+                "sections_covered": list(evidence_gate.sections_covered),
+                "decision_relevance_average": (
+                    evidence_gate.decision_relevance_average
+                ),
+            },
             "summary_contradiction": contradiction,
             "signal_source": "deterministic",
             "confidence_source": "deterministic",
@@ -1352,14 +2070,27 @@ than inferring it from an unrelated metric.
                 1 for item in evidence if item.source_primary
             ),
             "source_diversity": len({item.source for item in evidence if item.source}),
+            "trade_readiness": trade_readiness,
+            "forecast_alignment": forecast_alignment,
+            "decision_relevance_average": (
+                sum(item.decision_relevance_score for item in evidence)
+                / len(evidence)
+                if evidence
+                else 0.0
+            ),
         }
 
         return ResearchAnalysis(
             symbol=symbol,
+            research_status=(
+                "COMPLETE"
+                if evidence_gate.passed
+                else "INSUFFICIENT_EVIDENCE"
+            ),
             question=request.question,
             summary=summary,
             market_view={
-                "trend": result.signal,
+                "trend": final_signal,
                 "fno_bias": market_snapshot.fno_bias,
             },
             technical_analysis=technical,
@@ -1368,6 +2099,7 @@ than inferring it from an unrelated metric.
             news_sentiment=sentiment.model_copy(
                 update={
                     "confidence": news_confidence,
+                    "window": "Current available coverage",
                     "sources": sorted(
                         {article.source for article in articles if article.source}
                     ),
@@ -1377,12 +2109,14 @@ than inferring it from an unrelated metric.
             risks=risks,
             upcoming_events=event_groups["upcoming"][:10],
             event_groups=event_groups,
-            overall_assessment=str(
-                generated.get("overall_assessment") or result.signal.lower()
+            overall_assessment=(
+                str(generated.get("overall_assessment"))
+                if evidence_gate.passed and generated.get("overall_assessment")
+                else final_signal.lower()
             ),
-            signal=result.signal,
-            signal_score=result.score,
-            confidence=result.confidence,
+            signal=final_signal,
+            signal_score=final_score,
+            confidence=final_confidence,
             signal_components={
                 key: SignalComponent(
                     score=value.score,
@@ -1398,6 +2132,10 @@ than inferring it from an unrelated metric.
             evidence=evidence,
             generated_at=datetime.now(UTC),
             data_quality=data_quality,
+            rag_diagnostics=rag_diagnostics,
+            forecast=forecast,
+            trade_readiness=trade_readiness,
+            forecast_alignment=forecast_alignment,
             news_intelligence=self._news_intelligence(articles),
             contradictions=self._contradictions(
                 technical_score_value=technical_score_value,
@@ -1406,6 +2144,7 @@ than inferring it from an unrelated metric.
                 rag_score_value=rag_score_value,
                 events_score_value=event_score_value,
                 fundamentals=fundamentals,
+                evidence=evidence,
             ),
             research_timing={
                 **timings,

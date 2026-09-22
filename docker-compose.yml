@@ -1,4 +1,32 @@
 services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: ../docker/Dockerfile.api
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://tradeai:tradeai@postgres:5432/tradeai
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      VECTOR_DB_URL: http://qdrant:6333
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: qwen3:8b
+    depends_on:
+      postgres: 
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    restart: unless-stopped
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -13,7 +41,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U tradeai -d tradeai"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 5
       start_period: 10s
     restart: unless-stopped
 
@@ -25,7 +53,7 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 5
       start_period: 5s
     restart: unless-stopped
 
@@ -40,12 +68,12 @@ services:
       test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/6333'"]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 5
       start_period: 10s
     restart: unless-stopped
 
   ollama:
-    image: ollama/ollama:0.33.3
+    image: ollama/ollama:latest
     container_name: tradeai-ollama
     restart: unless-stopped
     ports:
@@ -55,9 +83,8 @@ services:
       - ./docker/ollama-init/entrypoint.sh:/entrypoint.sh:ro
     entrypoint: ["/bin/sh", "/entrypoint.sh"]
     environment:
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
     deploy:
       resources:
         reservations:
@@ -65,120 +92,8 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    healthcheck:
-      test: ["CMD-SHELL", "ollama list | grep -q \"${OLLAMA_MODEL:-qwen3:8b}\""]
-      interval: 10s
-      timeout: 10s
-      retries: 30
-      start_period: 20s
-
-  migrate:
-    build:
-      context: ./backend
-      dockerfile: ../docker/Dockerfile.api
-    command: ["uv", "run", "alembic", "upgrade", "head"]
-    environment:
-      DATABASE_URL: postgresql+asyncpg://tradeai:tradeai@postgres:5432/tradeai
-      REDIS_URL: redis://redis:6379/0
-      VECTOR_DB_URL: http://qdrant:6333
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-tradeai-local-development-secret-change-me-32}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: "no"
-
-  rag-models:
-    build:
-      context: ./backend
-      dockerfile: ../docker/Dockerfile.api
-    command:
-      [
-        "uv",
-        "run",
-        "--no-dev",
-        "python",
-        "-m",
-        "scripts.preload_rag_models"
-      ]
-    environment:
-      DATABASE_URL: postgresql+asyncpg://tradeai:tradeai@postgres:5432/tradeai
-      REDIS_URL: redis://redis:6379/0
-      VECTOR_DB_URL: http://qdrant:6333
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-tradeai-local-development-secret-change-me-32}
-      HF_HOME: /root/.cache/huggingface
-    volumes:
-      - hf_cache:/root/.cache/huggingface
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      qdrant:
-        condition: service_healthy
-    restart: "no"
-
-  api:
-    build:
-      context: ./backend
-      dockerfile: ../docker/Dockerfile.api
-    ports:
-      - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      APP_ENV: ${APP_ENV:-development}
-      APP_DEBUG: ${APP_DEBUG:-false}
-
-      DATABASE_URL: postgresql+asyncpg://tradeai:tradeai@postgres:5432/tradeai
-      REDIS_URL: redis://redis:6379/0
-
-      CELERY_BROKER_URL: redis://redis:6379/1
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
-
-      VECTOR_DB_URL: http://qdrant:6333
-
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-tradeai-local-development-secret-change-me-32}
-
-      OLLAMA_BASE_URL: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
-
-      HF_HOME: /root/.cache/huggingface
-
-    volumes:
-      - hf_cache:/root/.cache/huggingface
-
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      qdrant:
-        condition: service_healthy
-      ollama:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-      rag-models:
-        condition: service_completed_successfully
-
-    restart: unless-stopped
-
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 15s
 
 volumes:
   postgres_data:
   qdrant_data:
   ollama_data:
-  hf_cache:

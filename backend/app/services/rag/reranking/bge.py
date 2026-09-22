@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import exp
 from threading import Lock
 from typing import TYPE_CHECKING, ClassVar, cast
 
@@ -57,6 +58,14 @@ class BGERerankerProvider(RerankerProvider):
             self.__class__._model_name = self.model_name
             return model
 
+    @staticmethod
+    def _sigmoid(value: float) -> float:
+        """Map CrossEncoder logits to a stable 0-1 relevance score."""
+        if value >= 0:
+            return 1.0 / (1.0 + exp(-value))
+        positive = exp(value)
+        return positive / (1.0 + positive)
+
     def rerank(self, query: str, documents: list[str]) -> list[float]:
         if not documents:
             return []
@@ -69,4 +78,4 @@ class BGERerankerProvider(RerankerProvider):
             )
         except Exception as exc:
             raise InfrastructureError("BGE reranking failed.") from exc
-        return [float(score) for score in scores]
+        return [self._sigmoid(float(score)) for score in scores]

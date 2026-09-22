@@ -34,6 +34,11 @@ class RAGDocument(BaseModel):
     retrieved_at: datetime | None = None
     event_type: str | None = Field(default=None, max_length=100)
     language: str = Field(default="en", min_length=2, max_length=16)
+    canonical_company_id: str | None = None
+    canonical_source: str | None = None
+    discovery_url: HttpUrl | None = None
+    corpus_origin: str = Field(default="persistent", max_length=64)
+    event_cluster_id: str | None = Field(default=None, max_length=200)
     metadata: dict[str, Any] = Field(default_factory=dict)
     content: str = Field(min_length=1)
 
@@ -60,11 +65,17 @@ class RAGIngestRequest(BaseModel):
     document: RAGDocument
 
 
+class RAGIngestBatchRequest(BaseModel):
+    documents: list[RAGDocument] = Field(min_length=1, max_length=500)
+
+
 class RAGIngestResponse(BaseModel):
     document_id: str
     chunks_ingested: int
     embedding_dimension: int
     collection: str
+    status: str = "SUCCESS"
+    corpus_origin: str = "persistent"
 
 
 class RAGSearchRequest(BaseModel):
@@ -80,6 +91,7 @@ class RAGSearchRequest(BaseModel):
     published_after: datetime | None = None
     published_before: datetime | None = None
     freshness_days: int | None = Field(default=None, ge=1, le=3650)
+    horizon: str = Field(default="medium", pattern=r"^(short|medium|long)$")
 
     @model_validator(mode="after")
     def validate_ranking_window(self) -> RAGSearchRequest:
@@ -121,14 +133,39 @@ class Evidence(BaseModel):
     corroboration_count: int = 1
     source_primary: bool = False
     freshness_score: float | None = Field(default=None, ge=0, le=1)
+    entity_relevance_score: float = Field(default=0.0, ge=0, le=1)
+    decision_relevance_score: float = Field(default=0.0, ge=0, le=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
 
+
+
+
+class EvidencePack(BaseModel):
+    """Serializable evidence contract shared by research and future agents."""
+
+    company: str
+    symbol: str
+    horizon: str = "medium"
+    evidence: list[Evidence] = Field(default_factory=list)
+    source_diversity: int = Field(default=0, ge=0)
+    primary_source_count: int = Field(default=0, ge=0)
+    tier_1_source_count: int = Field(default=0, ge=0)
+    fresh_evidence_count: int = Field(default=0, ge=0)
+    decision_relevance_average: float = Field(default=0.0, ge=0, le=1)
+    quality_score: float = Field(default=0.0, ge=0, le=1)
+    sufficiency_status: str = "FAIL"
+    rejection_count: int = Field(default=0, ge=0)
+    rejection_reasons: dict[str, int] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
 
 class RAGSearchResponse(BaseModel):
     query: str
     candidates: int
     evidence: list[Evidence] = Field(default_factory=list)
     collection: str
+    errors: list[str] = Field(default_factory=list)
+    retrieval_status: str = "NOT_RUN"
+    diagnostics: dict[str, Any] = Field(default_factory=dict)
 
 
 class RAGStatusResponse(BaseModel):
@@ -139,3 +176,11 @@ class RAGStatusResponse(BaseModel):
     reranker_model: str
     reranker_available: bool
     embedding_dimension: int | None = None
+    collection_dimension: int | None = None
+    vector_count: int = 0
+    collection_exists: bool = False
+    payload_indexes_healthy: bool = False
+    missing_payload_indexes: list[str] = Field(default_factory=list)
+    corpus_status: str = "UNKNOWN"
+    retrieval_status: str = "NOT_RUN"
+    diagnostics: dict[str, Any] = Field(default_factory=dict)

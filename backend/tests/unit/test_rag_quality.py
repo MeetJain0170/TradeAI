@@ -75,3 +75,10 @@ def test_dedup_clusters_paraphrased_same_event_with_numeric_anchor():
     result = deduplicate(articles)
     assert len(result) == 1
     assert result[0].metadata["corroboration_count"] == 2
+
+
+def test_lexical_overlap_does_not_get_artificial_specificity_floor():
+    assert RAGService._lexical_overlap(
+        "Reliance earnings revenue",
+        "Toyota vehicle production and sales",
+    ) == 0.0

@@ -6,13 +6,19 @@ COPY --from=ghcr.io/astral-sh/uv:latest@sha256:8b940d3a9d65bed080436972241af2e21
 
 COPY pyproject.toml uv.lock ./
 
-RUN uv sync --frozen --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev
 
 COPY app ./app
+
 COPY config ./config
+
 COPY external ./external
+
 COPY scripts ./scripts
+
 COPY alembic.ini ./
+
 COPY alembic ./alembic
 
 EXPOSE 8000

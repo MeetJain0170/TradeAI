@@ -1144,6 +1144,8 @@ export type RAGEvidence = {
   corroboration_count: number;
   source_primary: boolean;
   freshness_score: number | null;
+  entity_relevance_score: number;
+  decision_relevance_score: number;
 };
 
 export type RAGSearchResponse = {
@@ -1151,6 +1153,9 @@ export type RAGSearchResponse = {
   candidates: number;
   evidence: RAGEvidence[];
   collection: string;
+  errors: string[];
+  retrieval_status: string;
+  diagnostics: Record<string, unknown>;
 };
 
 export type RAGSearchRequest = {
@@ -1165,6 +1170,8 @@ export type RAGSearchRequest = {
   score_threshold?: number;
   published_after?: string;
   published_before?: string;
+  freshness_days?: number;
+  horizon?: "short" | "medium" | "long";
 };
 
 export async function searchRAG(
@@ -1200,6 +1207,42 @@ export type ResearchEvent = {
   source_url: string | null;
   importance: string;
   metadata: Record<string, unknown>;
+};
+
+export type ForecastResult = {
+  symbol: string;
+  horizon: "short" | "medium" | "long";
+  model_name: string;
+  model_version: string | null;
+  status: "AVAILABLE" | "PARTIAL" | "UNAVAILABLE";
+  timestamps: string[];
+  point_forecast: number[];
+  lower_bound: number[];
+  upper_bound: number[];
+  expected_return: number | null;
+  direction: string;
+  confidence: number;
+  latency_ms: number;
+  context_points: number;
+  error: string | null;
+};
+
+export type ForecastEnsemble = {
+  symbol: string;
+  horizon: "short" | "medium" | "long";
+  status: "AVAILABLE" | "PARTIAL" | "UNAVAILABLE";
+  models: ForecastResult[];
+  point_forecast: number[];
+  lower_bound: number[];
+  upper_bound: number[];
+  expected_return: number | null;
+  direction: string;
+  confidence: number;
+  agreement: string;
+  score: number;
+  latency_ms: number;
+  model_count: number;
+  available_model_count: number;
 };
 
 export type ResearchAnalysis = {
@@ -1252,12 +1295,21 @@ export type ResearchAnalysis = {
   evidence: RAGEvidence[];
   generated_at: string;
   data_quality: Record<string, string>;
+  rag_diagnostics: Record<string, unknown>;
+  forecast: ForecastEnsemble | null;
+  trade_readiness: string;
+  forecast_alignment: string;
 };
 
 export type ResearchDecisionContext = {
   bullish_confirmation: string[];
   bearish_confirmation: string[];
   key_unknowns: string[];
+  trade_readiness: string;
+  forecast_alignment: string;
+  entry_zone: number[];
+  invalidation: number | null;
+  risk_reward: number | null;
 };
 
 export type ResearchClaim = {

@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.domain.schemas.forecasting import ForecastEnsemble
 from app.domain.schemas.rag import Evidence
 
 
@@ -195,6 +196,11 @@ class DecisionContext(BaseModel):
     bullish_confirmation: list[str] = Field(default_factory=list)
     bearish_confirmation: list[str] = Field(default_factory=list)
     key_unknowns: list[str] = Field(default_factory=list)
+    trade_readiness: str = "UNAVAILABLE"
+    forecast_alignment: str = "UNAVAILABLE"
+    entry_zone: list[float] = Field(default_factory=list)
+    invalidation: float | None = None
+    risk_reward: float | None = None
 
 
 class SignalComponent(BaseModel):
@@ -205,6 +211,7 @@ class SignalComponent(BaseModel):
 
 class ResearchAnalysis(BaseModel):
     symbol: str
+    research_status: str = "COMPLETE"
     question: str
     summary: str
     market_view: dict[str, str | None] = Field(default_factory=dict)
@@ -231,6 +238,10 @@ class ResearchAnalysis(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     generated_at: datetime
     data_quality: dict[str, str] = Field(default_factory=dict)
+    rag_diagnostics: dict[str, Any] = Field(default_factory=dict)
+    forecast: ForecastEnsemble | None = None
+    trade_readiness: str = "UNAVAILABLE"
+    forecast_alignment: str = "UNAVAILABLE"
 
 
 class ResearchStatusResponse(BaseModel):

@@ -78,17 +78,24 @@ def region_for_symbol(symbol: str) -> str:
 def policy_for_source(
     source: str | None, source_url: str | None = None
 ) -> SourcePolicy | None:
-    domain = normalize_domain(source_url) or normalize_domain(source)
-    if not domain:
-        return None
+    domain = normalize_domain(source_url)
+    source_name = (source or "").strip().lower()
     best: SourcePolicy | None = None
+    if domain not in {"", "news.google.com", "google.com"}:
+        for policy in SOURCE_POLICIES:
+            for candidate in policy.domains:
+                if (
+                    (domain == candidate or domain.endswith("." + candidate))
+                    and (best is None or policy.base_quality > best.base_quality)
+                ):
+                    best = policy
+        if best is not None:
+            return best
+
     for policy in SOURCE_POLICIES:
-        for candidate in policy.domains:
-            if (domain == candidate or domain.endswith("." + candidate)) and (
-                best is None or policy.base_quality > best.base_quality
-            ):
-                best = policy
-    return best
+        if source_name == policy.name.lower():
+            return policy
+    return None
 
 
 _PRIMARY_SOURCE_NAMES = {
@@ -138,6 +145,26 @@ def is_primary(source: str | None, source_url: str | None) -> bool:
     policy = policy_for_source(source, source_url)
     return bool((policy and policy.primary) or _source_name_is_primary(source))
 
+
+
+def canonical_source(source: str | None, source_url: str | None = None) -> str:
+    """Return the normalized publisher identity, not a discovery host."""
+    policy = policy_for_source(source, source_url)
+    if policy:
+        return policy.name
+    raw = (source or "").strip()
+    domain = normalize_domain(source_url)
+    if domain and domain not in {"news.google.com", "google.com"}:
+        return domain
+    return raw or "Unknown source"
+
+
+def canonical_domain(source_url: str | None) -> str:
+    """Return the normalized publisher domain from the actual source URL."""
+    domain = normalize_domain(source_url)
+    if domain in {"news.google.com", "google.com"}:
+        return ""
+    return domain
 
 def preferred_domains(region: str) -> list[str]:
     """Return high-value domains for Google News domain-restricted searches."""

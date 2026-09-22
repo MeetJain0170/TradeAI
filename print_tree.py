@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-
 # Directories/files that should NOT appear in the project tree.
 IGNORED_NAMES = {
     # Git

@@ -9,6 +9,7 @@ from fastapi import APIRouter
 
 from app.api.dependencies import CurrentActiveUserDep, MarketDataServiceDep
 from app.api.envelope import SuccessResponse, success_response
+from app.domain.schemas.forecasting import ForecastHorizon, ForecastResponse
 from app.domain.schemas.research import (
     NewsArticle,
     NewsRefreshRequest,
@@ -16,6 +17,7 @@ from app.domain.schemas.research import (
     ResearchRequest,
     ResearchStatusResponse,
 )
+from app.services.forecasting.service import ForecastingService
 from app.services.llm.ollama import OllamaQwenProvider
 from app.services.market_data.service import MarketDataService
 from app.services.rag.embeddings.bge_m3 import BGEEmbeddingProvider
@@ -28,6 +30,7 @@ from app.services.research.providers import GDELTProvider, WikipediaProvider
 from app.services.research.providers.source_aware_rss import SourceAwareRSSProvider
 
 router = APIRouter(prefix="/research", tags=["Research Intelligence"])
+forecasting_service = ForecastingService()
 
 
 def build_orchestrator(market_data: MarketDataService) -> ResearchOrchestrator:
@@ -64,6 +67,7 @@ def build_orchestrator(market_data: MarketDataService) -> ResearchOrchestrator:
         rag,
         llm,
         [SourceAwareRSSProvider(), GDELTProvider(), WikipediaProvider()],
+        forecasting=forecasting_service,
     )
 
 
@@ -79,6 +83,31 @@ async def analyze_research(
         return success_response(result)
     finally:
         await orchestrator.rag.vector_store.close()
+
+
+
+
+@router.get("/forecast/{symbol}", response_model=SuccessResponse[ForecastResponse])
+async def forecast_stock(
+    symbol: str,
+    _user: CurrentActiveUserDep,
+    market_data: MarketDataServiceDep,
+    horizon: ForecastHorizon = "medium",
+) -> SuccessResponse[ForecastResponse]:
+    """Return a normalized local forecast without changing the research API."""
+    clean_symbol = symbol.strip().upper()
+    history = await market_data.get_history(clean_symbol, period="2y", interval="1d")
+    values = [float(bar.close) for bar in history.bars]
+    timestamps = [bar.timestamp for bar in history.bars]
+    current = values[-1] if values else None
+    result = await forecasting_service.forecast(
+        clean_symbol,
+        values,
+        timestamps,
+        horizon,
+        current_price=current,
+    )
+    return success_response(result)
 
 
 @router.post("/news", response_model=SuccessResponse[list[NewsArticle]])
