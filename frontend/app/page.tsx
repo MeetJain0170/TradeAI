@@ -1,349 +1,491 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   API_URL,
   ApiError,
+  fetchAgentRuns,
   fetchHealth,
   fetchHistory,
-  fetchIndices,
+  fetchPaperPortfolio,
   fetchProfile,
   fetchQuote,
   getAccessToken,
   getRefreshToken,
   logoutUser,
-  refreshAccessToken,
+  pollAgentJob,
+  startAgentJob,
+  type AgentRunSummary,
+  type ForecastHorizon,
   type HistoryResponse,
-  type IndexItem,
+  type MultiAgentAnalysisResponse,
+  type PaperAccountSummary,
   type ProfileResponse,
   type QuoteResponse,
 } from "@/lib/api";
 import { useWatchlist } from "@/lib/useWatchlist";
 import AuthScreen from "@/components/AuthScreen";
-import TradingHeader from "@/components/TradingHeader";
-import MarketOverview from "@/components/MarketOverview";
-import CandlestickChart from "@/components/CandlestickChart";
-import QuotePanel from "@/components/QuotePanel";
-import Watchlist from "@/components/Watchlist";
-import AISignalPanel from "@/components/AISignalPanel";
-import PortfolioPanel from "@/components/PortfolioPanel";
-import DerivativesPanel from "@/components/DerivativesPanel";
-import ResearchPanel from "@/components/ResearchPanel";
+import Sidebar, { type WorkspaceTab } from "@/components/Sidebar";
+import CommandHeader from "@/components/CommandHeader";
+import TradePlanCard from "@/components/TradePlanCard";
+import QuickPaperWidget from "@/components/QuickPaperWidget";
+import AgentsTab from "@/components/AgentsTab";
+import EvidenceNewsTab from "@/components/EvidenceNewsTab";
+import OpportunitiesTab from "@/components/OpportunitiesTab";
+import BacktestTab from "@/components/BacktestTab";
+import PaperTradingTab from "@/components/PaperTradingTab";
+import PanelErrorBoundary from "@/components/PanelErrorBoundary";
 
-const QUOTE_POLL_MS = 30_000;
-const INDICES_POLL_MS = 60_000;
+const CandlestickChart = dynamic(() => import("@/components/CandlestickChart"), {
+  ssr: false,
+  loading: () => (
+    <section className="tr-glass p-5">
+      <div className="h-[460px] animate-pulse rounded-xl border border-white/[0.06] bg-white/[0.02]" />
+    </section>
+  ),
+});
+
+const DEFAULT_ENABLED_AGENTS = [
+  "technical",
+  "fundamental",
+  "news",
+  "forecast",
+  "macro",
+];
 const DEFAULT_SYMBOL = "RELIANCE.NS";
+const DEFAULT_PERIOD = "6mo";
+const HEALTH_POLL_MS = 60_000;
+const QUOTE_POLL_MS = 60_000;
 
 function messageFor(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    if (error.status === 404) return "Market data unavailable for this symbol.";
-    return error.message;
-  }
-  if (error instanceof Error) return error.message;
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message) return error.message;
   return fallback;
 }
 
-export default function Home() {
+export default function HomePage() {
+  const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
 
-  const [health, setHealth] = useState<"checking" | "online" | "offline">("checking");
-
-  const [indices, setIndices] = useState<IndexItem[]>([]);
-  const [indicesLoading, setIndicesLoading] = useState(true);
-  const [indicesError, setIndicesError] = useState<string | null>(null);
-
-  const [selectedSymbol, setSelectedSymbol] = useState(DEFAULT_SYMBOL);
-  const [period, setPeriod] = useState("1mo");
+  const [selectedSymbol, setSelectedSymbol] = useState<string>(DEFAULT_SYMBOL);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("decision");
 
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
-  const [history, setHistory] = useState<HistoryResponse | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
+
+  const [period, setPeriod] = useState<string>(DEFAULT_PERIOD);
+  const [history, setHistory] = useState<HistoryResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [quoteError, setQuoteError] = useState<string | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
-  const watchlist = useWatchlist();
+  const [horizon, setHorizon] = useState<ForecastHorizon>("medium");
+  const [useLlm, setUseLlm] = useState<boolean>(true);
+  const [enabledAgents, setEnabledAgents] = useState<string[]>(DEFAULT_ENABLED_AGENTS);
+  const [analyzing, setAnalyzing] = useState<boolean>(false);
+  const [progressPct, setProgressPct] = useState<number>(0);
+  const [stageText, setStageText] = useState<string>("");
+  const [agentResult, setAgentResult] = useState<MultiAgentAnalysisResponse | null>(null);
+  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [recentRuns, setRecentRuns] = useState<AgentRunSummary[]>([]);
 
-  // Guards against race conditions when the user rapidly switches symbols:
-  // only the response matching the latest requested symbol is applied.
-  const quoteRequestRef = useRef(0);
-  const historyRequestRef = useRef(0);
+  // Live Paper Portfolio summary for persistent sidebar widget
+  const [paperAccount, setPaperAccount] = useState<PaperAccountSummary | null>(null);
+  const [openPositionsCount, setOpenPositionsCount] = useState<number>(0);
 
-  // ---------------------------------------------------------------------
-  // Auth bootstrap
-  // ---------------------------------------------------------------------
-  useEffect(() => {
-    let mounted = true;
+  const quoteReqRef = useRef(0);
+  const historyReqRef = useRef(0);
+  const analysisAbortRef = useRef<AbortController | null>(null);
 
-    async function initializeAuthentication() {
-      const accessToken = getAccessToken();
-
-      if (accessToken) {
-        try {
-          await fetchProfile();
-          if (mounted) setAuthenticated(true);
-          return;
-        } catch {
-          logoutUser();
-        }
-      }
-
-      const refreshToken = getRefreshToken();
-
-      if (!refreshToken) {
-        if (mounted) setAuthenticated(false);
-        return;
-      }
-
-      const newAccessToken = await refreshAccessToken();
-      if (mounted) setAuthenticated(Boolean(newAccessToken));
-    }
-
-    initializeAuthentication();
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const {
+    symbols: watchlistSymbols,
+    add: addToWatchlist,
+    remove: removeFromWatchlist,
+  } = useWatchlist();
 
   useEffect(() => {
-    function handleAuthExpired() {
+    let active = true;
+    const checkHealth = () =>
+      fetchHealth()
+        .then((ok) => {
+          if (active) setHealth(ok ? "online" : "offline");
+        })
+        .catch(() => {
+          if (active) setHealth("offline");
+        });
+    checkHealth();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") checkHealth();
+    }, HEALTH_POLL_MS);
+
+    const onExpired = () => {
+      logoutUser();
       setAuthenticated(false);
       setProfile(null);
-      setQuote(null);
-      setHistory(null);
-      setIndices([]);
-    }
-
-    window.addEventListener("tradeai-auth-expired", handleAuthExpired);
-    return () => window.removeEventListener("tradeai-auth-expired", handleAuthExpired);
-  }, []);
-
-  // ---------------------------------------------------------------------
-  // Backend health — public, runs regardless of auth state
-  // ---------------------------------------------------------------------
-  const checkBackend = useCallback(async () => {
-    setHealth("checking");
-    try {
-      const data = await fetchHealth();
-      setHealth(data.status === "ok" ? "online" : "offline");
-    } catch {
-      setHealth("offline");
-    }
-  }, []);
-
-  useEffect(() => {
-    checkBackend();
-    const interval = setInterval(checkBackend, INDICES_POLL_MS);
-    return () => clearInterval(interval);
-  }, [checkBackend]);
-
-  // ---------------------------------------------------------------------
-  // Profile + indices once authenticated
-  // ---------------------------------------------------------------------
-  useEffect(() => {
-    if (!authenticated) return;
-
-    fetchProfile()
-      .then(setProfile)
-      .catch((error) => console.error("Failed to load profile:", error));
-  }, [authenticated]);
-
-  const loadIndices = useCallback(async () => {
-    setIndicesLoading(true);
-    setIndicesError(null);
-    try {
-      const data = await fetchIndices();
-      setIndices(data.indices);
-    } catch (error) {
-      setIndicesError(messageFor(error, "Unable to load market indices."));
-    } finally {
-      setIndicesLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    loadIndices();
-
-    function handleVisibility() {
-      if (document.visibilityState === "visible") loadIndices();
-    }
-
-    const interval = setInterval(() => {
-      if (document.visibilityState === "visible") loadIndices();
-    }, INDICES_POLL_MS);
-
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [authenticated, loadIndices]);
+    window.addEventListener("tradeai-auth-expired", onExpired);
+    setAuthenticated(Boolean(getAccessToken() || getRefreshToken()));
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("tradeai-auth-expired", onExpired);
+    };
+  }, []);
 
-  // ---------------------------------------------------------------------
-  // Quote + history for the selected symbol, with race-condition guards
-  // and visibility-aware polling for the quote.
-  // ---------------------------------------------------------------------
+  const refreshSidebarPortfolio = useCallback(() => {
+    fetchPaperPortfolio()
+      .then((snap) => {
+        setPaperAccount(snap.account);
+        setOpenPositionsCount(snap.positions.length);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    let active = true;
+    fetchProfile()
+      .then((res) => {
+        if (active) setProfile(res);
+      })
+      .catch(() => {});
+    refreshSidebarPortfolio();
+    return () => {
+      active = false;
+    };
+  }, [authenticated, refreshSidebarPortfolio]);
+
   const loadQuote = useCallback(async (symbol: string) => {
-    const requestId = ++quoteRequestRef.current;
+    const reqId = ++quoteReqRef.current;
     setQuoteLoading(true);
-    setQuoteError(null);
-
     try {
       const data = await fetchQuote(symbol);
-      if (quoteRequestRef.current === requestId) {
-        setQuote(data);
-      }
-    } catch (error) {
-      if (quoteRequestRef.current === requestId) {
-        setQuoteError(messageFor(error, "Unable to load quote."));
-        setQuote(null);
-      }
+      if (quoteReqRef.current === reqId) setQuote(data);
+    } catch {
+      if (quoteReqRef.current === reqId) setQuote(null);
     } finally {
-      if (quoteRequestRef.current === requestId) {
-        setQuoteLoading(false);
-      }
+      if (quoteReqRef.current === reqId) setQuoteLoading(false);
     }
   }, []);
 
   const loadHistory = useCallback(async (symbol: string, selectedPeriod: string) => {
-    const requestId = ++historyRequestRef.current;
+    const reqId = ++historyReqRef.current;
     setHistoryLoading(true);
     setHistoryError(null);
-
     try {
-      const data = await fetchHistory(symbol, selectedPeriod, "1d");
-      if (historyRequestRef.current === requestId) {
-        setHistory(data);
-      }
-    } catch (error) {
-      if (historyRequestRef.current === requestId) {
-        setHistoryError(messageFor(error, "Unable to load historical market data."));
-        setHistory(null);
+      const data = await fetchHistory(symbol, selectedPeriod);
+      if (historyReqRef.current === reqId) setHistory(data);
+    } catch (err) {
+      if (historyReqRef.current === reqId) {
+        setHistoryError(messageFor(err, "Unable to load price history."));
       }
     } finally {
-      if (historyRequestRef.current === requestId) {
-        setHistoryLoading(false);
-      }
+      if (historyReqRef.current === reqId) setHistoryLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (!authenticated) return;
+    analysisAbortRef.current?.abort();
+    setAnalyzing(false);
+    setAgentResult(null);
+    setAnalysisError(null);
+    setHistory(null);
     loadQuote(selectedSymbol);
-    loadHistory(selectedSymbol, period);
-  }, [authenticated, selectedSymbol, period, loadQuote, loadHistory]);
 
-  useEffect(() => {
-    if (!authenticated) return;
+    const controller = new AbortController();
+    fetchAgentRuns(selectedSymbol, 4, controller.signal)
+      .then(setRecentRuns)
+      .catch(() => setRecentRuns([]));
 
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") loadQuote(selectedSymbol);
     }, QUOTE_POLL_MS);
 
-    return () => clearInterval(interval);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+    };
   }, [authenticated, selectedSymbol, loadQuote]);
 
-  // ---------------------------------------------------------------------
-  // Handlers
-  // ---------------------------------------------------------------------
-  function handleLogout() {
+  useEffect(() => {
+    if (!authenticated || activeTab !== "chart") return;
+    loadHistory(selectedSymbol, period);
+  }, [authenticated, activeTab, selectedSymbol, period, loadHistory]);
+
+  const handleSelectSymbol = useCallback((symbol: string) => {
+    setQuote(null);
+    setSelectedSymbol(symbol);
+  }, []);
+
+  const handleToggleWatchlist = useCallback(() => {
+    if (watchlistSymbols.includes(selectedSymbol)) {
+      removeFromWatchlist(selectedSymbol);
+    } else {
+      addToWatchlist(selectedSymbol);
+    }
+  }, [watchlistSymbols, selectedSymbol, addToWatchlist, removeFromWatchlist]);
+
+  const handleLogout = useCallback(() => {
     logoutUser();
     setAuthenticated(false);
     setProfile(null);
     setQuote(null);
     setHistory(null);
-    setIndices([]);
-  }
+    setAgentResult(null);
+    setPaperAccount(null);
+  }, []);
 
-  // ---------------------------------------------------------------------
-  // Render
-  // ---------------------------------------------------------------------
+  const handleToggleAgent = useCallback((agentId: string) => {
+    setEnabledAgents((prev) => {
+      if (prev.includes(agentId)) {
+        return prev.length > 1 ? prev.filter((id) => id !== agentId) : prev;
+      }
+      return [...prev, agentId];
+    });
+  }, []);
+
+  const handleRunDeepAnalysis = useCallback(async () => {
+    if (analyzing) return;
+    if (activeTab === "decision") {
+      setActiveTab("agents");
+    }
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
+
+    setAnalyzing(true);
+    setAnalysisError(null);
+    setProgressPct(15);
+    setStageText("Fetching filings, news & market signals…");
+
+    try {
+      const job = await startAgentJob(
+        {
+          symbol: selectedSymbol,
+          horizon,
+          use_llm: useLlm,
+          enabled_agents: enabledAgents,
+        },
+        controller.signal,
+      );
+      setStageText(job.stage.replace(/_/g, " "));
+      setProgressPct(job.progress_pct);
+
+      let completed: MultiAgentAnalysisResponse | null = null;
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        if (controller.signal.aborted) return;
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        const state = await pollAgentJob(job.job_id, controller.signal);
+        setStageText(state.stage.replace(/_/g, " "));
+        setProgressPct(state.progress_pct);
+        if (state.status === "COMPLETED" && state.result) {
+          completed = state.result;
+          break;
+        }
+        if (state.status === "FAILED") {
+          throw new Error(state.error || "Multi-agent analysis failed.");
+        }
+      }
+      if (!completed) {
+        throw new Error("Analysis timed out waiting for completion.");
+      }
+      setAgentResult(completed);
+      fetchAgentRuns(selectedSymbol, 4)
+        .then(setRecentRuns)
+        .catch(() => {});
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ApiError && err.status === 401) {
+        window.dispatchEvent(new Event("tradeai-auth-expired"));
+        setAnalysisError("Session expired. Please sign in again.");
+      } else {
+        setAnalysisError(messageFor(err, "Deep AI analysis failed."));
+      }
+    } finally {
+      if (!controller.signal.aborted) setAnalyzing(false);
+    }
+  }, [activeTab, analyzing, selectedSymbol, horizon, useLlm, enabledAgents]);
+
   if (authenticated === null) {
     return (
-      <main className="tr-shell relative flex min-h-screen items-center justify-center text-white">
-        <div className="tr-ambient" />
-        <div className="relative z-10 text-center">
-          <div className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-white/10 border-t-emerald-400" />
-          <p className="mt-4 text-sm text-gray-500">Initializing TradeAI…</p>
+      <main
+        className="flex min-h-screen items-center justify-center"
+        style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
+      >
+        <div className="text-center">
+          <div
+            className="mx-auto h-7 w-7 animate-spin rounded-full border-2 border-t-transparent"
+            style={{ borderColor: "var(--accent)", borderTopColor: "transparent" }}
+          />
+          <p className="mt-4 text-sm" style={{ color: "var(--text-secondary)" }}>
+            Initializing TradeAI…
+          </p>
         </div>
       </main>
     );
   }
 
   if (!authenticated) {
-    return <AuthScreen apiUrl={API_URL} health={health} onAuthenticated={() => setAuthenticated(true)} />;
+    return (
+      <AuthScreen
+        apiUrl={API_URL}
+        health={health}
+        onAuthenticated={() => setAuthenticated(true)}
+      />
+    );
   }
 
   const currentPrice = quote ? Number(quote.price) : null;
+  const canonicalName =
+    agentResult?.canonical_name ??
+    agentResult?.trade_plan?.canonical_name ??
+    null;
 
   return (
-    <main className="tr-shell relative min-h-screen text-white">
-      <div className="tr-ambient" />
-
-      <div className="relative z-10">
-        <TradingHeader
-          apiUrl={API_URL}
+    <main className="tr-shell flex min-h-screen flex-col text-[#F3F4F6] lg:flex-row">
+      <div className="flex w-full flex-col lg:flex-row">
+        <Sidebar
           health={health}
           profile={profile}
-          onSelectSymbol={(symbol) => {
-            setQuote(null);
-            setQuoteError(null);
-            setSelectedSymbol(symbol);
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            if (tab === "trading") refreshSidebarPortfolio();
           }}
+          watchlist={watchlistSymbols}
+          selectedSymbol={selectedSymbol}
+          onSelectSymbol={handleSelectSymbol}
+          onRemoveWatchlist={removeFromWatchlist}
+          agentBadge={agentResult?.risk_validation.decision_after_risk ?? null}
+          evidenceCount={agentResult ? (agentResult.evidence ?? []).length : null}
+          paperAccount={paperAccount}
+          openPositionsCount={openPositionsCount}
           onLogout={handleLogout}
         />
 
-        <div className="mx-auto w-full max-w-[1500px] space-y-5 px-3 py-5 sm:px-5 sm:py-7 lg:px-8 lg:py-8">
-          <MarketOverview
-            indices={indices}
-            loading={indicesLoading}
-            error={indicesError}
-            onSelect={setSelectedSymbol}
-          />
-
-          <div className="grid gap-6 lg:grid-cols-3">
-            <CandlestickChart
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+          <div className="w-full space-y-4">
+            <CommandHeader
               symbol={selectedSymbol}
-              history={history}
-              loading={historyLoading}
-              error={historyError}
-              period={period}
-              onPeriodChange={setPeriod}
-              currentPrice={currentPrice}
-            />
-
-            <QuotePanel
-              symbol={selectedSymbol}
+              canonicalName={canonicalName}
               quote={quote}
-              loading={quoteLoading}
-              error={quoteError}
-              onSymbolChange={setSelectedSymbol}
-              onRefresh={() => loadQuote(selectedSymbol)}
-              onAddToWatchlist={() => watchlist.add(selectedSymbol)}
-              isInWatchlist={watchlist.symbols.includes(selectedSymbol)}
+              quoteLoading={quoteLoading}
+              isInWatchlist={watchlistSymbols.includes(selectedSymbol)}
+              onToggleWatchlist={handleToggleWatchlist}
+              onRefreshQuote={() => void loadQuote(selectedSymbol)}
+              horizon={horizon}
+              onHorizonChange={setHorizon}
+              useLlm={useLlm}
+              onUseLlmChange={setUseLlm}
+              analyzing={analyzing}
+              progressPct={progressPct}
+              stageText={stageText}
+              onRunDeepAnalysis={() => void handleRunDeepAnalysis()}
+              onOpenPaperTrade={() => setActiveTab("trading")}
             />
+
+            {activeTab === "opportunities" && (
+              <PanelErrorBoundary label="Opportunities">
+                <OpportunitiesTab
+                  onSelectAndAnalyze={(sym) => {
+                    handleSelectSymbol(sym);
+                    setActiveTab("decision");
+                  }}
+                  onSelectAndTrade={(sym) => {
+                    handleSelectSymbol(sym);
+                    setActiveTab("trading");
+                  }}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "decision" && (
+              <div className="grid gap-4 xl:grid-cols-12">
+                <div className="xl:col-span-8">
+                  <PanelErrorBoundary label="Command Center">
+                    <TradePlanCard
+                      symbol={selectedSymbol}
+                      externalPlan={agentResult?.trade_plan ?? null}
+                      conviction={agentResult?.conviction ?? null}
+                    />
+                  </PanelErrorBoundary>
+                </div>
+                <div className="xl:col-span-4">
+                  <PanelErrorBoundary label="Quick Paper Ticket">
+                    <QuickPaperWidget
+                      symbol={selectedSymbol}
+                      currentPrice={currentPrice}
+                      agentResult={agentResult}
+                      onOrderExecuted={refreshSidebarPortfolio}
+                    />
+                  </PanelErrorBoundary>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "agents" && (
+              <PanelErrorBoundary label="AI Agents">
+                <AgentsTab
+                  symbol={selectedSymbol}
+                  result={agentResult}
+                  recentRuns={recentRuns}
+                  error={analysisError}
+                  analyzing={analyzing}
+                  enabledAgents={enabledAgents}
+                  onToggleAgent={handleToggleAgent}
+                  onRunDeepAnalysis={() => void handleRunDeepAnalysis()}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "evidence" && (
+              <PanelErrorBoundary label="Filings & News">
+                <EvidenceNewsTab
+                  symbol={selectedSymbol}
+                  agentResult={agentResult}
+                  error={analysisError}
+                  analyzing={analyzing}
+                  onRunDeepAnalysis={() => void handleRunDeepAnalysis()}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "backtest" && (
+              <PanelErrorBoundary label="Backtester">
+                <BacktestTab symbol={selectedSymbol} />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "chart" && (
+              <PanelErrorBoundary label="Price Chart">
+                <CandlestickChart
+                  symbol={selectedSymbol}
+                  history={history}
+                  loading={historyLoading}
+                  error={historyError}
+                  period={period}
+                  onPeriodChange={setPeriod}
+                  currentPrice={currentPrice}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "trading" && (
+              <PanelErrorBoundary label="Paper Portfolio">
+                <PaperTradingTab
+                  selectedSymbol={selectedSymbol}
+                  currentPrice={currentPrice}
+                  agentResult={agentResult}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            <footer className="border-t border-[#232834] py-4 text-center text-xs text-[#8B95A8]">
+              TradeAI · Educational research and paper trading workspace, not SEBI-registered investment advice.
+            </footer>
           </div>
-
-          <DerivativesPanel symbol={selectedSymbol} spotPrice={currentPrice} />
-
-          <Watchlist
-            symbols={watchlist.symbols}
-            selectedSymbol={selectedSymbol}
-            onSelect={setSelectedSymbol}
-            onRemove={watchlist.remove}
-          />
-
-          <ResearchPanel symbol={selectedSymbol} />
-
-          <AISignalPanel />
-
-          <PortfolioPanel />
-
-          <footer className="border-t border-white/[0.06] py-6 text-center text-[10px] text-white/20">
-            TradeAI • Market intelligence for active traders
-          </footer>
         </div>
       </div>
     </main>

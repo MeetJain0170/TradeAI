@@ -181,10 +181,12 @@ def analyze(articles: list[NewsArticle]) -> tuple[list[NewsArticle], SentimentSu
             else "normal"
         )
         label = classify(raw, materiality=materiality)
-        # Confidence is intentionally lower for generic/short snippets.
+        # Confidence scales with how much real text there is. A title-only
+        # headline carries almost no sentiment weight, while an extracted
+        # article body can approach full confidence.
         token_count = len(re.findall(r"[a-z]+", text.lower()))
         relevance = min(1.0, token_count / 80.0)
-        sentiment_confidence = min(1.0, 0.45 + 0.55 * relevance)
+        sentiment_confidence = min(1.0, 0.15 + 0.85 * relevance)
         counts[label] += 1
         weighted_scores.append(raw * sentiment_confidence)
         enriched.append(

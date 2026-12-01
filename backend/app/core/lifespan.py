@@ -18,6 +18,8 @@ Shutdown:
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
@@ -82,7 +84,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             raise
         logger.warning(f"Redis connection check warning: {exc}")
 
+    # Non-blocking background warmup of BGE-M3 + reranker so first request is fast.
+    async def _warmup_rag() -> None:
+        with contextlib.suppress(Exception):
+            from app.services.rag.runtime import get_rag_service
+
+            svc = get_rag_service()
+            await asyncio.to_thread(svc.embedding.encode, ["warmup"])
+
+    warmup_task = asyncio.create_task(_warmup_rag())
+
     yield
+
+    warmup_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await warmup_task
 
     # ------------------------------------------------------------------ #
     # SHUTDOWN                                                             #

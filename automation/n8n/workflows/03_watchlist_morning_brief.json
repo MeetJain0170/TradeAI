@@ -1,0 +1,93 @@
+{
+  "name": "TradeAI - Watchlist Morning Multi-Agent Brief",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "cron-morning-brief",
+      "name": "Weekday 08:00 Brief Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { symbol: 'RELIANCE.NS', horizon: 'medium', use_llm: true } },\n  { json: { symbol: 'TCS.NS', horizon: 'medium', use_llm: true } },\n  { json: { symbol: 'NVDA', horizon: 'medium', use_llm: true } }\n];"
+      },
+      "id": "watchlist-symbols",
+      "name": "Watchlist Symbols",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/analyze' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.symbol, horizon: $json.horizon, use_llm: $json.use_llm }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "call-agents-analyze",
+      "name": "Run Multi-Agent Decision",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 300],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Weekday 08:00 Brief Trigger": {
+      "main": [
+        [
+          {
+            "node": "Watchlist Symbols",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Watchlist Symbols": {
+      "main": [
+        [
+          {
+            "node": "Run Multi-Agent Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "tradeaiRole": "Scheduled watchlist brief only; never executes orders or overrides RiskEngine."
+  }
+}

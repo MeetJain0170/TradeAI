@@ -35,3 +35,109 @@ jobs:
     defaults:
       run:
         working-directory: backend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install 3.13
+
+      - name: Install backend dependencies
+        run: uv sync --frozen --dev
+
+      - name: Lint RAG, LangChain, Research, and API modules
+        run: >-
+          uv run ruff check --ignore E501
+          app/main.py
+          app/domain/schemas/
+          app/infrastructure/database/models/
+          app/infrastructure/database/repositories/
+          app/api/v1/rag/
+          app/api/v1/research/
+          app/services/llm/
+          app/services/rag/
+          app/services/research/
+          app/services/forecasting/
+
+      - name: Typecheck core RAG and API modules
+        run: >-
+          uv run mypy --follow-imports=silent
+          app/main.py
+          app/domain/schemas/research.py
+          app/domain/schemas/rag.py
+          app/domain/schemas/forecasting.py
+          app/infrastructure/database/models/document.py
+          app/infrastructure/database/models/retrieval_log.py
+          app/infrastructure/database/repositories/rag_repository.py
+          app/api/v1/rag/router.py
+          app/api/v1/research/router.py
+          app/services/llm/ollama.py
+          app/services/rag/langchain/bge_embedding_wrapper.py
+          app/services/rag/langchain/bge_reranker_wrapper.py
+          app/services/rag/langchain/qdrant_wrapper.py
+          app/services/rag/langchain/hybrid_retriever.py
+          app/services/rag/langchain/evidence_pack.py
+          app/services/rag/langchain/ingestion.py
+          app/services/rag/langchain/prompt_templates.py
+          app/services/rag/langchain/synthesis.py
+          app/services/rag/langchain/ollama_wrapper.py
+          app/services/rag/langchain/research_graph.py
+          app/services/rag/citations.py
+          app/services/rag/runtime.py
+          app/services/rag/service.py
+          app/services/research/orchestrator.py
+          app/services/research/entity.py
+          app/services/research/source_registry.py
+          app/services/research/evidence_quality.py
+          app/services/research/evidence_selection.py
+          app/services/research/dedup.py
+          app/services/research/article_content.py
+          app/services/forecasting/service.py
+
+      - name: Run unit tests
+        run: >-
+          uv run pytest -q
+          tests/unit/test_rag_runtime_contract.py
+          tests/unit/test_research_v4.py
+          tests/unit/test_ollama_provider.py
+          tests/unit/test_rag_quality.py
+          tests/unit/test_research_intelligence.py
+          tests/unit/test_research_v2.py
+          tests/unit/test_forecasting.py
+          tests/unit/test_rag_evidence_selection.py
+          tests/unit/test_rag_context_budget.py
+          tests/unit/test_phase6_content_pipeline.py
+          tests/unit/test_research_phase6.py
+          tests/unit/test_source_registry.py
+          tests/unit/test_research_signal.py
+          tests/unit/test_forecast_evaluation.py
+          tests/unit/test_langchain_rag_regression.py
+          tests/unit/test_phase7_validation.py
+
+      - name: Run database integration tests
+        run: uv run pytest -q tests/integration/test_repositories.py
+
+  frontend-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck frontend
+        run: npx tsc --noEmit
+      - name: Lint frontend
+        run: npm run lint

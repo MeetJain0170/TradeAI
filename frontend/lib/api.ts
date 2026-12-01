@@ -14,7 +14,7 @@
 export const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
 ).replace(/\/+$/, "");
-
+const isDev = process.env.NODE_ENV === "development";
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -148,6 +148,7 @@ export type SymbolSearchResponse = {
 export async function searchMarketSymbols(
   query: string,
   limit = 12,
+  signal?: AbortSignal,
 ): Promise<SymbolSearchResponse> {
   const trimmed = query.trim();
 
@@ -166,6 +167,7 @@ export async function searchMarketSymbols(
 
   return apiFetch<SymbolSearchResponse>(
     `/api/v1/market-data/search?${params.toString()}`,
+    { signal },
   );
 }
 
@@ -424,11 +426,13 @@ export async function apiFetch<T>(
 
     const url = buildUrl(path);
 
-    console.log("[TradeAI] API REQUEST", {
-      url,
-      method: requestOptions.method ?? "GET",
-      hasToken: Boolean(token),
-    });
+    if (isDev) {
+      console.log("[TradeAI] API REQUEST", {
+        url,
+        method: requestOptions.method ?? "GET",
+        hasToken: Boolean(token),
+      });
+    }
 
     try {
       const response = await fetch(url, {
@@ -437,11 +441,13 @@ export async function apiFetch<T>(
         cache: "no-store",
       });
 
-      console.log("[TradeAI] API RESPONSE", {
-        url,
-        status: response.status,
-        ok: response.ok,
-      });
+      if (isDev) {
+        console.log("[TradeAI] API RESPONSE", {
+          url,
+          status: response.status,
+          ok: response.ok,
+        });
+      }
 
       return response;
     } catch (error: unknown) {
@@ -556,12 +562,28 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     const errorBody =
-      await parseJson<ApiResponse<unknown>>(
-        response,
-      );
+      await parseJson<
+        ApiResponse<unknown> & {
+          detail?: string | Array<{ loc?: unknown[]; msg?: string }>;
+        }
+      >(response);
+
+    let detailMessage: string | undefined;
+    if (typeof errorBody?.detail === "string") {
+      detailMessage = errorBody.detail;
+    } else if (Array.isArray(errorBody?.detail) && errorBody.detail.length > 0) {
+      detailMessage = errorBody.detail
+        .map((item) => {
+          const loc = Array.isArray(item.loc) ? item.loc.join(" -> ") : "";
+          const msg = item.msg ?? "Invalid value";
+          return loc ? `${loc}: ${msg}` : msg;
+        })
+        .join("; ");
+    }
 
     const message =
       errorBody?.error?.message ??
+      detailMessage ??
       `API request failed with status ${response.status}.`;
 
     const code =
@@ -1130,12 +1152,20 @@ export type RAGEvidence = {
   title: string;
   source: string;
   source_url: string | null;
+  citation_id: string | null;
+  canonical_source: string | null;
+  canonical_url: string | null;
+  citation_status: string;
+  citation_domain: string | null;
+  citation_type: string;
+  discovery_url: string | null;
   document_type: string;
   symbol: string | null;
   published_at: string | null;
   retrieved_at: string | null;
   retrieval_score: number;
   rerank_score: number | null;
+  raw_rerank_score: number | null;
   rank: number;
   metadata: Record<string, unknown>;
   final_evidence_score: number | null;
@@ -1144,8 +1174,36 @@ export type RAGEvidence = {
   corroboration_count: number;
   source_primary: boolean;
   freshness_score: number | null;
+  temporal_relevance_score: number | null;
   entity_relevance_score: number;
   decision_relevance_score: number;
+  content_quality_score: number;
+  content_quality_status: string;
+  content_hash: string | null;
+  corpus_origin: string;
+  event_cluster_id: string | null;
+};
+
+export type RAGCitation = {
+  citation_id: string;
+  document_id: string;
+  chunk_id: string;
+  title: string;
+  canonical_source: string;
+  canonical_url: string;
+  discovery_url: string | null;
+  published_at: string | null;
+  document_type: string;
+  source_tier: number | null;
+  primary: boolean;
+  excerpt: string;
+  content_hash: string | null;
+  valid: boolean;
+  validation_errors: string[];
+  citation_status: string;
+  citation_domain: string | null;
+  citation_type: string;
+  site_root: boolean;
 };
 
 export type RAGSearchResponse = {
@@ -1187,9 +1245,11 @@ export async function searchRAG(
 // Phase 6 — Research Intelligence
 // ---------------------------------------------------------------------------
 
+export type ForecastHorizon = "short" | "medium" | "long";
+
 export type ResearchRequest = {
   symbol: string;
-  question: string;
+  question?: string; // Optional - defaults to comprehensive analysis on backend
   top_k?: number;
   top_n?: number;
   refresh_news?: boolean;
@@ -1243,6 +1303,11 @@ export type ForecastEnsemble = {
   latency_ms: number;
   model_count: number;
   available_model_count: number;
+  consensus_status?: string;
+  single_model_only?: boolean;
+  individual_confidences?: Record<string, number>;
+  failed_models?: Record<string, string>;
+  ensemble_confidence?: number | null;
 };
 
 export type ResearchAnalysis = {
@@ -1293,6 +1358,11 @@ export type ResearchAnalysis = {
   validation: Record<string, unknown>;
   decision_context: ResearchDecisionContext;
   evidence: RAGEvidence[];
+  context_evidence: RAGEvidence[];
+  citations: RAGCitation[];
+  evidence_status: string;
+  evidence_confidence: number;
+  evidence_confidence_caps: string[];
   generated_at: string;
   data_quality: Record<string, string>;
   rag_diagnostics: Record<string, unknown>;
@@ -1317,14 +1387,20 @@ export type ResearchClaim = {
   evidence_ids: string[];
   importance: string;
   direction: string | null;
+  claim_type?: string;
+  confidence?: number;
+  attribution?: string | null;
+  limitations?: string | null;
 };
 
 export async function analyzeResearch(
   request: ResearchRequest,
+  signal?: AbortSignal,
 ): Promise<ResearchAnalysis> {
   return apiFetch<ResearchAnalysis>("/api/v1/research/analyze", {
     method: "POST",
     body: JSON.stringify(request),
+    signal,
   });
 }
 
@@ -1339,4 +1415,539 @@ export type ResearchStatusResponse = {
 
 export async function fetchResearchStatus(): Promise<ResearchStatusResponse> {
   return apiFetch<ResearchStatusResponse>("/api/v1/research/status");
+}
+
+export type AgentDirection = "BULLISH" | "BEARISH" | "NEUTRAL" | "UNAVAILABLE";
+export type AgentMode = "DETERMINISTIC" | "LLM_SYNTHESIZED" | "FALLBACK";
+
+export type AgentReport = {
+  agent: string;
+  role: string;
+  summary: string;
+  direction: AgentDirection;
+  confidence: number;
+  signals: string[];
+  supporting_data: Record<string, unknown>;
+  evidence_ids: string[];
+  risks: string[];
+  limitations: string[];
+  mode: AgentMode;
+  latency_ms: number;
+  prompt_version: string | null;
+  error: string | null;
+};
+
+export type DecisionEngineOutput = {
+  action: "BUY" | "SELL" | "HOLD" | "NO_TRADE";
+  signal: AgentDirection;
+  score: number;
+  confidence: number;
+  confidence_cap_applied: string | null;
+  component_scores: Record<string, number>;
+  rationale: string[];
+  conflicts: string[];
+};
+
+export type RiskEngineOutput = {
+  approved: boolean;
+  decision_after_risk: "BUY" | "SELL" | "HOLD" | "NO_TRADE";
+  risk_score: number;
+  recommended_position_pct: number;
+  entry_price: number | null;
+  stop_loss: number | null;
+  take_profit: number | null;
+  risk_reward_ratio: number | null;
+  violated_rules: string[];
+  warnings: string[];
+};
+
+export type RAGPipelineStage = {
+  stage: string;
+  status: "DONE" | "SKIPPED" | "EMPTY" | "FAILED";
+  count: number;
+  detail: string;
+  latency_ms: number;
+};
+
+export type RAGPipelineTrace = {
+  stages: RAGPipelineStage[];
+  providers_used: string[];
+  ingested_to_qdrant: number;
+};
+
+export type ConvictionPillar = {
+  pillar: string;
+  status: "BULLISH" | "BEARISH" | "NEUTRAL" | "WEAK";
+  aligned: boolean;
+  detail: string;
+};
+
+export type ConvictionSummary = {
+  score_0_100: number;
+  grade: "A+" | "A" | "B" | "C" | "NO_TRADE";
+  aligned_count: number;
+  total_pillars: number;
+  headline: string;
+  pillars: ConvictionPillar[];
+};
+
+export type MultiAgentAnalyzeRequest = {
+  symbol: string;
+  question?: string;
+  horizon?: ForecastHorizon;
+  use_llm?: boolean;
+  enabled_agents?: string[];
+  portfolio_equity?: number;
+  existing_position_pct?: number;
+};
+
+export type TradeHorizon = "intraday" | "swing" | "positional" | "long_term";
+export type TradeAction = "BUY" | "SELL" | "HOLD" | "AVOID";
+export type ConfidenceBand = "HIGH" | "MEDIUM" | "LOW" | "UNMEASURED";
+export type EvidenceQualityBand = "STRONG" | "ADEQUATE" | "WEAK";
+
+export type ConfidenceExplanation = {
+  calibrated_pct: number | null;
+  band: ConfidenceBand;
+  sample_size: number;
+  calibration_scope: string;
+  evidence_quality: EvidenceQualityBand;
+  evidence_cap_applied: string | null;
+  plain_english: string;
+};
+
+export type HorizonRecommendation = {
+  horizon: TradeHorizon;
+  label: string;
+  holding_period: string;
+  action: TradeAction;
+  short_sell_only: boolean;
+  if_you_own: string;
+  if_you_dont_own: string;
+  entry_zone: number[];
+  stop_loss: number | null;
+  target_1: number | null;
+  target_2: number | null;
+  risk_reward_ratio: number | null;
+  max_position_pct: number;
+  valid_until: string;
+  downgrade_reason: string | null;
+  score: number;
+  confidence: ConfidenceExplanation;
+  simple_reasons: string[];
+  what_changes_our_mind: string[];
+};
+
+export type TradePlan = {
+  symbol: string;
+  canonical_name: string;
+  current_price: number | null;
+  currency_symbol: string;
+  evidence_quality: EvidenceQualityBand;
+  evidence_summary: string;
+  horizons: Partial<Record<TradeHorizon, HorizonRecommendation>>;
+  disclaimer: string;
+  generated_at: string;
+};
+
+export type MultiAgentAnalysisResponse = {
+  run_id: string;
+  symbol: string;
+  canonical_name: string;
+  horizon: ForecastHorizon;
+  question: string;
+  evidence_status: string;
+  evidence_confidence: number;
+  agent_reports: AgentReport[];
+  coordinator_report: AgentReport;
+  advisory_risk_report: AgentReport;
+  decision: DecisionEngineOutput;
+  risk_validation: RiskEngineOutput;
+  trade_plan?: TradePlan | null;
+  plain_english_summary?: string | null;
+  conviction?: ConvictionSummary | null;
+  rag_trace?: RAGPipelineTrace | null;
+  evidence?: RAGEvidence[];
+  citations: RAGCitation[];
+  timings_ms: Record<string, number>;
+  prompt_versions: Record<string, string>;
+  generated_at: string;
+};
+
+export type AgentJobState = {
+  job_id: string;
+  symbol?: string;
+  status: "RUNNING" | "COMPLETED" | "FAILED";
+  stage: string;
+  progress_pct: number;
+  created_at?: string;
+  result?: MultiAgentAnalysisResponse | null;
+  error?: string | null;
+};
+
+export type AgentRunSummary = {
+  run_id: string;
+  symbol: string;
+  canonical_name: string;
+  horizon: string;
+  question: string;
+  evidence_status: string;
+  evidence_confidence: number;
+  recommended_action: string;
+  risk_approved: boolean;
+  decision_after_risk: string;
+  decision_score: number;
+  decision_confidence: number;
+  risk_score: number;
+  recommended_position_pct: number;
+  created_at: string | null;
+};
+
+export async function runMultiAgentAnalysis(
+  request: MultiAgentAnalyzeRequest,
+  signal?: AbortSignal,
+): Promise<MultiAgentAnalysisResponse> {
+  return apiFetch<MultiAgentAnalysisResponse>("/api/v1/agents/analyze", {
+    method: "POST",
+    body: JSON.stringify(request),
+    signal,
+  });
+}
+
+export async function fetchAgentRuns(
+  symbol: string,
+  limit = 5,
+  signal?: AbortSignal,
+): Promise<AgentRunSummary[]> {
+  return apiFetch<AgentRunSummary[]>(
+    `/api/v1/agents/runs/${encodeURIComponent(symbol)}?limit=${limit}`,
+    { signal },
+  );
+}
+
+export async function startAgentJob(
+  request: MultiAgentAnalyzeRequest,
+  signal?: AbortSignal,
+): Promise<AgentJobState> {
+  return apiFetch<AgentJobState>("/api/v1/agents/jobs", {
+    method: "POST",
+    body: JSON.stringify(request),
+    signal,
+  });
+}
+
+export async function pollAgentJob(
+  jobId: string,
+  signal?: AbortSignal,
+): Promise<AgentJobState> {
+  return apiFetch<AgentJobState>(
+    `/api/v1/agents/jobs/${encodeURIComponent(jobId)}`,
+    { signal },
+  );
+}
+
+export async function fetchTradePlan(
+  symbol: string,
+  signal?: AbortSignal,
+): Promise<TradePlan> {
+  return apiFetch<TradePlan>(
+    `/api/v1/research/${encodeURIComponent(symbol)}/trade-plan`,
+    { signal },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RAG Document Upload & Persistent Paper Trading / HITL
+// ---------------------------------------------------------------------------
+
+export type PaperAccountSummary = {
+  starting_cash: number;
+  cash_balance: number;
+  invested_value: number;
+  market_value: number;
+  unrealized_pnl: number;
+  realized_pnl: number;
+  total_pnl: number;
+  total_pnl_pct: number;
+  total_equity: number;
+  currency: string;
+};
+
+export type PaperPositionItem = {
+  id: string;
+  symbol: string;
+  quantity: number;
+  avg_entry_price: number;
+  current_price: number;
+  invested_value: number;
+  market_value: number;
+  unrealized_pnl: number;
+  unrealized_pnl_pct: number;
+  currency: string;
+  stop_loss: number | null;
+  target_price: number | null;
+};
+
+export type TradeProposalItem = {
+  id: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  proposed_price: number;
+  proposed_qty: number;
+  stop_loss: number | null;
+  target_price: number | null;
+  conviction_grade: string | null;
+  rationale: string | null;
+  status: string;
+  created_at: string;
+};
+
+export type PaperOrderItem = {
+  id: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  quantity: number;
+  filled_price: number;
+  total_value: number;
+  realized_pnl: number | null;
+  stop_loss: number | null;
+  target_price: number | null;
+  currency: string;
+  status: string;
+  notes: string | null;
+  executed_at: string;
+};
+
+export type PaperPortfolioSnapshot = {
+  account: PaperAccountSummary;
+  positions: PaperPositionItem[];
+  pending_proposals: TradeProposalItem[];
+  orders: PaperOrderItem[];
+};
+
+export async function uploadRagDocument(payload: {
+  symbol: string;
+  filename: string;
+  content_base64: string;
+  title?: string;
+}): Promise<{
+  document_id: string;
+  symbol: string;
+  title: string;
+  pages_parsed: number;
+  chunks_ingested: number;
+}> {
+  return apiFetch("/api/v1/rag/upload-document", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchPaperPortfolio(
+  signal?: AbortSignal,
+): Promise<PaperPortfolioSnapshot> {
+  return apiFetch<PaperPortfolioSnapshot>("/api/v1/trading/portfolio", { signal });
+}
+
+export async function executePaperOrder(payload: {
+  symbol: string;
+  side: "BUY" | "SELL";
+  quantity: number;
+  price: number;
+  stop_loss?: number | null;
+  target_price?: number | null;
+  conviction_grade?: string | null;
+  notes?: string | null;
+  human_confirmed: boolean;
+}): Promise<{
+  order_id: string;
+  symbol: string;
+  side: string;
+  quantity: number;
+  filled_price: number;
+  realized_pnl: number | null;
+}> {
+  return apiFetch("/api/v1/trading/paper/execute", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function approveTradeProposal(
+  proposalId: string,
+  payload: { approved_price?: number; approved_qty?: number },
+): Promise<{
+  order_id: string;
+  symbol: string;
+  side: string;
+  quantity: number;
+  filled_price: number;
+  realized_pnl: number | null;
+}> {
+  return apiFetch(`/api/v1/trading/proposals/${encodeURIComponent(proposalId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function rejectTradeProposal(
+  proposalId: string,
+): Promise<{ proposal_id: string; status: string }> {
+  return apiFetch(`/api/v1/trading/proposals/${encodeURIComponent(proposalId)}/reject`, {
+    method: "POST",
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Stages 1-5: Intelligence Scanner, Backtester, Copilot, Reflection & Kill Switch
+// ---------------------------------------------------------------------------
+
+export type MarketRegimeResponse = {
+  regime: "RISK_ON" | "CAUTIOUS" | "RISK_OFF";
+  risk_multiplier: number;
+  guidance: string;
+  us_vix: number | null;
+  india_vix: number | null;
+  indices: {
+    symbol: string;
+    name: string;
+    available: boolean;
+    price?: number;
+    day_change_pct?: number;
+    trend?: string;
+  }[];
+  generated_at: string;
+};
+
+export type OpportunityItem = {
+  symbol: string;
+  market: "IN" | "US";
+  currency: string;
+  price: number;
+  day_change_pct: number;
+  ret_20d_pct: number;
+  relative_strength_60d: number;
+  rsi: number;
+  volume_ratio: number;
+  conviction_score: number;
+  grade: string;
+  action: string;
+  stop_loss: number;
+  target_1: number;
+  risk_reward: number;
+  reasons: string[];
+};
+
+export type BacktestResponse = {
+  symbol: string;
+  currency: string;
+  strategy: string;
+  period: string;
+  initial_capital: number;
+  final_equity: number;
+  total_return_pct: number;
+  benchmark_return_pct: number;
+  alpha_vs_bh_pct: number;
+  sharpe_ratio: number;
+  sortino_ratio: number;
+  max_drawdown_pct: number;
+  win_rate_pct: number;
+  profit_factor: number;
+  total_trades: number;
+  costs_bps_roundtrip: number;
+  equity_curve: { date: string; strategy: number; benchmark: number }[];
+  trades: {
+    entry_date: string;
+    exit_date: string;
+    entry_price: number;
+    exit_price: number;
+    pnl: number;
+    return_pct: number;
+    reason: string;
+  }[];
+};
+
+export type TradeReflectionResponse = {
+  closed_trades: number;
+  total_orders: number;
+  win_rate_pct: number;
+  profit_factor: number;
+  avg_win: number;
+  avg_loss: number;
+  net_realized_pnl: number;
+  best_symbol: { symbol: string; pnl: number } | null;
+  worst_symbol: { symbol: string; pnl: number } | null;
+  lessons: string[];
+};
+
+export type PortfolioRiskStatus = {
+  exposure_pct: number;
+  max_single_position_pct: number;
+  daily_realized_pnl: number;
+  daily_loss_limit: number;
+  circuit_breaker_tripped: boolean;
+  alerts: string[];
+  brokers: {
+    broker: string;
+    mode: string;
+    region: string;
+    configured: boolean;
+    active: boolean;
+  }[];
+};
+
+export async function fetchMarketRegime(): Promise<MarketRegimeResponse> {
+  return apiFetch<MarketRegimeResponse>("/api/v1/intelligence/regime");
+}
+
+export async function fetchOpportunities(
+  market: "ALL" | "IN" | "US" = "ALL",
+): Promise<{ market: string; count: number; opportunities: OpportunityItem[] }> {
+  return apiFetch(`/api/v1/intelligence/opportunities?market=${market}`);
+}
+
+export async function runStrategyBacktest(payload: {
+  symbol: string;
+  strategy: "trend_momentum" | "mean_reversion" | "breakout" | "rsi_swing";
+  period: "1y" | "2y" | "3y";
+  initial_capital?: number;
+  brokerage_bps?: number;
+  slippage_bps?: number;
+}): Promise<BacktestResponse> {
+  return apiFetch<BacktestResponse>("/api/v1/backtesting/run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function askStockCopilot(payload: {
+  symbol: string;
+  question: string;
+}): Promise<{
+  symbol: string;
+  question: string;
+  answer: string;
+  evidence_count: number;
+  citations: RAGCitation[];
+}> {
+  return apiFetch("/api/v1/rag/ask", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchTradeReflection(): Promise<TradeReflectionResponse> {
+  return apiFetch<TradeReflectionResponse>("/api/v1/trading/reflection");
+}
+
+export async function fetchPortfolioRiskStatus(): Promise<PortfolioRiskStatus> {
+  return apiFetch<PortfolioRiskStatus>("/api/v1/trading/risk-status");
+}
+
+export async function triggerEmergencyKillSwitch(): Promise<{
+  proposals_cancelled: number;
+  positions_flattened: number;
+  realized_pnl_booked: number;
+}> {
+  return apiFetch("/api/v1/trading/kill-switch", { method: "POST" });
 }

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
@@ -105,6 +106,35 @@ async def tradeai_error_handler(
     )
     return JSONResponse(
         status_code=exc.http_status,
+        content=body.model_dump(),
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    """Convert FastAPI's RequestValidationError into the standard error envelope."""
+    _logger.warning(
+        "Validation error: %s",
+        exc.errors(),
+        extra={"path": request.url.path, "method": request.method},
+    )
+    # Build a concise, user-facing message from the validation errors
+    messages = []
+    for error in exc.errors():
+        loc = " -> ".join(str(x) for x in error["loc"])
+        msg = error["msg"]
+        messages.append(f"{loc}: {msg}")
+    message = "; ".join(messages) if messages else "Request validation failed."
+    body = ErrorResponse.from_exception(
+        code="VALIDATION_ERROR",
+        message=message,
+        request_id=get_request_id(),
+    )
+    return JSONResponse(
+        status_code=422,
         content=body.model_dump(),
     )
 

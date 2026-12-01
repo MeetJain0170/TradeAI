@@ -17,8 +17,8 @@ from pydantic import HttpUrl
 
 from app.domain.schemas.forecasting import ForecastHorizon
 from app.domain.schemas.rag import (
+    CorpusOrigin,
     DocumentType,
-    EvidencePack,
     RAGDocument,
     RAGSearchRequest,
 )
@@ -29,9 +29,7 @@ from app.domain.schemas.research import (
     FundamentalsSnapshot,
     MarketResearchSnapshot,
     ResearchAnalysis,
-    ResearchClaim,
     ResearchRequest,
-    SignalComponent,
     TechnicalResearch,
 )
 from app.services.derivatives import build_derivatives_analytics
@@ -39,29 +37,28 @@ from app.services.feature_engineering.pipeline import FeaturePipeline
 from app.services.forecasting.service import ForecastingService
 from app.services.llm.ollama import OllamaQwenProvider
 from app.services.market_data.service import MarketDataService
+from app.services.rag.langchain.research_graph import ResearchGraphRunner
+from app.services.rag.langchain.synthesis import (
+    TradeAISynthesisChain,
+    create_synthesis_chain,
+)
 from app.services.rag.service import RAGService
-from app.services.research.dedup import deduplicate
+from app.services.research.article_content import ArticleContentFetcher
 from app.services.research.entity import (
     CompanyIdentity,
     enrich_evidence_metadata,
     resolve_company,
 )
 from app.services.research.events import YahooEventsProvider
-from app.services.research.evidence_gate import evaluate_evidence
+from app.services.research.evidence_gate import (
+    EvidenceGatePolicy,
+)
 from app.services.research.evidence_quality import contradiction_pairs
 from app.services.research.fundamentals import YahooFundamentalsProvider
 from app.services.research.providers.base import NewsProvider
-from app.services.research.sentiment import analyze
-from app.services.research.signal import (
-    ComponentScore,
-    aggregate,
-    fundamental_score,
-    news_score,
-    rag_score,
-    technical_score,
-)
 from app.services.research.source_registry import (
     canonical_source,
+    is_discovery_url,
     source_quality,
 )
 
@@ -78,6 +75,105 @@ RESEARCH_DIMENSIONS = (
     "corporate actions dividends AGM board meetings fundraising",
 )
 
+# Question-aware intents. A research question such as "should I invest?" is
+# decomposed into the dimensions the user actually asked about, so retrieval is
+# steered by the question rather than always issuing the same generic families.
+_INTENT_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "promoters_shareholding": (
+        "promoter",
+        "shareholding",
+        "stake",
+        "fii",
+        "dii",
+        "pledge",
+        "pledged",
+        "insider",
+        "governance",
+    ),
+    "fundamentals_kpis": (
+        "fundamental",
+        "valuation",
+        "kpi",
+        "roe",
+        "roce",
+        "margin",
+        "earnings",
+        "revenue",
+        "profit",
+        "eps",
+        "debt",
+        "cash flow",
+    ),
+    "technicals": (
+        "technical",
+        "trend",
+        "momentum",
+        "rsi",
+        "macd",
+        "moving average",
+        "support",
+        "resistance",
+        "breakout",
+    ),
+    "catalysts": (
+        "catalyst",
+        "trigger",
+        "rerating",
+        "re-rating",
+        "growth driver",
+        "upside",
+    ),
+    "risks": (
+        "risk",
+        "downside",
+        "threat",
+        "concern",
+        "litigation",
+        "regulatory",
+        "penalty",
+        "investigation",
+    ),
+    "future_prospects": (
+        "future",
+        "prospect",
+        "outlook",
+        "guidance",
+        "strategy",
+        "expansion",
+        "capex",
+        "order book",
+    ),
+    "industry": ("industry", "sector", "competition", "market share", "peer"),
+    "corporate_actions": (
+        "dividend",
+        "buyback",
+        "bonus",
+        "split",
+        "demerger",
+        "ipo",
+        "rights issue",
+    ),
+}
+
+_INTENT_QUERIES: dict[str, str] = {
+    "promoters_shareholding": (
+        "promoter holding pledge shareholding pattern FII DII insider activity"
+    ),
+    "fundamentals_kpis": (
+        "revenue profit margin ROE ROCE EPS debt cash flow valuation"
+    ),
+    "technicals": "price trend momentum moving averages support resistance",
+    "catalysts": "forward looking catalysts triggers growth drivers re-rating",
+    "risks": "company specific risks downside regulatory litigation concerns",
+    "future_prospects": (
+        "management guidance future outlook strategy capex order book expansion"
+    ),
+    "industry": "industry conditions sector demand competition market share",
+    "corporate_actions": (
+        "dividend buyback bonus demerger corporate actions board meeting"
+    ),
+}
+
 
 class ResearchOrchestrator:
     def __init__(
@@ -87,6 +183,25 @@ class ResearchOrchestrator:
         llm: OllamaQwenProvider,
         news_providers: list[NewsProvider],
         forecasting: ForecastingService | None = None,
+        *,
+        gate_policy: EvidenceGatePolicy | None = None,
+        persist_fresh_news: bool = False,
+        url_resolution_enabled: bool = True,
+        url_resolution_limit: int = 12,
+        url_resolution_timeout: float = 3.0,
+        article_fetch_enabled: bool = True,
+        article_fetch_limit: int = 20,
+        article_fetch_concurrency: int = 6,
+        article_fetch_timeout: float = 8.0,
+        article_fetch_min_chars: int = 320,
+        article_fetch_budget: float = 20.0,
+        max_document_age_days: int = 1_095,
+        final_k: int = 10,
+        retrieval_candidate_limit: int = 60,
+        context_budget_tokens: int = 6_000,
+        prompt_excerpt_chars: int = 600,
+        prompt_min_evidence_items: int = 3,
+        synthesis_chain: TradeAISynthesisChain | None = None,
     ) -> None:
         self.market_data = market_data
         self.rag = rag
@@ -95,9 +210,35 @@ class ResearchOrchestrator:
         self.fundamentals = YahooFundamentalsProvider()
         self.events = YahooEventsProvider()
         self.forecasting = forecasting or ForecastingService()
+        self.gate_policy = gate_policy or EvidenceGatePolicy()
+        self.persist_fresh_news = persist_fresh_news
+        self.url_resolution_enabled = url_resolution_enabled
+        self.url_resolution_limit = url_resolution_limit
+        self.url_resolution_timeout = url_resolution_timeout
+        self.article_fetcher = ArticleContentFetcher(
+            enabled=article_fetch_enabled,
+            limit=article_fetch_limit,
+            concurrency=article_fetch_concurrency,
+            timeout_seconds=article_fetch_timeout,
+            total_budget_seconds=article_fetch_budget,
+            min_chars=article_fetch_min_chars,
+        )
+        self.max_document_age_days = max_document_age_days
+        self.final_k = final_k
+        self.retrieval_candidate_limit = retrieval_candidate_limit
+        self.context_budget_tokens = context_budget_tokens
+        self.prompt_excerpt_chars = prompt_excerpt_chars
+        self.prompt_min_evidence_items = prompt_min_evidence_items
+        self._last_context_budget: dict[str, Any] = {}
         self._last_rag_diagnostics: dict[str, Any] = {
             "status": "NOT_RUN",
         }
+        self._last_fetch_summary: dict[str, Any] = {"status": "NOT_RUN"}
+
+        # Bind the synthesis chain to the injected LLM provider so timeout,
+        # effective context length, and diagnostics stay unified.
+        self.synthesis_chain = synthesis_chain or create_synthesis_chain(llm=llm)
+        self._graph_runner = ResearchGraphRunner(self)
 
     @staticmethod
     def _company_from_quote(quote: Any, symbol: str) -> str:
@@ -284,6 +425,17 @@ class ResearchOrchestrator:
             "technical": "available" if market.price is not None else "unavailable",
         }
 
+    @staticmethod
+    def _question_intents(question: str) -> list[str]:
+        """Map a natural-language research question to retrieval intents."""
+
+        lowered = question.lower()
+        return [
+            intent
+            for intent, keywords in _INTENT_KEYWORDS.items()
+            if any(keyword in lowered for keyword in keywords)
+        ]
+
     async def _retrieve_evidence(
         self,
         symbol: str,
@@ -293,6 +445,7 @@ class ResearchOrchestrator:
         freshness_days: int | None = None,
         company: str | None = None,
         horizon: str = "medium",
+        corpus_origin: str | None = CorpusOrigin.PERSISTENT,
     ) -> list[Any]:
         """Retrieve decision-quality evidence with recall-first fallback.
 
@@ -325,44 +478,44 @@ class ResearchOrchestrator:
             "recent material catalysts risks downside developments",
         )
 
+        origin_filter = [corpus_origin] if corpus_origin else None
+
         def build_queries(*, strict_symbol: bool) -> list[RAGSearchRequest]:
-            requests: list[RAGSearchRequest] = [
-                RAGSearchRequest(
-                    query=f"{company_anchor} {base_symbol} {family}",
+            def request_for(query: str) -> RAGSearchRequest:
+                return RAGSearchRequest(
+                    query=query,
                     symbol=symbol if strict_symbol else None,
                     region=region,
+                    corpus_origins=origin_filter,
                     top_k=query_limit,
                     top_n=result_limit,
                     freshness_days=freshness_days,
                     horizon=horizon,
+                    # Candidate retrieval only.  A single global BGE rerank pass
+                    # runs after all query families have been fused.
+                    rerank=False,
                 )
-                for family in query_families
+
+            # Question-aware intents come first so the dimensions the user
+            # actually asked about dominate the fused candidate pool, followed
+            # by the fixed coverage families.
+            requests: list[RAGSearchRequest] = [
+                request_for(
+                    f"{company_anchor} {base_symbol} {_INTENT_QUERIES[intent]}"
+                )
+                for intent in self._question_intents(question)
             ]
+            requests.extend(
+                request_for(f"{company_anchor} {base_symbol} {family}")
+                for family in query_families
+            )
 
             for anchor in identity.entity_anchors:
                 requests.append(
-                    RAGSearchRequest(
-                        query=f"{company_anchor} {base_symbol} {anchor}",
-                        symbol=symbol if strict_symbol else None,
-                        region=region,
-                        top_k=query_limit,
-                        top_n=result_limit,
-                        freshness_days=freshness_days,
-                        horizon=horizon,
-                    )
+                    request_for(f"{company_anchor} {base_symbol} {anchor}")
                 )
 
-            requests.append(
-                RAGSearchRequest(
-                    query=f"{company_anchor} {question}",
-                    symbol=symbol if strict_symbol else None,
-                    region=region,
-                    top_k=query_limit,
-                    top_n=result_limit,
-                    freshness_days=freshness_days,
-                    horizon=horizon,
-                )
-            )
+            requests.append(request_for(f"{company_anchor} {question}"))
             return requests
 
         rag_query_errors: list[str] = []
@@ -422,6 +575,59 @@ class ResearchOrchestrator:
                 ) > (current.final_evidence_score or 0.0):
                     by_chunk[chunk_id] = item
 
+        # Global reranking: one CrossEncoder batch over the fused candidate
+        # pool is substantially cheaper than reranking every query family
+        # independently.  It also produces a single comparable score for the
+        # final evidence set.
+        global_rerank_started = time.perf_counter()
+        # Bounded rerank input: the cross-encoder runs exactly once per request
+        # and only over a configuration-limited candidate pool.
+        global_rerank_limit = min(
+            len(by_chunk),
+            max(20, self.retrieval_candidate_limit),
+        )
+        global_rerank_error: str | None = None
+        global_reranked = 0
+        if by_chunk:
+            candidates_for_rerank = sorted(
+                by_chunk.values(),
+                key=lambda item: item.retrieval_score,
+                reverse=True,
+            )[:global_rerank_limit]
+            try:
+                rerank_scores = await asyncio.to_thread(
+                    self.rag.reranker_provider.rerank,
+                    f"{company_anchor} {question}",
+                    [item.content for item in candidates_for_rerank],
+                )
+                for item, rerank_score in zip(
+                    candidates_for_rerank,
+                    rerank_scores,
+                    strict=False,
+                ):
+                    updated = item.model_copy(
+                        update={
+                            "rerank_score": float(rerank_score),
+                            "raw_rerank_score": float(rerank_score),
+                            "metadata": {
+                                **getattr(item, "metadata", {}),
+                                "global_rerank": True,
+                            },
+                        }
+                    )
+                    by_chunk[item.chunk_id] = updated
+                    global_reranked += 1
+            except Exception as exc:
+                global_rerank_error = f"{type(exc).__name__}: {exc}"
+        retrieval_metrics["global_rerank_candidates"] = global_rerank_limit
+        retrieval_metrics["global_reranked"] = global_reranked
+        retrieval_metrics["global_rerank_ms"] = (
+            time.perf_counter() - global_rerank_started
+        ) * 1000
+        if global_rerank_error:
+            retrieval_metrics["errors"].append(global_rerank_error)
+            rag_query_errors.append(global_rerank_error)
+
         if not by_chunk and rag_query_errors:
             self._last_rag_diagnostics = {
                 "status": "FAILED",
@@ -459,8 +665,11 @@ class ResearchOrchestrator:
                 entity_rejected_count += 1
         self._last_rag_diagnostics.update(
             {
-                "entity_candidates":entity_candidates,
+                "entity_candidates": entity_candidates,
                 "entity_rejected": entity_rejected_count,
+                "global_rerank_candidates": global_rerank_limit,
+                "global_reranked": global_reranked,
+                "global_rerank_ms": retrieval_metrics.get("global_rerank_ms", 0.0),
                 "entity_filter_started": True,
             }
         )
@@ -577,6 +786,40 @@ class ResearchOrchestrator:
         return accepted, len(evidence) - len(accepted), rejection_reasons
 
     @staticmethod
+    def _compose_summary(
+        *,
+        passed: bool,
+        evidence_present: bool,
+        generated_summary: str,
+        fallback_thesis: str,
+        gate_reason_text: str,
+    ) -> str:
+        """Compose the report summary independently of the signal decision.
+
+        The evidence gate decides whether a deterministic SIGNAL may be issued.
+        It must not decide whether the user gets an explanation. When evidence
+        exists but sufficiency is not met, this returns a clearly-labelled
+        provisional narrative instead of an empty report.
+        """
+
+        if passed:
+            return generated_summary or fallback_thesis
+        if evidence_present:
+            body = generated_summary or fallback_thesis
+            lead = (
+                "Provisional assessment. The deterministic trading signal "
+                "remains withheld until evidence sufficiency improves"
+            )
+            if gate_reason_text:
+                lead += f" ({gate_reason_text})"
+            return f"{lead}.\n\n{body}"
+        return (
+            "Research narrative unavailable because no company-specific "
+            "evidence was retrieved. Reasons: "
+            f"{gate_reason_text or 'insufficient evidence'}."
+        )
+
+    @staticmethod
     def _grounded_list(items: Any, evidence: list[Any], *, limit: int = 5) -> list[str]:
         """Keep LLM-generated bullets only when they overlap retrieved evidence."""
         if not isinstance(items, list):
@@ -632,9 +875,13 @@ class ResearchOrchestrator:
                     f"Price is above the 50-day moving average ({market.ma50:.2f})."
                 )
             else:
+                bullish.append(
+                    f"Price reclaiming the 50-day moving average ({market.ma50:.2f}) "
+                    "would confirm a bullish reversal."
+                )
                 bearish.append(
-                    f"Price needs to reclaim the 50-day moving average "
-                    f"({market.ma50:.2f})."
+                    f"Continued trading below the 50-day moving average "
+                    f"({market.ma50:.2f}) confirms bearish pressure."
                 )
         ma200 = technical.moving_averages.get("ma200")
         if market.price is not None and ma200 is not None:
@@ -643,9 +890,13 @@ class ResearchOrchestrator:
                     f"Price is above the 200-day moving average ({ma200:.2f})."
                 )
             else:
+                bullish.append(
+                    f"Price reclaiming the 200-day moving average ({ma200:.2f}) "
+                    "would confirm long-term trend recovery."
+                )
                 bearish.append(
-                    f"Price needs to reclaim the 200-day moving average ({ma200:.2f}) "
-                    "for long-term confirmation."
+                    f"Sustained rejection below the 200-day moving average "
+                    f"({ma200:.2f}) keeps long-term bearish pressure intact."
                 )
 
         if fundamentals.is_financial_institution:
@@ -836,7 +1087,7 @@ class ResearchOrchestrator:
         rag_score_value: float,
         events_score_value: float,
         fundamentals: FundamentalsSnapshot | None,
-        evidence: list[RAGDocument] | None = None,
+        evidence: list[Any] | None = None,
     ) -> dict[str, Any]:
         components = {
             "technical": technical_score_value,
@@ -936,10 +1187,12 @@ class ResearchOrchestrator:
         trend = (technical_trend or "").lower()
         direction = forecast_direction.lower()
         if trend and trend == direction:
-            return "STRONGLY_SUPPORTIVE" if agreement == "HIGH" else "SUPPORTIVE"
+            if agreement == "HIGH":
+                return "STRONGLY_SUPPORTIVE"
+            return "SUPPORTIVE"
         if trend in {"bullish", "bearish"} and trend != direction:
             return "CONTRADICTORY"
-        return "SUPPORTIVE" if agreement == "HIGH" else "NEUTRAL"
+        return "SUPPORTIVE" if agreement in {"HIGH", "SINGLE_MODEL", "MODERATE"} else "NEUTRAL"
 
     @staticmethod
     def _trade_readiness(
@@ -981,16 +1234,57 @@ class ResearchOrchestrator:
         price: float | None,
         resistance: list[float],
         support: list[float],
+        signal: str = "BULLISH",
+        atr: float | None = None,
     ) -> float | None:
-        if price is None or not resistance or not support:
+        """Delegate R:R computation to the canonical RiskEngine."""
+        from app.domain.schemas.agents import DecisionEngineOutput
+        from app.services.research.evidence_gate import EvidenceGateResult
+        from app.services.risk.engine import RiskEngine
+
+        if price is None or price <= 0:
             return None
-        target = max(resistance)
-        stop = min(support)
-        risk = price - stop
-        reward = target - price
-        if risk <= 0 or reward <= 0:
+        normalized = signal.upper()
+        if normalized in {"BULLISH", "WATCH_BULLISH"}:
+            if support and ((price - min(support)) / price) < 0.002:
+                return None
+            action = "BUY"
+            sig_dir = "BULLISH"
+        elif normalized in {"BEARISH", "WATCH_BEARISH"}:
+            if resistance and ((max(resistance) - price) / price) < 0.002:
+                return None
+            action = "SELL"
+            sig_dir = "BEARISH"
+        else:
             return None
-        return reward / risk
+
+        pseudo_decision = DecisionEngineOutput(
+            action=action,
+            signal=sig_dir,
+            score=0.5 if action == "BUY" else -0.5,
+            confidence=0.65,
+        )
+        pseudo_gate = EvidenceGateResult(
+            status="SUFFICIENT_EVIDENCE",
+            score=0.8,
+            company_evidence_count=3,
+            unique_sources=2,
+            primary_sources=1,
+            tier_1_sources=1,
+            fresh_evidence=2,
+            decision_relevance_average=0.6,
+        )
+        risk = RiskEngine().validate(
+            decision=pseudo_decision,
+            market_snapshot={
+                "price": price,
+                "atr14": atr,
+                "support": support,
+                "resistance": resistance,
+            },
+            evidence_gate=pseudo_gate,
+        )
+        return risk.risk_reward_ratio
 
     async def _forecast(
         self,
@@ -1067,130 +1361,87 @@ class ResearchOrchestrator:
         )
         return " ".join(parts)
 
-    async def analyze(self, request: ResearchRequest) -> ResearchAnalysis:
-        symbol = request.symbol.strip().upper()
-        research_started = time.perf_counter()
-        timings: dict[str, float] = {}
+    @staticmethod
+    def _freshness_days(horizon: str) -> int:
+        return 365 if horizon in {"short", "medium"} else 1_095
 
-        quote_task = self.market_data.get_quote(symbol)
-        feature_task = self._features(symbol)
-        fundamentals_task = self.fundamentals.get(symbol)
-        events_task = self.events.get(symbol)
-        derivative_task = self._derivatives(symbol)
-        (
-            quote_result,
-            feature_result,
-            fundamentals_result,
-            events_result,
-            derivative_result,
-        ) = await asyncio.gather(
-            quote_task,
-            feature_task,
-            fundamentals_task,
-            events_task,
-            derivative_task,
-            return_exceptions=True,
-        )
-        timings["market_features_fundamentals_events_ms"] = (
-            time.perf_counter() - research_started
-        ) * 1000
+    @staticmethod
+    def _fuse_evidence(
+        persistent: list[Any],
+        fresh: list[Any],
+        *,
+        limit: int,
+    ) -> list[Any]:
+        """Merge persistent and fresh evidence without double counting.
 
-        quote = None if isinstance(quote_result, Exception) else quote_result
-        if isinstance(feature_result, tuple):
-            market_snapshot, technical_context = feature_result
-        else:
-            market_snapshot, technical_context = MarketResearchSnapshot(), {}
-        fundamentals = (
-            fundamentals_result
-            if isinstance(fundamentals_result, FundamentalsSnapshot)
-            else None
-        )
-        events = events_result if isinstance(events_result, list) else []
-        event_groups = self._group_events(events)
-        derivative = (
-            derivative_result if hasattr(derivative_result, "market_bias") else None
-        )
-        company = (
-            self._company_from_quote(quote, symbol)
-            if quote
-            else symbol.replace(".NS", "").replace(".BO", "")
-        )
-        identity = resolve_company(symbol, company)
+        Persistent and fresh items describing the same content hash or canonical
+        URL collapse to a single representative, so the same story cannot be
+        counted twice as independent evidence.
+        """
 
-        if quote:
-            prev_close = float(quote.prev_close) if quote.prev_close else None
-            market_snapshot = market_snapshot.model_copy(
-                update={
-                    "price": float(quote.price),
-                    "change_pct": (
-                        float(
-                            (float(quote.price) - float(prev_close))
-                            / float(prev_close)
-                            * 100
-                        )
-                        if prev_close
-                        else None
-                    ),
-                    "volume": quote.volume,
-                }
+        fused: dict[str, Any] = {}
+        for item in [*persistent, *fresh]:
+            key = (
+                item.content_hash
+                or item.canonical_url
+                or item.document_id
+                or item.chunk_id
             )
-
-        news_started = time.perf_counter()
-        # Country-aware news discovery. The source-aware RSS provider is expected
-        # to be supplied by the API layer; other providers remain corroborators.
-        articles: list[Any] = []
-        if request.refresh_news:
-            batches = await asyncio.gather(
-                *[
-                    provider.search(symbol, company, max(12, request.news_limit))
-                    for provider in self.news_providers
-                ],
-                return_exceptions=True,
-            )
-            for batch in batches:
-                if isinstance(batch, list):
-                    articles.extend(batch)
-
-        enriched_articles = []
-        region = identity.region
-        for article in articles:
-            enriched_articles.append(
-                article.model_copy(
-                    update={
-                        "symbol": symbol,
-                        "company": company,
-                        "metadata": {
-                            **article.metadata,
-                            "source_quality": source_quality(
-                                article.source,
-                                article.source_url,
-                                region,
-                            ),
-                            "canonical_source": canonical_source(
-                                article.source,
-                                article.source_url,
-                            ),
-                            "corpus_origin": "fresh_news",
-                            "canonical_company_id": identity.ticker,
-                        },
-                    }
+            current = fused.get(key)
+            if current is None:
+                fused[key] = item
+                continue
+            current_score = current.final_evidence_score or 0.0
+            item_score = item.final_evidence_score or 0.0
+            current_persistent = current.corpus_origin == CorpusOrigin.PERSISTENT
+            item_persistent = item.corpus_origin == CorpusOrigin.PERSISTENT
+            if item_score > current_score or (
+                item_score == current_score
+                and item_persistent
+                and not current_persistent
+            ):
+                fused[key] = item
+        ranked = sorted(
+            fused.values(),
+            key=lambda item: (
+                (item.final_evidence_score or 0.0)
+                + (
+                    0.03
+                    if item.corpus_origin == CorpusOrigin.PERSISTENT
+                    else 0.0
                 )
-            )
+            ),
+            reverse=True,
+        )
+        return ranked[:limit]
 
-        articles = deduplicate(enriched_articles)
-        articles, sentiment = analyze(articles)
-        timings["news_ms"] = (time.perf_counter() - news_started) * 1000
+    @staticmethod
+    def _fresh_documents(
+        articles: list[Any],
+        identity: CompanyIdentity,
+        symbol: str,
+        company: str,
+        region: str,
+    ) -> list[RAGDocument]:
+        """Build fresh-news documents for the opt-in persistence policy."""
 
-        # Bulk-index fresh news. One batched embedding/upsert is materially cheaper
-        # than repeating collection checks and HTTP setup for every article.
+        valid_types = {item.value for item in DocumentType}
         documents: list[RAGDocument] = []
-        for article in articles[: max(30, request.news_limit * 2)]:
+        for article in articles[:60]:
             try:
                 document_type = (
                     DocumentType(article.document_type)
-                    if article.document_type in {item.value for item in DocumentType}
+                    if article.document_type in valid_types
                     else DocumentType.NEWS
                 )
+                publisher_url = article.canonical_url or article.source_url
+                discovery_url = article.discovery_url
+                if (
+                    discovery_url is None
+                    and article.source_url
+                    and is_discovery_url(article.source_url)
+                ):
+                    discovery_url = article.source_url
                 documents.append(
                     RAGDocument(
                         document_id=article.id,
@@ -1199,6 +1450,12 @@ class ResearchOrchestrator:
                         source_url=HttpUrl(article.source_url)
                         if article.source_url
                         else None,
+                        canonical_url=HttpUrl(publisher_url)
+                        if publisher_url
+                        else None,
+                        discovery_url=HttpUrl(discovery_url)
+                        if discovery_url
+                        else None,
                         document_type=document_type,
                         symbol=symbol,
                         company=company,
@@ -1206,10 +1463,9 @@ class ResearchOrchestrator:
                         retrieved_at=article.retrieved_at,
                         canonical_company_id=identity.ticker,
                         canonical_source=canonical_source(
-                            article.source,
-                            article.source_url,
+                            article.source, publisher_url
                         ),
-                        corpus_origin="fresh_news",
+                        corpus_origin=CorpusOrigin.FRESH_NEWS,
                         event_cluster_id=article.metadata.get("event_cluster_id"),
                         metadata={
                             **article.metadata,
@@ -1217,7 +1473,7 @@ class ResearchOrchestrator:
                             "sentiment_score": article.sentiment_score,
                             "source_quality": source_quality(
                                 article.source,
-                                article.source_url,
+                                publisher_url,
                                 region,
                             ),
                         },
@@ -1226,928 +1482,176 @@ class ResearchOrchestrator:
                 )
             except Exception:
                 continue
-        rag_ingest_started = time.perf_counter()
-        rag_ingest_error: str | None = None
-        if documents:
-            try:
-                await self.rag.ingest_many(documents)
-            except Exception as exc:
-                # Never hide ingestion failures: an empty evidence set can mean
-                # either "no evidence" or "RAG infrastructure failed".
-                rag_ingest_error = f"{type(exc).__name__}: {exc}"
-        timings["rag_ingest_ms"] = (time.perf_counter() - rag_ingest_started) * 1000
-        rag_ingest_status = (
-            "FAILED"
-            if rag_ingest_error
-            else "SUCCESS"
-            if documents
-            else "NO_DOCUMENTS"
-        )
+        return documents
 
-        rag_search_started = time.perf_counter()
-        rag_search_error: str | None = None
-        try:
-            evidence = await self._retrieve_evidence(
-                symbol,
-                request.question,
-                request.top_k,
-                request.top_n,
-                freshness_days=365 if request.horizon in {"short", "medium"} else 1095,
-                company=company,
-                horizon=request.horizon,
-            )
-        except Exception as exc:
-            rag_search_error = f"{type(exc).__name__}: {exc}"
-            evidence = []
-        rag_diagnostics = getattr(self, "_last_rag_diagnostics", {})
-        raw_evidence_count = len(evidence)
-        (
-            evidence,
-            rejected_evidence_count,
-            rejection_reasons,
-        ) = self._filter_entity_evidence(evidence, identity)
-        evidence_gate = evaluate_evidence(
-            evidence,
-            rejected_count=rejected_evidence_count,
-            rejection_reasons=rejection_reasons,
-        )
-        evidence_pack = EvidencePack(
-            company=identity.canonical_name,
-            symbol=symbol,
-            horizon=request.horizon,
-            evidence=evidence,
-            source_diversity=len(
-                {item.source for item in evidence if item.source}
-            ),
-            primary_source_count=sum(
-                1 for item in evidence if item.source_primary
-            ),
-            tier_1_source_count=sum(
-                1 for item in evidence if item.source_tier == 1
-            ),
-            fresh_evidence_count=sum(
-                1
-                for item in evidence
-                if (item.freshness_score or 0.0) >= 0.45
-            ),
-            decision_relevance_average=(
-                sum(item.decision_relevance_score for item in evidence)
-                / len(evidence)
-                if evidence
-                else 0.0
-            ),
-            quality_score=evidence_gate.score,
-            sufficiency_status=evidence_gate.status,
-            rejection_count=rejected_evidence_count,
-            rejection_reasons=rejection_reasons,
-            warnings=[
-                *list(evidence_gate.warnings),
-                *([rag_ingest_error] if rag_ingest_error else []),
-                *([rag_search_error] if rag_search_error else []),
-            ],
-        )
-        timings["rag_search_ms"] = (time.perf_counter() - rag_search_started) * 1000
-
-        technical_score_value, technical_confidence = technical_score(
-            technical_context,
-            market_snapshot.price,
-        )
-        fundamental_score_value, fundamental_confidence = fundamental_score(
-            fundamentals
-        )
-        news_score_value, news_confidence = news_score(articles)
-        rag_score_value, rag_confidence = rag_score(
-            [item.model_dump(mode="json") for item in evidence]
-        )
-        event_score_value, event_confidence = self._event_score(events)
-
-        forecast_started = time.perf_counter()
-        forecast_response = await self._forecast(
-            symbol,
-            request.horizon,
-            market_snapshot.price,
-        )
-        forecast = forecast_response.ensemble if forecast_response else None
-        timings["forecast_ms"] = (time.perf_counter() - forecast_started) * 1000
-
-        # Time-horizon-aware weights. These are deterministic policy defaults;
-        # the LLM cannot change them. Short-term research leans on price action,
-        # while long-term research leans on fundamentals and qualitative context.
-        weights = {
-            "short": {
-                "technical": 0.42,
-                "fundamental": 0.20,
-                "news": 0.22,
-                "rag": 0.10,
-                "events": 0.06,
-            },
-            "medium": {
-                "technical": 0.32,
-                "fundamental": 0.28,
-                "news": 0.18,
-                "rag": 0.12,
-                "events": 0.10,
-            },
-            "long": {
-                "technical": 0.20,
-                "fundamental": 0.40,
-                "news": 0.15,
-                "rag": 0.15,
-                "events": 0.10,
-            },
-        }[request.horizon]
-        result = aggregate(
-            technical=ComponentScore(
-                technical_score_value, technical_confidence, weights["technical"]
-            ),
-            fundamental=ComponentScore(
-                fundamental_score_value, fundamental_confidence, weights["fundamental"]
-            ),
-            news=ComponentScore(news_score_value, news_confidence, weights["news"]),
-            rag=ComponentScore(rag_score_value, rag_confidence, weights["rag"]),
-            events=ComponentScore(
-                event_score_value, event_confidence, weights["events"]
-            ),
-        )
-
-        if evidence_gate.passed:
-            final_signal = result.signal
-            final_score = result.score
-            final_confidence = result.confidence
+    @staticmethod
+    def _build_fundamentals_view(
+        fundamentals: FundamentalsSnapshot | None,
+    ) -> FundamentalResearch:
+        if not fundamentals:
+            return FundamentalResearch()
+        metrics: dict[str, float | None] = {
+            key: value
+            for key, value in {
+                "market_cap": fundamentals.market_cap,
+                "revenue": fundamentals.revenue,
+                "revenue_growth": fundamentals.revenue_growth,
+                "ebitda": fundamentals.ebitda,
+                "ebitda_margin": fundamentals.ebitda_margin,
+                "operating_profit": fundamentals.operating_profit,
+                "operating_margin": fundamentals.operating_margin,
+                "net_profit": fundamentals.net_profit,
+                "net_margin": fundamentals.net_margin,
+                "eps": fundamentals.eps,
+                "eps_growth": fundamentals.eps_growth,
+                "pe": fundamentals.pe,
+                "pb": fundamentals.pb,
+                "ev_ebitda": fundamentals.ev_ebitda,
+                "roe": fundamentals.roe,
+                "roa": fundamentals.roa,
+                "roce": fundamentals.roce,
+                "debt": fundamentals.debt,
+                "net_debt": fundamentals.net_debt,
+                "debt_to_equity": fundamentals.debt_to_equity,
+                "interest_coverage": fundamentals.interest_coverage,
+                "cash_flow": fundamentals.cash_flow,
+                "operating_cash_flow": fundamentals.operating_cash_flow,
+                "free_cash_flow": fundamentals.free_cash_flow,
+                "dividend": fundamentals.dividend,
+                "dividend_yield": fundamentals.dividend_yield,
+                "nii": fundamentals.nii,
+                "nim": fundamentals.nim,
+                "gnpa": fundamentals.gnpa,
+                "nnpa": fundamentals.nnpa,
+                "provision_coverage": fundamentals.provision_coverage,
+                "capital_adequacy": fundamentals.capital_adequacy,
+                "cet1": fundamentals.cet1,
+                "credit_growth": fundamentals.credit_growth,
+                "deposit_growth": fundamentals.deposit_growth,
+                "casa": fundamentals.casa,
+                "slippages": fundamentals.slippages,
+                "cost_to_income": fundamentals.cost_to_income,
+                "provisions": fundamentals.provisions,
+            }.items()
+            if value is not None
+        }
+        expected = 12 if fundamentals.is_financial_institution else 10
+        completeness = min(1.0, len(metrics) / expected)
+        strengths: list[str] = []
+        weaknesses: list[str] = []
+        if fundamentals.is_financial_institution:
+            if fundamentals.roa is not None and fundamentals.roa >= 0.01:
+                strengths.append(f"ROA is {fundamentals.roa:.2%}.")
+            if fundamentals.gnpa is not None and fundamentals.gnpa <= 0.02:
+                strengths.append(f"Gross NPA is contained at {fundamentals.gnpa:.2%}.")
+            if fundamentals.nnpa is not None and fundamentals.nnpa <= 0.01:
+                strengths.append(f"Net NPA is contained at {fundamentals.nnpa:.2%}.")
+            if fundamentals.credit_growth is not None and fundamentals.credit_growth > 0:
+                strengths.append(
+                    f"Credit growth is positive at {fundamentals.credit_growth:.1%}."
+                )
+            if fundamentals.nim is not None and fundamentals.nim < 0.03:
+                weaknesses.append(f"NIM is relatively low at {fundamentals.nim:.2%}.")
+            if fundamentals.gnpa is not None and fundamentals.gnpa > 0.04:
+                weaknesses.append(f"Gross NPA is elevated at {fundamentals.gnpa:.2%}.")
+            if (
+                fundamentals.capital_adequacy is not None
+                and fundamentals.capital_adequacy < 0.12
+            ):
+                weaknesses.append(
+                    f"Capital adequacy is below 12% at {fundamentals.capital_adequacy:.2%}."
+                )
         else:
-            final_signal = "UNAVAILABLE"
-            final_score = 0.0
-            final_confidence = 0.0
+            if fundamentals.revenue_growth is not None and fundamentals.revenue_growth > 0:
+                strengths.append(f"Revenue growth is {fundamentals.revenue_growth:.1%}.")
+            if fundamentals.net_profit is not None and fundamentals.net_profit > 0:
+                strengths.append("The latest available net income is positive.")
+            if fundamentals.free_cash_flow is not None and fundamentals.free_cash_flow > 0:
+                strengths.append("Free cash flow is positive.")
+            if fundamentals.debt_to_equity is not None and fundamentals.debt_to_equity > 1:
+                weaknesses.append(
+                    f"Debt-to-equity is elevated at {fundamentals.debt_to_equity:.2f}."
+                )
+            if (
+                fundamentals.interest_coverage is not None
+                and fundamentals.interest_coverage < 2
+            ):
+                weaknesses.append(
+                    f"Interest coverage is weak at {fundamentals.interest_coverage:.2f}x."
+                )
 
-        forecast_alignment = (
-            self._forecast_alignment(
-                market_snapshot.trend,
-                forecast.direction,
-                forecast.agreement,
-            )
-            if forecast
-            else "UNAVAILABLE"
-        )
-        if evidence_gate.passed and forecast and forecast.status != "UNAVAILABLE":
-            # Forecasting is a bounded tenth-weight modifier. Existing signal
-            # components retain 90% of their influence and remain inspectable.
-            final_score = max(
-                -1.0,
-                min(1.0, 0.90 * final_score + 0.10 * forecast.score),
-            )
-            final_confidence = max(
-                0.0,
-                min(
-                    1.0,
-                    0.90 * final_confidence + 0.10 * forecast.confidence,
-                ),
-            )
-            if final_score >= 0.45:
-                final_signal = "BULLISH"
-            elif final_score >= 0.15:
-                final_signal = "WATCH_BULLISH"
-            elif final_score <= -0.45:
-                final_signal = "BEARISH"
-            elif final_score <= -0.15:
-                final_signal = "WATCH_BEARISH"
-            else:
-                final_signal = "NEUTRAL"
-
-        technical = TechnicalResearch(
-            trend=market_snapshot.trend,
-            momentum=(
-                "overbought"
-                if market_snapshot.rsi is not None and market_snapshot.rsi >= 70
-                else "oversold"
-                if market_snapshot.rsi is not None and market_snapshot.rsi <= 30
-                else "bullish"
-                if market_snapshot.rsi is not None and market_snapshot.rsi >= 55
-                else "bearish"
-                if market_snapshot.rsi is not None and market_snapshot.rsi <= 45
-                else "neutral"
-                if market_snapshot.rsi is not None
+        return FundamentalResearch(
+            valuation=(
+                "high valuation"
+                if fundamentals.pe is not None and fundamentals.pe > 30
+                else "moderate valuation"
+                if fundamentals.pe is not None
                 else None
             ),
-            volatility=market_snapshot.volatility,
-            rsi=market_snapshot.rsi,
-            macd=market_snapshot.macd,
-            moving_averages={
-                "ma20": market_snapshot.ma20,
-                "ma50": market_snapshot.ma50,
-                "ma200": technical_context.get("sma200"),
-            },
-            support=technical_context.get("support", []),
-            resistance=technical_context.get("resistance", []),
-        )
-
-        fundamentals_view = FundamentalResearch()
-        if fundamentals:
-            fundamentals_view = FundamentalResearch(
-                valuation=(
-                    "high valuation"
-                    if fundamentals.pe is not None and fundamentals.pe > 30
-                    else "moderate valuation"
-                    if fundamentals.pe is not None
+            growth=(
+                "positive growth"
+                if fundamentals.revenue_growth is not None
+                and fundamentals.revenue_growth > 0
+                else "negative growth"
+                if fundamentals.revenue_growth is not None
+                else None
+            ),
+            profitability=(
+                "profitable"
+                if fundamentals.net_profit is not None and fundamentals.net_profit > 0
+                else "loss-making"
+                if fundamentals.net_profit is not None
+                else None
+            ),
+            financial_health=(
+                "banking metrics available"
+                if fundamentals.is_financial_institution
+                and any(
+                    v is not None
+                    for v in (
+                        fundamentals.nim,
+                        fundamentals.gnpa,
+                        fundamentals.nnpa,
+                        fundamentals.capital_adequacy,
+                    )
+                )
+                else (
+                    "high leverage"
+                    if fundamentals.debt_to_equity is not None
+                    and fundamentals.debt_to_equity >= 1.5
+                    else "elevated leverage"
+                    if fundamentals.debt_to_equity is not None
+                    and fundamentals.debt_to_equity >= 0.75
+                    else "manageable leverage"
+                    if fundamentals.debt_to_equity is not None
                     else None
-                ),
-                growth=(
-                    "positive growth"
-                    if fundamentals.revenue_growth is not None
-                    and fundamentals.revenue_growth > 0
-                    else "negative growth"
-                    if fundamentals.revenue_growth is not None
-                    else None
-                ),
-                profitability=(
-                    "profitable"
-                    if fundamentals.net_profit is not None
-                    and fundamentals.net_profit > 0
-                    else "loss-making"
-                    if fundamentals.net_profit is not None
-                    else None
-                ),
-                financial_health=(
-                    "banking metrics available"
-                    if fundamentals.is_financial_institution
-                    and any(
-                        v is not None
-                        for v in (
-                            fundamentals.nim,
-                            fundamentals.gnpa,
-                            fundamentals.nnpa,
-                            fundamentals.capital_adequacy,
-                        )
-                    )
-                    else (
-                        "high leverage"
-                        if fundamentals.debt_to_equity is not None
-                        and fundamentals.debt_to_equity >= 1.5
-                        else "elevated leverage"
-                        if fundamentals.debt_to_equity is not None
-                        and fundamentals.debt_to_equity >= 0.75
-                        else "manageable leverage"
-                        if fundamentals.debt_to_equity is not None
-                        else None
-                    )
-                ),
-                sector=fundamentals.sector,
-                industry=fundamentals.industry,
-                is_financial_institution=fundamentals.is_financial_institution,
-                metrics={
-                    key: value
-                    for key, value in {
-                        "market_cap": fundamentals.market_cap,
-                        "revenue": fundamentals.revenue,
-                        "revenue_growth": fundamentals.revenue_growth,
-                        "ebitda": fundamentals.ebitda,
-                        "ebitda_margin": fundamentals.ebitda_margin,
-                        "operating_profit": fundamentals.operating_profit,
-                        "operating_margin": fundamentals.operating_margin,
-                        "net_profit": fundamentals.net_profit,
-                        "net_margin": fundamentals.net_margin,
-                        "eps": fundamentals.eps,
-                        "eps_growth": fundamentals.eps_growth,
-                        "pe": fundamentals.pe,
-                        "pb": fundamentals.pb,
-                        "ev_ebitda": fundamentals.ev_ebitda,
-                        "roe": fundamentals.roe,
-                        "roa": fundamentals.roa,
-                        "roce": fundamentals.roce,
-                        "debt": fundamentals.debt,
-                        "net_debt": fundamentals.net_debt,
-                        "debt_to_equity": fundamentals.debt_to_equity,
-                        "interest_coverage": fundamentals.interest_coverage,
-                        "cash_flow": fundamentals.cash_flow,
-                        "operating_cash_flow": fundamentals.operating_cash_flow,
-                        "free_cash_flow": fundamentals.free_cash_flow,
-                        "dividend": fundamentals.dividend,
-                        "dividend_yield": fundamentals.dividend_yield,
-                        "nii": fundamentals.nii,
-                        "nim": fundamentals.nim,
-                        "gnpa": fundamentals.gnpa,
-                        "nnpa": fundamentals.nnpa,
-                        "provision_coverage": fundamentals.provision_coverage,
-                        "capital_adequacy": fundamentals.capital_adequacy,
-                        "cet1": fundamentals.cet1,
-                        "credit_growth": fundamentals.credit_growth,
-                        "deposit_growth": fundamentals.deposit_growth,
-                        "casa": fundamentals.casa,
-                        "slippages": fundamentals.slippages,
-                        "cost_to_income": fundamentals.cost_to_income,
-                        "provisions": fundamentals.provisions,
-                    }.items()
-                    if value is not None
-                },
-                trends=fundamentals.trends,
-                observations=fundamentals.observations,
-                strengths=[],
-                weaknesses=[],
-                data_completeness=0.0,
-            )
-            metric_total = len(fundamentals_view.metrics)
-            expected = 12 if fundamentals.is_financial_institution else 10
-            completeness = min(1.0, metric_total / expected)
-            fundamentals_view.data_completeness = completeness
-
-            if fundamentals.is_financial_institution:
-                strengths = []
-                weaknesses = []
-                if fundamentals.roa is not None and fundamentals.roa >= 0.01:
-                    strengths.append(f"ROA is {fundamentals.roa:.2%}.")
-                if fundamentals.gnpa is not None and fundamentals.gnpa <= 0.02:
-                    strengths.append(
-                        f"Gross NPA is contained at {fundamentals.gnpa:.2%}."
-                    )
-                if fundamentals.nnpa is not None and fundamentals.nnpa <= 0.01:
-                    strengths.append(
-                        f"Net NPA is contained at {fundamentals.nnpa:.2%}."
-                    )
-                if (
-                    fundamentals.credit_growth is not None
-                    and fundamentals.credit_growth > 0
-                ):
-                    strengths.append(
-                        f"Credit growth is positive at "
-                        f"{fundamentals.credit_growth:.1%}."
-                    )
-                if fundamentals.nim is not None and fundamentals.nim < 0.03:
-                    weaknesses.append(
-                        f"NIM is relatively low at {fundamentals.nim:.2%}."
-                    )
-                if fundamentals.gnpa is not None and fundamentals.gnpa > 0.04:
-                    weaknesses.append(
-                        f"Gross NPA is elevated at {fundamentals.gnpa:.2%}."
-                    )
-                if (
-                    fundamentals.capital_adequacy is not None
-                    and fundamentals.capital_adequacy < 0.12
-                ):
-                    weaknesses.append(
-                        f"Capital adequacy is below 12% at "
-                        f"{fundamentals.capital_adequacy:.2%}."
-                    )
-                fundamentals_view.strengths = strengths[:5]
-                fundamentals_view.weaknesses = weaknesses[:5]
-            else:
-                strengths = []
-                weaknesses = []
-                if (
-                    fundamentals.revenue_growth is not None
-                    and fundamentals.revenue_growth > 0
-                ):
-                    strengths.append(
-                        f"Revenue growth is {fundamentals.revenue_growth:.1%}."
-                    )
-                if fundamentals.net_profit is not None and fundamentals.net_profit > 0:
-                    strengths.append("The latest available net income is positive.")
-                if (
-                    fundamentals.free_cash_flow is not None
-                    and fundamentals.free_cash_flow > 0
-                ):
-                    strengths.append("Free cash flow is positive.")
-                if (
-                    fundamentals.debt_to_equity is not None
-                    and fundamentals.debt_to_equity > 1
-                ):
-                    weaknesses.append(
-                        f"Debt-to-equity is elevated at "
-                        f"{fundamentals.debt_to_equity:.2f}."
-                    )
-                if (
-                    fundamentals.interest_coverage is not None
-                    and fundamentals.interest_coverage < 2
-                ):
-                    weaknesses.append(
-                        f"Interest coverage is weak at "
-                        f"{fundamentals.interest_coverage:.2f}x."
-                    )
-                fundamentals_view.strengths = strengths[:5]
-                fundamentals_view.weaknesses = weaknesses[:5]
-
-        # Derivatives are supplemental context and never allowed to override the
-        # core signal when their dataset is missing or low quality.
-        if derivative:
-            market_snapshot = market_snapshot.model_copy(
-                update={
-                    "fno_bias": derivative.market_bias,
-                    "pcr_oi": derivative.pcr_oi,
-                    "max_pain": derivative.max_pain,
-                }
-            )
-
-        evidence_for_llm = []
-        for item in evidence:
-            payload = item.model_dump(mode="json")
-            payload["content"] = str(payload.get("content") or "")[:1400]
-            evidence_for_llm.append(payload)
-
-        entry_zone = (
-            technical.resistance[:1]
-            if final_signal in {"BULLISH", "WATCH_BULLISH"}
-            else technical.support[:1]
-        )
-        invalidation = (
-            min(technical.support)
-            if final_signal in {"BULLISH", "WATCH_BULLISH"} and technical.support
-            else max(technical.resistance)
-            if final_signal in {"BEARISH", "WATCH_BEARISH"} and technical.resistance
-            else None
-        )
-        risk_reward = self._risk_reward(
-            price=market_snapshot.price,
-            resistance=technical.resistance,
-            support=technical.support,
-        )
-        trade_readiness = self._trade_readiness(
-            signal=final_signal,
-            confidence=final_confidence,
-            evidence_ok=evidence_gate.passed,
-            forecast_alignment=forecast_alignment,
-            price=market_snapshot.price,
-            resistance=technical.resistance,
-            support=technical.support,
-        )
-
-        context = {
-            "authoritative_market": market_snapshot.model_dump(mode="json"),
-            "authoritative_technical": technical.model_dump(mode="json"),
-            "authoritative_fundamentals": fundamentals.model_dump(mode="json")
-            if fundamentals
-            else None,
-            "fundamental_research": fundamentals_view.model_dump(mode="json"),
-            "news_intelligence": {
-                **sentiment.model_dump(mode="json"),
-                **self._news_intelligence(articles),
-            },
-            "events": [event.model_dump(mode="json") for event in events[:10]],
-            "derivatives": derivative.model_dump(mode="json") if derivative else None,
-            "signal": {
-                "signal": final_signal,
-                "score": final_score,
-                "confidence": final_confidence,
-                "components": {
-                    key: {
-                        "score": value.score,
-                        "weight": value.weight,
-                        "confidence": value.confidence,
-                    }
-                    for key, value in result.components.items()
-                },
-                "breakdown": result.breakdown,
-            },
-            "evidence_quality": {
-                "count": len(evidence),
-                "raw_retrieved_count": raw_evidence_count,
-                "rejected_count": rejected_evidence_count,
-                "rejection_reasons": rejection_reasons,
-                "primary_sources": sum(1 for item in evidence if item.source_primary),
-                "source_diversity": len(
-                    {item.source for item in evidence if item.source}
-                ),
-                "fresh_evidence": sum(
-                    1 for item in evidence if (item.freshness_score or 0) >= 0.45
-                ),
-                "entity_relevant": evidence_gate.company_evidence_count,
-                "entity_relevance_threshold": 0.75,
-                "sufficiency": {
-                    "status": evidence_gate.status,
-                    "score": evidence_gate.score,
-                    "reasons": list(evidence_gate.reasons),
-                    "sections_covered": list(evidence_gate.sections_covered),
-                    "unique_sources": evidence_gate.unique_sources,
-                    "tier_1_sources": evidence_gate.tier_1_sources,
-                    "decision_relevance_average": (
-                        evidence_gate.decision_relevance_average
-                    ),
-                },
-            },
-            "evidence_pack": evidence_pack.model_dump(mode="json"),
-            "contradictions": self._contradictions(
-                technical_score_value=technical_score_value,
-                fundamental_score_value=fundamental_score_value,
-                news_score_value=news_score_value,
-                rag_score_value=rag_score_value,
-                events_score_value=event_score_value,
-                fundamentals=fundamentals,
-                evidence=evidence,
-            ),
-            "decision_context": self._decision_context(
-                technical=technical,
-                fundamentals=fundamentals_view,
-                market=market_snapshot,
-                evidence=evidence,
-                trade_readiness=trade_readiness,
-                forecast_alignment=forecast_alignment,
-                entry_zone=entry_zone,
-                invalidation=invalidation,
-                risk_reward=risk_reward,
-            ).model_dump(mode="json"),
-            "forecast": forecast.model_dump(mode="json") if forecast else None,
-            "evidence": evidence_for_llm,
-        }
-
-        system = """You are TradeAI's evidence-grounded financial research synthesizer.
-
-The input contains AUTHORITATIVE STRUCTURED DATA, FINANCIAL NEWS INTELLIGENCE,
-RETRIEVED EVIDENCE, and (when available) LOCAL FORECASTING OUTPUT.
-
-Your primary narrative job is to produce a concise TRADE THESIS, not a source
-recap. Explain the current posture, the strongest supporting factors, the
-strongest opposing factors, forecast alignment, confirmation conditions,
-invalidation/risk conditions, and what remains unknown.
-
-RULES:
-1. Authoritative structured data is the source of truth.
-2. Never contradict technical or fundamental values.
-3. Never invent prices, metrics, dates, events, sources, or facts.
-4. Never invent a bullish trend when authoritative technical trend is bearish.
-5. Never describe negative growth as positive growth.
-6. Never treat duplicate reports of one event as independent events.
-7. Every material qualitative claim must be supported by supplied evidence.
-8. If evidence is insufficient, say "insufficient evidence".
-9. Explain conflicts between technicals, fundamentals, news and qualitative evidence.
-10. Every claim object must reference one or more supplied evidence document/chunk IDs.
-11. Do not choose or alter the final signal or confidence.
-12. The summary must synthesize at least two independent dimensions
-(for example technicals plus fundamentals) and mention material conflicts
-when they exist.
-12a. The summary should be decision-oriented: state the current posture,
-why it exists, what would confirm it, what would invalidate it, and whether
-the setup appears ready, conditional, or not ready.
-12b. Use the supplied forecast only as an additional model signal. Never treat
-a forecast as certainty and explicitly mention meaningful model disagreement.
-13. Catalysts must be forward-looking drivers supported by retrieved evidence;
-do not label corroboration or sentiment as a catalyst.
-14. Risks must be company-specific and supported by retrieved evidence or
-authoritative structured metrics.
-15. Do not give hidden chain-of-thought.
-16. Return JSON only.
-17. Do not issue a personalized buy/sell instruction; provide a research
-assessment.
-18. Prefer concrete supplied numbers and directional trends over generic
-financial language.
-19. Explicitly reconcile major conflicts between technical, fundamental,
-news, event and RAG signals.
-20. When discussing a financial institution, prioritize banking metrics such
-as NIM, ROA/ROE, asset quality, capital and credit/deposit growth.
-21. Treat historical events as historical and unresolved dates as unresolved.
-22. Do not call something a catalyst unless it is a forward-looking,
-evidence-supported driver.
-23. If a requested metric is unavailable, state that it is unavailable rather
-than inferring it from an unrelated metric.
-"""
-
-        synthesis_schema = {
-            "type": "object",
-            "properties": {
-                "summary": {"type": "string"},
-                "catalysts": {"type": "array", "items": {"type": "string"}},
-                "risks": {"type": "array", "items": {"type": "string"}},
-                "overall_assessment": {"type": "string"},
-                "claims": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "claim": {"type": "string"},
-                            "evidence_ids": {
-                                "type": "array",
-                                "items": {"type": "string"},
-                            },
-                            "importance": {"type": "string"},
-                            "direction": {"type": ["string", "null"]},
-                        },
-                        "required": ["claim", "evidence_ids", "importance"],
-                    },
-                },
-            },
-            "required": [
-                "summary",
-                "catalysts",
-                "risks",
-                "overall_assessment",
-                "claims",
-            ],
-        }
-        prompt = (
-            "Synthesize only the narrative fields. The application will overwrite "
-            "signal, confidence, technicals, fundamentals, sentiment and events "
-            "with deterministic values. Do not mention unsupported facts.\n"
-            f"SYMBOL: {symbol}\n"
-            f"HORIZON: {request.horizon}\n"
-            f"QUESTION: {request.question}\n"
-            f"CONTEXT:\n{context}"
-        )
-
-        rag_search_status = str(rag_diagnostics.get("status", "EMPTY"))
-        if rag_search_error:
-            rag_search_status = "FAILED"
-        elif evidence:
-            rag_search_status = "SUCCESS"
-        elif rag_search_status == "READY":
-            rag_search_status = "EMPTY"
-
-        data_quality = self._data_quality(
-            evidence=evidence,
-            articles=articles,
-            fundamentals=fundamentals,
-            market=market_snapshot,
-            events=events,
-            rag_ingest_status=rag_ingest_status,
-            rag_search_status=rag_search_status,
-        )
-        data_quality["rag"] = (
-            "available"
-            if evidence_gate.passed
-            else "partial"
-            if evidence
-            else "error"
-            if rag_search_error
-            else "insufficient_evidence"
-        )
-        data_quality["forecast"] = (
-            "available"
-            if forecast and forecast.status == "AVAILABLE"
-            else "partial"
-            if forecast
-            else "unavailable"
-        )
-        rag_diagnostics = {
-            **rag_diagnostics,
-            "status": (
-                "INFRASTRUCTURE_ERROR"
-                if rag_search_error
-                else "EVIDENCE_GATE_FAILED"
-                if not evidence_gate.passed
-                else "HEALTHY"
-            ),
-            "candidate_count": raw_evidence_count,
-            "accepted_count": len(evidence),
-            "rejected_count": rejected_evidence_count,
-            "rejection_reasons": rejection_reasons,
-            "source_diversity": evidence_pack.source_diversity,
-            "primary_sources": evidence_pack.primary_source_count,
-            "tier_1_sources": evidence_pack.tier_1_source_count,
-            "fresh_evidence": evidence_pack.fresh_evidence_count,
-            "decision_relevance_average": evidence_pack.decision_relevance_average,
-            "gate_status": evidence_gate.status,
-            "gate_reasons": list(evidence_gate.reasons),
-            "gate_warnings": list(evidence_gate.warnings),
-            "ingest_status": rag_ingest_status,
-            "ingestion_error": rag_ingest_error,
-            "search_error": rag_search_error,
-            "persistent_corpus_supported": True,
-        }
-
-        generated: dict[str, Any] = {}
-        llm_started = time.perf_counter()
-        if evidence_gate.passed:
-            try:
-                generated = await self.llm.generate_json(
-                    system,
-                    prompt,
-                    synthesis_schema,
                 )
-                data_quality["llm"] = "available"
-            except Exception:
-                data_quality["llm"] = "unavailable"
-        else:
-            data_quality["llm"] = "withheld_insufficient_evidence"
-        timings["llm_ms"] = (time.perf_counter() - llm_started) * 1000
-
-        evidence_ids = {item.document_id for item in evidence} | {
-            item.chunk_id for item in evidence
-        }
-        raw_claims = generated.get("claims", [])
-        claims: list[ResearchClaim] = []
-        for raw_claim in raw_claims if isinstance(raw_claims, list) else []:
-            if (
-                not isinstance(raw_claim, dict)
-                or not str(raw_claim.get("claim") or "").strip()
-            ):
-                continue
-            valid_ids = [
-                str(value)
-                for value in raw_claim.get("evidence_ids", [])
-                if str(value) in evidence_ids
-            ]
-            # Material claims without valid evidence are discarded rather than
-            # presented as grounded facts.
-            if not valid_ids:
-                continue
-            claims.append(
-                ResearchClaim(
-                    claim=str(raw_claim["claim"]).strip(),
-                    evidence_ids=valid_ids,
-                    importance=str(raw_claim.get("importance") or "normal"),
-                    direction=(
-                        str(raw_claim["direction"])
-                        if raw_claim.get("direction") is not None
-                        else None
-                    ),
-                )
-            )
-
-        if not evidence_gate.passed:
-            reason_labels = {
-                "insufficient_company_specific_evidence": (
-                    "fewer than 3 company-specific evidence items passed "
-                    "entity validation"
-                ),
-                "insufficient_source_diversity": (
-                    "fewer than 2 independent sources passed the evidence gate"
-                ),
-                "no_primary_source": "no primary source was available",
-                "no_company_specific_evidence": (
-                    "no company-specific evidence passed entity validation"
-                ),
-                "low_decision_relevance": (
-                    "the retrieved evidence was not sufficiently relevant "
-                    "to the requested decision horizon"
-                ),
-            }
-            human_reasons = [
-                reason_labels.get(reason, reason.replace("_", " "))
-                for reason in evidence_gate.reasons
-            ]
-            summary = (
-                "Research conclusion withheld because the evidence gate did not "
-                "pass. "
-                f"Reasons: {'; '.join(human_reasons) or 'insufficient evidence'}."
-            )
-        else:
-            summary = str(
-                generated.get("summary")
-                or self._deterministic_trade_thesis(
-                    signal=final_signal,
-                    confidence=final_confidence,
-                    technical=technical,
-                    fundamentals=fundamentals_view,
-                    forecast=forecast,
-                    trade_readiness=trade_readiness,
-                    forecast_alignment=forecast_alignment,
-                    entry_zone=entry_zone,
-                    invalidation=invalidation,
-                )
-            ).strip()
-
-        # Lightweight contradiction guard for the exact failure class observed in
-        # RTNPOWER. Structured data remains authoritative; if the generated prose
-        # directly reverses it, discard the prose instead of displaying a conflict.
-        lower_summary = summary.lower()
-        contradiction = (
-            (market_snapshot.trend == "bearish" and "bullish trend" in lower_summary)
-            or (market_snapshot.trend == "bullish" and "bearish trend" in lower_summary)
-            or (
-                fundamentals_view.growth == "negative growth"
-                and "strong growth" in lower_summary
-            )
+            ),
+            sector=fundamentals.sector,
+            industry=fundamentals.industry,
+            is_financial_institution=fundamentals.is_financial_institution,
+            metrics=metrics,
+            trends=fundamentals.trends,
+            observations=fundamentals.observations,
+            strengths=strengths[:5],
+            weaknesses=weaknesses[:5],
+            data_completeness=completeness,
+            revenue_growth=fundamentals.revenue_growth,
+            ebitda_margin=fundamentals.ebitda_margin,
+            roe=fundamentals.roe,
+            roce=fundamentals.roce,
+            debt_to_equity=fundamentals.debt_to_equity,
+            interest_coverage=fundamentals.interest_coverage,
+            free_cash_flow=fundamentals.free_cash_flow,
+            cash_flow=fundamentals.cash_flow,
+            nim=fundamentals.nim,
+            gnpa=fundamentals.gnpa,
+            nnpa=fundamentals.nnpa,
+            capital_adequacy=fundamentals.capital_adequacy,
+            credit_growth=fundamentals.credit_growth,
+            deposit_growth=fundamentals.deposit_growth,
         )
-        if contradiction:
-            summary = (
-                f"{final_signal.replace('_', ' ').title()} research signal with "
-                f"{final_confidence:.0%} confidence. Technical trend is "
-                f"{market_snapshot.trend or 'unavailable'}; fundamentals are "
-                f"{fundamentals_view.growth or 'partially available'}. "
-                "The narrative was withheld because generated text conflicted "
-                "with authoritative structured data."
-            )
 
-        catalysts = (
-            self._grounded_list(generated.get("catalysts", []), evidence, limit=5)
-            if evidence_gate.passed
-            else []
-        )
-        risks = (
-            self._grounded_list(generated.get("risks", []), evidence, limit=5)
-            if evidence_gate.passed
-            else []
-        )
-        decision_context = self._decision_context(
-            technical=technical,
-            fundamentals=fundamentals_view,
-            market=market_snapshot,
-            evidence=evidence,
-            trade_readiness=trade_readiness,
-            forecast_alignment=forecast_alignment,
-            entry_zone=entry_zone,
-            invalidation=invalidation,
-            risk_reward=risk_reward,
-        )
-        validation = {
-            "grounded_claims": len(claims),
-            "evidence_count": len(evidence),
-            "raw_retrieved_evidence_count": raw_evidence_count,
-            "rejected_evidence_count": rejected_evidence_count,
-            "rejection_reasons": rejection_reasons,
-            "entity_resolution": {
-                "canonical_name": identity.canonical_name,
-                "ticker": identity.ticker,
-                "nse": identity.nse,
-                "bse": identity.bse,
-                "isin": identity.isin,
-            },
-            "evidence_sufficiency": {
-                "status": evidence_gate.status,
-                "score": evidence_gate.score,
-                "reasons": list(evidence_gate.reasons),
-                "company_evidence_count": evidence_gate.company_evidence_count,
-                "unique_sources": evidence_gate.unique_sources,
-                "primary_sources": evidence_gate.primary_sources,
-                "tier_1_sources": evidence_gate.tier_1_sources,
-                "fresh_evidence": evidence_gate.fresh_evidence,
-                "sections_covered": list(evidence_gate.sections_covered),
-                "decision_relevance_average": (
-                    evidence_gate.decision_relevance_average
-                ),
-            },
-            "summary_contradiction": contradiction,
-            "signal_source": "deterministic",
-            "confidence_source": "deterministic",
-            "grounded_catalysts": len(catalysts),
-            "grounded_risks": len(risks),
-            "primary_evidence_count": sum(
-                1 for item in evidence if item.source_primary
-            ),
-            "source_diversity": len({item.source for item in evidence if item.source}),
-            "trade_readiness": trade_readiness,
-            "forecast_alignment": forecast_alignment,
-            "decision_relevance_average": (
-                sum(item.decision_relevance_score for item in evidence)
-                / len(evidence)
-                if evidence
-                else 0.0
-            ),
-        }
-
-        return ResearchAnalysis(
-            symbol=symbol,
-            research_status=(
-                "COMPLETE"
-                if evidence_gate.passed
-                else "INSUFFICIENT_EVIDENCE"
-            ),
-            question=request.question,
-            summary=summary,
-            market_view={
-                "trend": final_signal,
-                "fno_bias": market_snapshot.fno_bias,
-            },
-            technical_analysis=technical,
-            fundamentals=fundamentals_view,
-            fundamental_detail=fundamentals,
-            news_sentiment=sentiment.model_copy(
-                update={
-                    "confidence": news_confidence,
-                    "window": "Current available coverage",
-                    "sources": sorted(
-                        {article.source for article in articles if article.source}
-                    ),
-                }
-            ),
-            catalysts=catalysts,
-            risks=risks,
-            upcoming_events=event_groups["upcoming"][:10],
-            event_groups=event_groups,
-            overall_assessment=(
-                str(generated.get("overall_assessment"))
-                if evidence_gate.passed and generated.get("overall_assessment")
-                else final_signal.lower()
-            ),
-            signal=final_signal,
-            signal_score=final_score,
-            confidence=final_confidence,
-            signal_components={
-                key: SignalComponent(
-                    score=value.score,
-                    weight=value.weight,
-                    confidence=value.confidence,
-                )
-                for key, value in result.components.items()
-            },
-            confidence_breakdown=result.breakdown,
-            claims=claims,
-            validation=validation,
-            decision_context=decision_context,
-            evidence=evidence,
-            generated_at=datetime.now(UTC),
-            data_quality=data_quality,
-            rag_diagnostics=rag_diagnostics,
-            forecast=forecast,
-            trade_readiness=trade_readiness,
-            forecast_alignment=forecast_alignment,
-            news_intelligence=self._news_intelligence(articles),
-            contradictions=self._contradictions(
-                technical_score_value=technical_score_value,
-                fundamental_score_value=fundamental_score_value,
-                news_score_value=news_score_value,
-                rag_score_value=rag_score_value,
-                events_score_value=event_score_value,
-                fundamentals=fundamentals,
-                evidence=evidence,
-            ),
-            research_timing={
-                **timings,
-                "total_ms": (time.perf_counter() - research_started) * 1000,
-            },
-        )
+    async def analyze(self, request: ResearchRequest) -> ResearchAnalysis:
+        """Execute the bounded LangGraph research intelligence pipeline."""
+        return await self._graph_runner.run(request)

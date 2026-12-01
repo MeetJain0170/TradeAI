@@ -33,22 +33,30 @@ export default function StockSearch({
       return;
     }
 
+    const controller = new AbortController();
+
     const timeout = window.setTimeout(async () => {
       setLoading(true);
       try {
-        const response = await searchMarketSymbols(trimmed, 12);
-        setResults(response?.results ?? []);
-        setActiveIndex(-1);
+        const response = await searchMarketSymbols(trimmed, 12, controller.signal);
+        if (!controller.signal.aborted) {
+          setResults(response?.results ?? []);
+          setActiveIndex(-1);
+        }
       } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
         console.error("Stock search failed:", error);
         setResults([]);
         setActiveIndex(-1);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }, 300);
 
-    return () => window.clearTimeout(timeout);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [query]);
 
   useEffect(() => {

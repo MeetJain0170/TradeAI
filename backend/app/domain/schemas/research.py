@@ -3,10 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.domain.schemas.forecasting import ForecastEnsemble
-from app.domain.schemas.rag import Evidence
+from app.domain.schemas.rag import Citation, Evidence
+from app.domain.schemas.trade_plan import TradePlan
 
 
 class NewsArticle(BaseModel):
@@ -15,6 +16,8 @@ class NewsArticle(BaseModel):
     content: str
     source: str
     source_url: str | None = None
+    canonical_url: str | None = None
+    discovery_url: str | None = None
     symbol: str | None = None
     company: str | None = None
     published_at: datetime | None = None
@@ -113,14 +116,41 @@ class NewsRefreshRequest(BaseModel):
     limit: int = Field(default=20, ge=1, le=50)
 
 
+# Default comprehensive analysis question - covers all standard stock analysis areas
+COMPREHENSIVE_ANALYSIS_QUESTION = (
+    "Provide a complete investment research analysis covering: "
+    "1) Key Performance Indicators (KPIs) - revenue growth, profitability margins, ROE/ROCE, cash flows, debt levels, valuation metrics "
+    "2) Promoter/management quality - holdings, track record, capital allocation, governance "
+    "3) Current and future strategic plans - capacity expansion, new products, acquisitions, geographic expansion, capex pipeline "
+    "4) White paper/strategy documents - long-term vision, competitive positioning, moat analysis "
+    "5) Stock price action - trend, momentum, support/resistance, volume patterns, moving averages "
+    "6) Technical analysis - RSI, MACD, trend strength, overbought/oversold conditions "
+    "7) Fundamental analysis - earnings quality, balance sheet strength, cash generation, return metrics "
+    "8) News and event summary - recent developments, corporate actions, sector tailwinds/headwinds "
+    "9) Risk assessment - company-specific risks, sector risks, key monitorables "
+    "10) Overall conviction level with confirmation/invalidation criteria"
+)
+
+
 class ResearchRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=64)
-    question: str = Field(min_length=3, max_length=2_000)
+    question: str = Field(
+        default=COMPREHENSIVE_ANALYSIS_QUESTION,
+        min_length=3,
+        max_length=2_000,
+    )
     top_k: int = Field(default=20, ge=1, le=50)
     top_n: int = Field(default=5, ge=1, le=20)
     refresh_news: bool = True
     news_limit: int = Field(default=24, ge=5, le=100)
     horizon: str = Field(default="medium", pattern=r"^(short|medium|long)$")
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def default_blank_question(cls, value: Any) -> str:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return COMPREHENSIVE_ANALYSIS_QUESTION
+        return str(value).strip()
 
     @model_validator(mode="after")
     def validate_result_limits(self) -> ResearchRequest:
@@ -187,9 +217,13 @@ class FundamentalResearch(BaseModel):
 
 class ResearchClaim(BaseModel):
     claim: str
+    claim_type: str = "factual"
     evidence_ids: list[str] = Field(default_factory=list)
     importance: str = "normal"
+    confidence: float = Field(default=0.5, ge=0.0, le=1.0)
     direction: str | None = None
+    attribution: str | None = None
+    limitations: list[str] = Field(default_factory=list)
 
 
 class DecisionContext(BaseModel):
@@ -236,12 +270,20 @@ class ResearchAnalysis(BaseModel):
     validation: dict[str, Any] = Field(default_factory=dict)
     decision_context: DecisionContext = Field(default_factory=DecisionContext)
     evidence: list[Evidence] = Field(default_factory=list)
+    #: Headline/snippet items retained for transparency only. They never back a
+    #: claim, a citation or a conclusion.
+    context_evidence: list[Evidence] = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
+    evidence_status: str = "NO_EVIDENCE"
+    evidence_confidence: float = Field(default=0.0, ge=0, le=1)
+    evidence_confidence_caps: list[str] = Field(default_factory=list)
     generated_at: datetime
     data_quality: dict[str, str] = Field(default_factory=dict)
     rag_diagnostics: dict[str, Any] = Field(default_factory=dict)
     forecast: ForecastEnsemble | None = None
     trade_readiness: str = "UNAVAILABLE"
     forecast_alignment: str = "UNAVAILABLE"
+    trade_plan: TradePlan | None = None
 
 
 class ResearchStatusResponse(BaseModel):

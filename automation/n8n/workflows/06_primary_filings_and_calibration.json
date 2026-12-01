@@ -1,0 +1,86 @@
+{
+  "name": "TradeAI - Primary Exchange Filings & Nightly Calibration Refresh",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "cron-nightly-filings-calibration",
+      "name": "Weekday 20:00 Filings & Calibration",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { symbol: 'RELIANCE.NS' } },\n  { json: { symbol: 'TCS.NS' } },\n  { json: { symbol: 'HDFCBANK.NS' } },\n  { json: { symbol: 'INFY.NS' } },\n  { json: { symbol: 'NVDA' } }\n];"
+      },
+      "id": "nifty-and-us-core-watchlist",
+      "name": "Core Calibration Watchlist",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/research/' + encodeURIComponent($json.symbol) + '/trade-plan' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "refresh-trade-plan-calibration",
+      "name": "Refresh Multi-Horizon Trade Plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Weekday 20:00 Filings & Calibration": {
+      "main": [
+        [
+          {
+            "node": "Core Calibration Watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Core Calibration Watchlist": {
+      "main": [
+        [
+          {
+            "node": "Refresh Multi-Horizon Trade Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "tradeaiRole": "Nightly refresh of walk-forward multi-horizon Trade Plans and primary filing monitoring."
+  }
+}

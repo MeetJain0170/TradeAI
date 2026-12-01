@@ -5,11 +5,14 @@ authentication, RBAC, and rate limiting.
 
 from __future__ import annotations
 
+import hmac
 from collections.abc import AsyncGenerator
-from typing import Annotated
+from dataclasses import dataclass
+from typing import Annotated, cast
 from uuid import UUID
 
-from fastapi import Depends, Request
+from config.settings import get_settings
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -131,6 +134,70 @@ async def get_current_active_user(
 CurrentActiveUserDep = Annotated[
     User,
     Depends(get_current_active_user),
+]
+
+
+@dataclass(frozen=True, slots=True)
+class AutomationPrincipal:
+    """Scoped machine identity used by authenticated n8n automation workflows."""
+
+    id: UUID | None = None
+    email: str = "n8n-automation@tradeai.local"
+    role: str = Role.RESEARCHER
+    is_active: bool = True
+    is_automation: bool = True
+
+
+AuthenticatedPrincipal = User | AutomationPrincipal
+
+
+async def get_automation_or_active_user(
+    request: Request,
+    session: DbSession,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(security_bearer),
+    ],
+    x_automation_key: Annotated[
+        str | None,
+        Header(alias="X-Automation-Key"),
+    ] = None,
+) -> AuthenticatedPrincipal:
+    """Authenticate either a scoped ``X-Automation-Key`` or an active JWT user."""
+    if x_automation_key is not None:
+        settings = get_settings()
+        secret = (
+            settings.AUTOMATION_API_KEY.get_secret_value().strip()
+            if settings.AUTOMATION_API_KEY is not None
+            else ""
+        )
+        provided = x_automation_key.strip()
+        if (
+            not secret
+            or len(secret) < 16
+            or not provided
+            or not hmac.compare_digest(provided, secret)
+        ):
+            raise AuthenticationError(
+                "Invalid or unconfigured automation key.",
+                http_status=401,
+            )
+        return AutomationPrincipal()
+
+    override = request.app.dependency_overrides.get(get_current_active_user)
+    if override is not None:
+        resolved = override()
+        if hasattr(resolved, "__await__"):
+            return cast(AuthenticatedPrincipal, await resolved)
+        return cast(AuthenticatedPrincipal, resolved)
+
+    user = await get_current_user(credentials=credentials, session=session)
+    return await get_current_active_user(user=user)
+
+
+AutomationOrActiveUserDep = Annotated[
+    AuthenticatedPrincipal,
+    Depends(get_automation_or_active_user),
 ]
 
 

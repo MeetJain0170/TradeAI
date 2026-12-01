@@ -4,21 +4,24 @@ WORKDIR /app
 
 COPY --from=ghcr.io/astral-sh/uv:latest@sha256:8b940d3a9d65bed080436972241af2e21c84b5e8c9193f7014ed71479ee795ff /uv /uvx /bin/
 
+# Copy dependency metadata first so application changes do not
+# invalidate the dependency or HF model cache layers.
 COPY pyproject.toml uv.lock ./
 
-RUN --mount=type=cache,target=/root/.cache/uv \
+ENV UV_HTTP_TIMEOUT=180 UV_HTTP_RETRIES=3 UV_CONCURRENT_DOWNLOADS=2
+RUN --mount=type=cache,id=tradeai-uv-cache,target=/root/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev
 
+# Pre-download RAG models BEFORE copying app code so code edits rebuild in ~3s.
+RUN --mount=type=cache,id=tradeai-hf-cache,target=/root/.cache/huggingface,sharing=locked \
+    /app/.venv/bin/python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-m3', device='cpu')" && \
+    /app/.venv/bin/python -c "from sentence_transformers import CrossEncoder; CrossEncoder('BAAI/bge-reranker-v2-m3', device='cpu', max_length=512)"
+
+# Copy application code last for instant rebuilds.
 COPY app ./app
-
 COPY config ./config
-
 COPY external ./external
-
-COPY scripts ./scripts
-
 COPY alembic.ini ./
-
 COPY alembic ./alembic
 
 EXPOSE 8000

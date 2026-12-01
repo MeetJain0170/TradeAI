@@ -112,7 +112,7 @@ def test_evidence_gate_fails_closed_for_unrelated_evidence():
         rejected_count=2,
         rejection_reasons={"entity_mismatch": 1, "missing_entity_anchor": 1},
     )
-    assert result.status == "FAIL"
+    assert result.status == "NO_EVIDENCE"
     assert not result.passed
     assert "insufficient_company_specific_evidence" in result.reasons
     assert "no_primary_source" in result.reasons
@@ -150,7 +150,7 @@ def test_evidence_gate_passes_with_company_specific_diverse_primary_evidence():
     ]
     result = evaluate_evidence(evidence)
     assert result.passed
-    assert result.status == "PASS"
+    assert result.status == "SUFFICIENT_EVIDENCE"
     assert result.company_evidence_count == 3
     assert result.unique_sources == 3
     assert result.primary_sources == 3

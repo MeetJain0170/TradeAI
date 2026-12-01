@@ -14,30 +14,44 @@ function Metric({
   tone?: "neutral" | "positive" | "cyan" | "warning" | "negative";
   sublabel?: string;
 }) {
-  const valueClass = {
-    neutral: "text-white/85",
-    positive: "text-emerald-300",
-    cyan: "text-cyan-300",
-    warning: "text-amber-300",
-    negative: "text-rose-300",
+  const valueColor = {
+    neutral: "var(--text-primary)",
+    positive: "var(--positive-ink)",
+    cyan: "var(--accent)",
+    warning: "var(--caution-ink)",
+    negative: "var(--negative-ink)",
   }[tone];
 
-  const dotClass = {
-    neutral: "bg-white/20",
-    positive: "bg-emerald-400",
-    cyan: "bg-cyan-400",
-    warning: "bg-amber-400",
-    negative: "bg-rose-400",
+  const dotColor = {
+    neutral: "var(--text-muted)",
+    positive: "var(--positive)",
+    cyan: "var(--accent)",
+    warning: "var(--caution)",
+    negative: "var(--negative)",
   }[tone];
 
   return (
-    <div className="tr-panel px-3.5 py-3">
+    <div
+      className="rounded-lg border px-3.5 py-2.5"
+      style={{
+        backgroundColor: "var(--bg-elevated)",
+        borderColor: "var(--border-subtle)",
+      }}
+    >
       <div className="flex items-center justify-between gap-2">
-        <p className="eyebrow">{label}</p>
-        <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
+        <p className="text-[11px] font-medium" style={{ color: "var(--text-secondary)" }}>
+          {label}
+        </p>
+        <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
       </div>
-      <p className={`mono-num mt-1.5 text-base font-semibold ${valueClass}`}>{value}</p>
-      {sublabel && <p className="mono-num mt-1 truncate text-[9px] text-white/25">{sublabel}</p>}
+      <p className="mt-1 font-mono text-sm font-semibold tr-tabular" style={{ color: valueColor }}>
+        {value}
+      </p>
+      {sublabel && (
+        <p className="mt-0.5 truncate font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+          {sublabel}
+        </p>
+      )}
     </div>
   );
 }
@@ -134,17 +148,26 @@ export default function TechnicalAnalysis({
 
   if (!history) {
     return (
-      <div className="tr-panel border-dashed px-4 py-5 text-center">
-        <p className="text-xs text-white/35">Select a symbol to calculate technical indicators.</p>
+      <div
+        className="rounded-lg border border-dashed px-4 py-5 text-center text-xs"
+        style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+      >
+        Select a symbol to calculate technical indicators.
       </div>
     );
   }
 
   if (indicatorsError) {
     return (
-      <div className="tr-panel border-rose-400/10 bg-rose-400/[0.025] px-4 py-5">
-        <p className="eyebrow text-rose-300/70">Technical analytics</p>
-        <p className="mt-2 text-xs text-rose-200/70">{indicatorsError}</p>
+      <div
+        className="rounded-lg border px-4 py-4 text-xs"
+        style={{
+          borderColor: "var(--negative)",
+          backgroundColor: "var(--negative-soft)",
+          color: "var(--negative-ink)",
+        }}
+      >
+        {indicatorsError}
       </div>
     );
   }
@@ -153,11 +176,15 @@ export default function TechnicalAnalysis({
     <div className="w-full">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span className="status-dot bg-cyan-400/80" />
-          <span className="eyebrow">Technical analytics</span>
+          <span className="text-xs font-semibold">Technical Snapshot</span>
+          {indicatorsLoading && (
+            <span className="text-[11px]" style={{ color: "var(--accent)" }}>
+              updating…
+            </span>
+          )}
         </div>
         {indicatorsData && (
-          <div className="flex flex-wrap items-center gap-2 text-[9px] text-white/25">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
             <span>Schema {indicatorsData.feature_schema_version ?? "—"}</span>
             <span>Warm-up {indicatorsData.warmup_period ?? "—"}</span>
             <span>{indicatorsData.count} bars</span>
@@ -189,26 +216,42 @@ export default function TechnicalAnalysis({
         <Metric label="Bollinger" value={format(values.bbUpper)} tone="neutral" sublabel={`UPPER · LOWER ${format(values.bbLower)}`} />
       </div>
 
-      {isNse && <div className="mt-3 tr-panel px-3.5 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="eyebrow">Options sentiment</p>
-            <p className="mt-1 text-[9px] text-white/25">Current options-chain snapshot</p>
+      {isNse && (
+        <div
+          className="mt-3 rounded-lg border px-4 py-3"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-subtle)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold">Options Sentiment (NSE PCR)</p>
+              <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                Current NSE derivatives open-interest snapshot
+              </p>
+            </div>
+            {pcrLoading && (
+              <span className="text-[11px]" style={{ color: "var(--accent)" }}>
+                loading…
+              </span>
+            )}
           </div>
-          {pcrLoading && <span className="text-[9px] text-cyan-300/60">loading…</span>}
+          {pcrError ? (
+            <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+              PCR unavailable: {pcrError}
+            </p>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <Metric label="PCR · OI" value={format(pcr?.put_call_ratio_oi)} tone={pcr?.put_call_ratio_oi != null && pcr.put_call_ratio_oi > 1 ? "positive" : "neutral"} />
+              <Metric label="PCR · VOL" value={format(pcr?.put_call_ratio_volume)} tone={pcr?.put_call_ratio_volume != null && pcr.put_call_ratio_volume > 1 ? "positive" : "neutral"} />
+              <Metric label="PUT OI" value={formatCompact(pcr?.put_open_interest)} />
+              <Metric label="CALL OI" value={formatCompact(pcr?.call_open_interest)} />
+              <Metric label="MAX PAIN" value={format(pcr?.max_pain)} tone="warning" />
+            </div>
+          )}
         </div>
-        {pcrError ? (
-          <p className="mt-3 text-[10px] text-white/25">PCR unavailable: {pcrError}</p>
-        ) : (
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <Metric label="PCR · OI" value={format(pcr?.put_call_ratio_oi)} tone={pcr?.put_call_ratio_oi != null && pcr.put_call_ratio_oi > 1 ? "positive" : "neutral"} />
-            <Metric label="PCR · VOL" value={format(pcr?.put_call_ratio_volume)} tone={pcr?.put_call_ratio_volume != null && pcr.put_call_ratio_volume > 1 ? "positive" : "neutral"} />
-            <Metric label="PUT OI" value={formatCompact(pcr?.put_open_interest)} />
-            <Metric label="CALL OI" value={formatCompact(pcr?.call_open_interest)} />
-            <Metric label="MAX PAIN" value={format(pcr?.max_pain)} tone="warning" />
-          </div>
-        )}
-      </div>}
+      )}
     </div>
   );
 }

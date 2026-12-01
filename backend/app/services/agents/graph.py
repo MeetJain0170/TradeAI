@@ -1,0 +1,961 @@
+"""LangGraph Multi-Agent Orchestrator for TradeAI Phases 9-11."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+import uuid
+from datetime import UTC, datetime
+from typing import Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+
+from app.domain.schemas.agents import (
+    AgentReport,
+    ConvictionPillar,
+    ConvictionSummary,
+    DecisionEngineOutput,
+    MultiAgentAnalysisResponse,
+    MultiAgentAnalyzeRequest,
+    RAGPipelineStage,
+    RAGPipelineTrace,
+    RiskEngineOutput,
+)
+from app.domain.schemas.forecasting import ForecastHorizon
+from app.domain.schemas.rag import Citation, Evidence, RAGSearchRequest
+from app.domain.schemas.research import NewsArticle
+from app.services.agents.base import AgentExecutionContext
+from app.services.agents.specialists import (
+    CoordinatorAgent,
+    ForecastAgent,
+    FundamentalAnalysisAgent,
+    MacroAnalysisAgent,
+    MarketDataAgent,
+    NewsAnalysisAgent,
+    RiskManagerAgent,
+    TechnicalAnalysisAgent,
+)
+from app.services.decision.engine import DecisionEngine
+from app.services.derivatives import build_derivatives_analytics
+from app.services.feature_engineering.pipeline import FeaturePipeline
+from app.services.forecasting.service import ForecastingService
+from app.services.llm.ollama import OllamaQwenProvider
+from app.services.market_data.service import MarketDataService
+from app.services.prompts.service import PromptService, get_prompt_service
+from app.services.rag.citations import attach_citations
+from app.services.rag.runtime import (
+    build_gate_policy,
+    get_llm_provider,
+    get_rag_service,
+)
+from app.services.rag.service import RAGService
+from app.services.research.entity import (
+    CompanyIdentity,
+    enrich_evidence_metadata,
+    resolve_company,
+)
+from app.services.research.events import YahooEventsProvider
+from app.services.research.evidence_gate import EvidenceGateResult, evaluate_evidence
+from app.services.research.evidence_selection import (
+    CandidateDisposition,
+    select_evidence,
+)
+from app.services.research.fundamentals import YahooFundamentalsProvider
+from app.services.research.signal import (
+    ComponentScore,
+    SignalResult,
+    aggregate,
+    fundamental_score,
+    news_score,
+    rag_score,
+    technical_score,
+)
+from app.services.risk.engine import RiskEngine
+
+
+class MultiAgentGraphState(TypedDict, total=False):
+    """Typed LangGraph state flowing from context ingestion through RiskEngine."""
+
+    request: MultiAgentAnalyzeRequest
+    context: AgentExecutionContext
+    identity: CompanyIdentity
+    signal_result: SignalResult | None
+    rag_trace: RAGPipelineTrace
+    specialist_reports: list[AgentReport]
+    coordinator_report: AgentReport
+    advisory_risk_report: AgentReport
+    decision: DecisionEngineOutput
+    risk_validation: RiskEngineOutput
+    timings_ms: dict[str, float]
+
+
+def _serialize_indicators(indicators: Any) -> dict[str, Any]:
+    if indicators is None:
+        return {}
+    if isinstance(indicators, dict):
+        return dict(indicators)
+    if hasattr(indicators, "model_dump"):
+        return dict(indicators.model_dump())
+    return {}
+
+
+class MultiAgentGraphRunner:
+    """Executes Phases 9-11 via a deterministic LangGraph StateGraph."""
+
+    def __init__(
+        self,
+        *,
+        market_data: MarketDataService | None = None,
+        rag_service: RAGService | None = None,
+        llm_provider: OllamaQwenProvider | None = None,
+        forecasting: ForecastingService | None = None,
+        fundamentals: YahooFundamentalsProvider | None = None,
+        events: YahooEventsProvider | None = None,
+        prompt_service: PromptService | None = None,
+        decision_engine: DecisionEngine | None = None,
+        risk_engine: RiskEngine | None = None,
+    ) -> None:
+        self._market_data = market_data
+        self._rag_service = rag_service
+        self._llm_provider = llm_provider
+        self._forecasting = forecasting
+        self._fundamentals = fundamentals or YahooFundamentalsProvider()
+        self._events = events or YahooEventsProvider()
+        self._prompt_service = prompt_service or get_prompt_service()
+        self._decision_engine = decision_engine or DecisionEngine()
+        self._risk_engine = risk_engine or RiskEngine()
+
+        self._specialists = [
+            MarketDataAgent(),
+            TechnicalAnalysisAgent(),
+            ForecastAgent(),
+            FundamentalAnalysisAgent(),
+            NewsAnalysisAgent(),
+            MacroAnalysisAgent(),
+        ]
+        self._risk_manager = RiskManagerAgent()
+        self._coordinator = CoordinatorAgent()
+
+    def _build_graph(
+        self, *, preloaded_context: AgentExecutionContext | None = None
+    ) -> Any:
+        builder: StateGraph[MultiAgentGraphState] = StateGraph(MultiAgentGraphState)
+
+        async def fetch_context_node(state: MultiAgentGraphState) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            timings = dict(state.get("timings_ms") or {})
+            if preloaded_context is not None:
+                timings["fetch_context"] = round((time.perf_counter() - t0) * 1000, 2)
+                return {
+                    "context": preloaded_context,
+                    "timings_ms": timings,
+                }
+
+            req = state["request"]
+            clean_symbol = req.symbol.strip().upper()
+            identity = resolve_company(clean_symbol)
+            ctx, sig, trace = await self._gather_execution_context(
+                symbol=clean_symbol,
+                identity=identity,
+                horizon=req.horizon,
+                question=req.question,
+                use_llm=req.use_llm,
+                existing_position_pct=req.existing_position_pct,
+                portfolio_equity=req.portfolio_equity,
+            )
+            timings["fetch_context"] = round((time.perf_counter() - t0) * 1000, 2)
+            return {
+                "context": ctx,
+                "identity": identity,
+                "signal_result": sig,
+                "rag_trace": trace,
+                "timings_ms": timings,
+            }
+
+        async def run_specialists_node(state: MultiAgentGraphState) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            timings = dict(state.get("timings_ms") or {})
+            ctx = state["context"]
+            req = state["request"]
+            enabled_raw = req.enabled_agents
+            if enabled_raw:
+                allowed = {
+                    item.strip().lower().replace("agent", "") for item in enabled_raw
+                }
+                active_specialists = [
+                    a
+                    for a in self._specialists
+                    if a.name.lower().replace("agent", "") in allowed
+                    or a.name.lower() in allowed
+                    or any(tok in a.name.lower() for tok in allowed if len(tok) >= 4)
+                ]
+            else:
+                active_specialists = list(self._specialists)
+            reports = list(
+                await asyncio.gather(
+                    *(agent.execute(ctx) for agent in active_specialists)
+                )
+            )
+            timings["run_specialists"] = round((time.perf_counter() - t0) * 1000, 2)
+            return {
+                "specialist_reports": reports,
+                "timings_ms": timings,
+            }
+
+        async def run_governance_node(state: MultiAgentGraphState) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            timings = dict(state.get("timings_ms") or {})
+            ctx = state["context"]
+            ctx.specialist_reports = list(state.get("specialist_reports") or [])
+            advisory_risk, coordinator = await asyncio.gather(
+                self._risk_manager.execute(ctx),
+                self._coordinator.execute(ctx),
+            )
+            timings["run_governance"] = round((time.perf_counter() - t0) * 1000, 2)
+            return {
+                "advisory_risk_report": advisory_risk,
+                "coordinator_report": coordinator,
+                "timings_ms": timings,
+            }
+
+        async def decision_and_risk_node(state: MultiAgentGraphState) -> dict[str, Any]:
+            t0 = time.perf_counter()
+            timings = dict(state.get("timings_ms") or {})
+            ctx = state["context"]
+            req = state["request"]
+            specialist_reports = list(state.get("specialist_reports") or [])
+            coordinator = state["coordinator_report"]
+            advisory_risk = state["advisory_risk_report"]
+
+            decision = self._decision_engine.evaluate(
+                specialist_reports=specialist_reports,
+                coordinator_report=coordinator,
+                advisory_risk_report=advisory_risk,
+                evidence_gate=ctx.evidence_gate,
+                market_snapshot=ctx.market_snapshot,
+                signal_result=state.get("signal_result"),
+            )
+            risk_validation = self._risk_engine.validate(
+                decision=decision,
+                market_snapshot=ctx.market_snapshot,
+                evidence_gate=ctx.evidence_gate,
+                advisory_risk_report=advisory_risk,
+                existing_position_pct=req.existing_position_pct,
+                portfolio_equity=req.portfolio_equity,
+            )
+            timings["decision_and_risk"] = round((time.perf_counter() - t0) * 1000, 2)
+            return {
+                "decision": decision,
+                "risk_validation": risk_validation,
+                "timings_ms": timings,
+            }
+
+        builder.add_node("fetch_context", fetch_context_node)
+        builder.add_node("run_specialists", run_specialists_node)
+        builder.add_node("run_governance", run_governance_node)
+        builder.add_node("decision_and_risk", decision_and_risk_node)
+
+        builder.add_edge(START, "fetch_context")
+        builder.add_edge("fetch_context", "run_specialists")
+        builder.add_edge("run_specialists", "run_governance")
+        builder.add_edge("run_governance", "decision_and_risk")
+        builder.add_edge("decision_and_risk", END)
+        return builder.compile()
+
+    async def _gather_execution_context(
+        self,
+        *,
+        symbol: str,
+        identity: CompanyIdentity,
+        horizon: ForecastHorizon,
+        question: str,
+        use_llm: bool,
+        existing_position_pct: float,
+        portfolio_equity: float,
+    ) -> tuple[AgentExecutionContext, SignalResult | None, RAGPipelineTrace]:
+        market_snapshot: dict[str, Any] = {}
+        derivatives: dict[str, Any] = {}
+        fundamentals_dict: dict[str, Any] = {}
+        events_list: list[dict[str, Any]] = []
+        forecast_dict: dict[str, Any] = {"status": "UNAVAILABLE"}
+        cited_evidence: list[Evidence] = []
+        citations: list[Citation] = []
+        gate: EvidenceGateResult | None = None
+        fund_obj = None
+
+        async def _load_market() -> tuple[dict[str, Any], dict[str, Any], list[float], list[Any]]:
+            if self._market_data is None:
+                return {}, {}, [], []
+            quote = await self._market_data.get_quote(symbol)
+            history = await self._market_data.get_history(symbol, period="2y", interval="1d")
+            bars = history.bars or []
+            closes = [float(b.close) for b in bars]
+            timestamps = [b.timestamp for b in bars]
+            pipeline = FeaturePipeline(period="1mo", interval="1d")
+            calculated = pipeline.prepare(bars)
+            latest = calculated[-1] if calculated else {}
+            ind = _serialize_indicators(latest.get("indicators"))
+            price = float(quote.price) if getattr(quote, "price", None) is not None else (closes[-1] if closes else None)
+            raw_prev = getattr(quote, "prev_close", None)
+            prev_close = float(raw_prev) if raw_prev is not None else None
+            recent_closes = closes[-20:]
+            snap: dict[str, Any] = {
+                "symbol": symbol,
+                "price": price,
+                "prev_close": prev_close,
+                "volume": getattr(quote, "volume", None),
+                "currency": getattr(quote, "currency", None),
+                "ma20": ind.get("sma_20") or ind.get("SMA20"),
+                "ma50": ind.get("sma_50") or ind.get("SMA50"),
+                "ma200": ind.get("sma_200") or ind.get("SMA200"),
+                "rsi": ind.get("rsi_14") or ind.get("RSI14"),
+                "macd": ind.get("macd") or ind.get("MACD"),
+                "macd_signal": ind.get("macd_signal") or ind.get("MACD_SIGNAL"),
+                "atr14": ind.get("atr_14") or ind.get("ATR14"),
+                "support": [min(recent_closes)] if recent_closes else [],
+                "resistance": [max(recent_closes)] if recent_closes else [],
+                "indicators": ind,
+                "_closes": closes,
+            }
+            deriv: dict[str, Any] = {}
+            try:
+                fut, opt = await asyncio.gather(
+                    self._market_data.get_futures(symbol),
+                    self._market_data.get_options_chain(symbol),
+                    return_exceptions=True,
+                )
+                fut_arg = None if isinstance(fut, BaseException) else fut
+                opt_arg = None if isinstance(opt, BaseException) else opt
+                if (fut_arg is not None or opt_arg is not None) and price:
+                    deriv_obj = build_derivatives_analytics(
+                        symbol=symbol,
+                        options=list(getattr(opt_arg, "options", None) or []),
+                        futures=list(getattr(fut_arg, "futures", None) or []),
+                        expiries=list(getattr(opt_arg, "expiries", None) or []),
+                        selected_expiry=getattr(opt_arg, "expiry", None),
+                        spot_price=float(price),
+                    )
+                    if deriv_obj is not None:
+                        deriv = deriv_obj.model_dump()
+            except Exception:
+                deriv = {}
+            return snap, deriv, closes, timestamps
+
+        async def _load_rag() -> tuple[
+            list[Evidence], list[Citation], EvidenceGateResult, RAGPipelineTrace
+        ]:
+            trace_stages: list[RAGPipelineStage] = []
+            providers_used: list[str] = ["Qdrant"]
+            ingested_count = 0
+
+            t_qdrant = time.perf_counter()
+            rag = self._rag_service or get_rag_service()
+            query = f"{identity.canonical_name} ({symbol}) {question}"
+            resp = await rag.search(
+                RAGSearchRequest(
+                    query=query,
+                    symbol=symbol,
+                    region=identity.region,
+                    top_k=18,
+                    top_n=8,
+                    horizon=horizon,
+                    rerank=True,
+                )
+            )
+            trace_stages.append(
+                RAGPipelineStage(
+                    stage="Qdrant Hybrid Search & BGE Rerank",
+                    status="DONE" if resp.evidence else "EMPTY",
+                    count=len(resp.evidence),
+                    detail=f"Retrieved {len(resp.evidence)} candidate chunks",
+                    latency_ms=round((time.perf_counter() - t_qdrant) * 1000, 1),
+                )
+            )
+            qualified: list[Evidence] = []
+            rej: dict[str, int] = {}
+            for item in resp.evidence:
+                rel = enrich_evidence_metadata(item, identity)
+                if rel.is_directory_or_list or rel.rejection_reason == "non_financial_product_document":
+                    k = CandidateDisposition.REJECTED_WRONG_DOCUMENT_TYPE.value
+                    rej[k] = rej.get(k, 0) + 1
+                elif rel.score < 0.75:
+                    k = CandidateDisposition.REJECTED_WRONG_ENTITY.value
+                    rej[k] = rej.get(k, 0) + 1
+                else:
+                    qualified.append(item)
+            sel = select_evidence(qualified, pre_rejected_dispositions=rej)
+            # If Qdrant had fewer than 4 qualified company items, fetch live
+            # primary filings + symbol-specific Yahoo Finance news + publisher RSS
+            # and auto-ingest newly verified items into Qdrant.
+            if len(sel.selected) < 4:
+                try:
+                    from app.domain.schemas.rag import (
+                        CorpusOrigin,
+                        DocumentType,
+                        RAGDocument,
+                        RAGIngestRequest,
+                    )
+                    from app.services.research.article_content import (
+                        ArticleContentFetcher,
+                    )
+                    from app.services.research.evidence_quality import (
+                        assess_content_quality,
+                        decision_relevance,
+                    )
+                    from app.services.research.providers import (
+                        FinnhubNewsProvider,
+                        GDELTProvider,
+                        GoogleNewsSymbolRSSProvider,
+                        PrimaryFilingsProvider,
+                        PublisherRSSProvider,
+                        TavilyNewsProvider,
+                    )
+
+                    t_live = time.perf_counter()
+                    providers_used.extend(
+                        [
+                            "PrimaryFilings",
+                            "GoogleNewsRSS",
+                            "PublisherRSS",
+                            "Finnhub",
+                            "Tavily",
+                            "GDELT",
+                        ]
+                    )
+                    news_batches = await asyncio.gather(
+                        asyncio.wait_for(
+                            PrimaryFilingsProvider().search(symbol, identity.canonical_name, 5),
+                            timeout=12.0,
+                        ),
+                        asyncio.wait_for(
+                            FinnhubNewsProvider().search(symbol, identity.canonical_name, 8),
+                            timeout=8.0,
+                        ),
+                        asyncio.wait_for(
+                            TavilyNewsProvider().search(symbol, identity.canonical_name, 6),
+                            timeout=9.0,
+                        ),
+                        asyncio.wait_for(
+                            GoogleNewsSymbolRSSProvider().search(symbol, identity.canonical_name, 10),
+                            timeout=8.0,
+                        ),
+                        asyncio.wait_for(
+                            PublisherRSSProvider().search(symbol, identity.canonical_name, 8),
+                            timeout=8.0,
+                        ),
+                        asyncio.wait_for(
+                            GDELTProvider().search(symbol, identity.canonical_name, 6),
+                            timeout=6.0,
+                        ),
+                        return_exceptions=True,
+                    )
+                    live_articles = [
+                        art
+                        for batch in news_batches
+                        if isinstance(batch, list)
+                        for art in batch
+                    ]
+                    trace_stages.append(
+                        RAGPipelineStage(
+                            stage="Live Filings & News Fetch",
+                            status="DONE" if live_articles else "EMPTY",
+                            count=len(live_articles),
+                            detail=f"Fetched {len(live_articles)} live items (SEC/NSE, Google RSS, Publishers, Finnhub/Tavily)",
+                            latency_ms=round((time.perf_counter() - t_live) * 1000, 1),
+                        )
+                    )
+                    if live_articles:
+                        with contextlib.suppress(Exception):
+                            filings = [
+                                a
+                                for a in live_articles
+                                if str((a.metadata or {}).get("document_type", "")).upper()
+                                == "FILING"
+                            ]
+                            news_only = [
+                                a
+                                for a in live_articles
+                                if str((a.metadata or {}).get("document_type", "")).upper()
+                                != "FILING"
+                            ]
+                            enriched_news, _ = await ArticleContentFetcher(
+                                limit=8, total_budget_seconds=8.0
+                            ).enrich(news_only)
+                            live_articles = filings + enriched_news
+                    seen_ids = {item.document_id for item in qualified}
+                    newly_verified_docs: list[RAGIngestRequest] = []
+                    for idx, art in enumerate(live_articles[:28]):
+                        if art.id in seen_ids:
+                            continue
+                        meta = dict(art.metadata or {})
+                        is_filing = str(meta.get("document_type", "")).upper() == "FILING"
+                        doc_type = DocumentType.FILING if is_filing else DocumentType.NEWS
+                        content_body = (art.content or "").strip()
+                        if len(content_body) < 120:
+                            content_body = f"{art.title}. {content_body}".strip()
+                        cq = assess_content_quality(
+                            title=art.title,
+                            content=content_body,
+                            document_type=doc_type.value,
+                            source=art.source,
+                            canonical_url=art.canonical_url or art.source_url,
+                            extraction_status=str(meta.get("extraction_status") or "") or None,
+                            published_at=art.published_at,
+                        )
+                        dr = decision_relevance(
+                            title=art.title,
+                            content=content_body,
+                            document_type=doc_type.value,
+                            published_at=art.published_at,
+                            content_quality_score=cq.score,
+                            question=question,
+                        )
+                        ev = Evidence(
+                            document_id=art.id,
+                            chunk_id=f"{art.id}:0",
+                            title=art.title,
+                            content=content_body,
+                            source=art.source,
+                            source_url=art.source_url,
+                            canonical_source=art.source,
+                            canonical_url=art.canonical_url or art.source_url,
+                            symbol=symbol,
+                            document_type=doc_type,
+                            corpus_origin=CorpusOrigin.FRESH_NEWS,
+                            published_at=art.published_at,
+                            source_quality=float(meta.get("source_quality") or 0.75),
+                            source_tier=int(
+                                meta.get("source_tier") or (1 if is_filing else 2)
+                            ),
+                            source_primary=bool(
+                                meta.get("source_primary") or is_filing
+                            ),
+                            retrieval_score=0.78 if is_filing else 0.72,
+                            rank=len(qualified) + idx + 1,
+                            content_quality_status=cq.status,
+                            content_quality_score=cq.score,
+                            decision_relevance_score=dr,
+                            metadata=meta,
+                        )
+                        rel = enrich_evidence_metadata(ev, identity)
+                        is_symbol_tagged = bool(meta.get("symbol_tagged")) or is_filing
+                        # For official SEC/NSE filings or Yahoo symbol-tagged news,
+                        # ensure entity_relevance_score reflects verified ticker provenance.
+                        if is_symbol_tagged and rel.score < 0.85:
+                            ev.entity_relevance_score = 0.88
+                            ev.metadata["entity_relevance_score"] = 0.88
+                        passes_entity = (
+                            is_symbol_tagged
+                            or (
+                                not rel.is_directory_or_list
+                                and rel.rejection_reason != "non_financial_product_document"
+                                and rel.score >= 0.75
+                            )
+                        )
+                        if passes_entity:
+                            qualified.append(ev)
+                            seen_ids.add(art.id)
+                            if cq.is_substantive and len(newly_verified_docs) < 6:
+                                with contextlib.suppress(Exception):
+                                    newly_verified_docs.append(
+                                        RAGIngestRequest(
+                                            document=RAGDocument(
+                                                title=art.title[:500],
+                                                content=content_body,
+                                                source=art.source[:200],
+                                                source_url=art.canonical_url or art.source_url,
+                                                canonical_url=art.canonical_url or art.source_url,
+                                                symbol=symbol,
+                                                company=identity.canonical_name,
+                                                document_type=doc_type,
+                                                published_at=art.published_at,
+                                                metadata=meta,
+                                            )
+                                        )
+                                    )
+                    sel = select_evidence(qualified, pre_rejected_dispositions=rej)
+                    if newly_verified_docs:
+                        ingested_count = len(newly_verified_docs)
+
+                        async def _bg_ingest(docs: list[RAGIngestRequest]) -> None:
+                            for doc_req in docs:
+                                with contextlib.suppress(Exception):
+                                    await asyncio.wait_for(
+                                        rag.ingest(doc_req),
+                                        timeout=12.0,
+                                    )
+
+                        asyncio.create_task(_bg_ingest(list(newly_verified_docs)))
+                        trace_stages.append(
+                            RAGPipelineStage(
+                                stage="Qdrant Corpus Auto-Ingest",
+                                status="DONE",
+                                count=ingested_count,
+                                detail=f"Queued {ingested_count} verified docs into Qdrant (async)",
+                                latency_ms=0.0,
+                            )
+                        )
+                except Exception as exc:
+                    trace_stages.append(
+                        RAGPipelineStage(
+                            stage="Live Filings & News Fetch",
+                            status="FAILED",
+                            count=0,
+                            detail=f"{type(exc).__name__}: {exc}"[:160],
+                        )
+                    )
+            ev_gate = evaluate_evidence(
+                sel.selected,
+                policy=build_gate_policy(),
+                rejected_count=int(sel.accounting.get("rejected_candidates", 0)),
+                rejection_reasons=sel.reasons,
+            )
+            trace_stages.append(
+                RAGPipelineStage(
+                    stage="Entity & Evidence Quality Gate",
+                    status="DONE" if sel.selected else "EMPTY",
+                    count=len(sel.selected),
+                    detail=(
+                        f"Accepted {len(sel.selected)} · Rejected "
+                        f"{int(sel.accounting.get('rejected_candidates', 0))} · "
+                        f"Gate {ev_gate.status}"
+                    ),
+                )
+            )
+            cited_ev, cit_list = attach_citations(sel.selected)
+            trace = RAGPipelineTrace(
+                stages=trace_stages,
+                providers_used=list(dict.fromkeys(providers_used)),
+                ingested_to_qdrant=ingested_count,
+            )
+            return cited_ev, cit_list, ev_gate, trace
+
+        market_res, fund_res, events_res, rag_res = await asyncio.gather(
+            _load_market(),
+            self._fundamentals.get(symbol),
+            self._events.get(symbol),
+            _load_rag(),
+            return_exceptions=True,
+        )
+
+        closes: list[float] = []
+        timestamps: list[Any] = []
+        if not isinstance(market_res, BaseException):
+            market_snapshot, derivatives, closes, timestamps = market_res
+        if not isinstance(fund_res, BaseException) and fund_res is not None:
+            fund_obj = fund_res
+            fundamentals_dict = fund_res.model_dump()
+        if not isinstance(events_res, BaseException) and events_res:
+            events_list = [ev.model_dump() for ev in events_res[:8]]
+        rag_trace = RAGPipelineTrace()
+        if not isinstance(rag_res, BaseException):
+            cited_evidence, citations, gate, rag_trace = rag_res
+        else:
+            gate = evaluate_evidence([], policy=build_gate_policy())
+
+        if len(closes) >= 20:
+            try:
+                fc_service = self._forecasting or ForecastingService()
+                fc_resp = await fc_service.forecast(
+                    symbol,
+                    closes,
+                    timestamps,
+                    horizon,
+                    current_price=market_snapshot.get("price") or closes[-1],
+                )
+                forecast_dict = fc_resp.ensemble.model_dump()
+            except Exception:
+                forecast_dict = {"status": "UNAVAILABLE"}
+
+        signal_result: SignalResult | None = None
+        try:
+            tech_s, tech_c = technical_score(
+                market_snapshot.get("indicators") or {},
+                market_snapshot.get("price"),
+            )
+            fund_s, fund_c = fundamental_score(fund_obj) if fund_obj is not None else (0.0, 0.0)
+            articles = [
+                NewsArticle(
+                    id=ev.document_id or ev.chunk_id,
+                    title=ev.title,
+                    content=ev.content[:240],
+                    source=ev.source,
+                    source_url=ev.source_url,
+                    published_at=ev.published_at,
+                    retrieved_at=datetime.now(UTC),
+                    metadata=dict(ev.metadata or {}),
+                )
+                for ev in cited_evidence
+            ]
+            news_s, news_c = news_score(articles)
+            rag_s, rag_c = rag_score([ev.model_dump() for ev in cited_evidence])
+            signal_result = aggregate(
+                technical=ComponentScore(tech_s, tech_c, 0.35),
+                fundamental=ComponentScore(fund_s, fund_c, 0.25),
+                news=ComponentScore(news_s, news_c, 0.20),
+                rag=ComponentScore(rag_s, rag_c, 0.15),
+                events=ComponentScore(0.0, 0.3 if events_list else 0.0, 0.05),
+            )
+        except Exception:
+            signal_result = None
+
+        llm = self._llm_provider or (get_llm_provider() if use_llm else None)
+        ctx = AgentExecutionContext(
+            symbol=symbol,
+            canonical_name=identity.canonical_name,
+            region=identity.region,
+            horizon=horizon,
+            question=question,
+            market_snapshot=market_snapshot,
+            derivatives=derivatives,
+            fundamentals=fundamentals_dict,
+            events=events_list,
+            forecast=forecast_dict,
+            evidence=cited_evidence,
+            citations=citations,
+            evidence_gate=gate,
+            portfolio_equity=portfolio_equity,
+            existing_position_pct=existing_position_pct,
+            use_llm=use_llm,
+            llm=llm,
+            prompt_service=self._prompt_service,
+            llm_semaphore=asyncio.Semaphore(1),
+        )
+        return ctx, signal_result, rag_trace
+
+    @staticmethod
+    def _build_conviction(
+        *,
+        specialist_reports: list[AgentReport],
+        decision: DecisionEngineOutput,
+        risk_validation: RiskEngineOutput,
+        gate: EvidenceGateResult | None,
+    ) -> ConvictionSummary:
+        """Compute transparent 5-pillar conviction score (0-100) and grade."""
+        by_name = {r.agent: r for r in specialist_reports}
+        target_dir = (
+            "BULLISH"
+            if decision.score >= 0.05
+            else "BEARISH"
+            if decision.score <= -0.05
+            else "NEUTRAL"
+        )
+
+        def _pillar_from_agent(
+            label: str, agent_key: str, fallback_detail: str
+        ) -> ConvictionPillar:
+            rep = by_name.get(agent_key)
+            if rep is None or rep.direction == "UNAVAILABLE":
+                return ConvictionPillar(
+                    pillar=label, status="WEAK", aligned=False, detail=fallback_detail
+                )
+            st = (
+                "BULLISH"
+                if rep.direction == "BULLISH"
+                else "BEARISH"
+                if rep.direction == "BEARISH"
+                else "NEUTRAL"
+            )
+            aligned = st == target_dir and target_dir != "NEUTRAL"
+            return ConvictionPillar(
+                pillar=label,
+                status=st,
+                aligned=aligned,
+                detail=f"{st} ({int(round(rep.confidence * 100))}%)",
+            )
+
+        ev_count = gate.company_evidence_count if gate is not None else 0
+        ev_status = gate.status if gate is not None else "NO_EVIDENCE"
+        ev_ok = ev_count >= 2 or ev_status in {"SUFFICIENT_EVIDENCE", "STRONG_EVIDENCE"}
+        ev_pillar = ConvictionPillar(
+            pillar="Evidence & Filings",
+            status="BULLISH" if ev_ok and target_dir == "BULLISH" else "BEARISH" if ev_ok and target_dir == "BEARISH" else "NEUTRAL" if ev_ok else "WEAK",
+            aligned=ev_ok,
+            detail=f"{ev_count} verified sources ({ev_status.replace('_', ' ').title()})",
+        )
+
+        rr = risk_validation.risk_reward_ratio
+        rr_ok = rr is not None and rr >= 1.5
+        rr_pillar = ConvictionPillar(
+            pillar="Risk / Reward",
+            status="BULLISH" if rr_ok else "WEAK",
+            aligned=rr_ok,
+            detail=f"{rr:.2f}x R:R" if rr is not None else "No trade setup",
+        )
+
+        pillars = [
+            _pillar_from_agent("Technicals", "TechnicalAnalysisAgent", "No technical data"),
+            _pillar_from_agent("Fundamentals", "FundamentalAnalysisAgent", "No KPIs"),
+            _pillar_from_agent("Forecast 3/3", "ForecastAgent", "No forecast"),
+            ev_pillar,
+            rr_pillar,
+        ]
+        aligned_count = sum(1 for p in pillars if p.aligned)
+        score = min(100, max(0, int(round(aligned_count * 17 + abs(decision.score) * 15))))
+        if aligned_count == 5 and score >= 85:
+            grade = "A+"
+        elif aligned_count >= 4:
+            grade = "A"
+        elif aligned_count == 3:
+            grade = "B"
+        elif aligned_count == 2:
+            grade = "C"
+        else:
+            grade = "NO_TRADE"
+        headline = (
+            f"{aligned_count}/5 pillars aligned ({grade}) — "
+            f"{target_dir.title()} bias ({score}/100)"
+        )
+        return ConvictionSummary(
+            score_0_100=score,
+            grade=grade,
+            aligned_count=aligned_count,
+            total_pillars=5,
+            headline=headline,
+            pillars=pillars,
+        )
+
+    async def run_single_agent(
+        self,
+        agent_name: str,
+        request: MultiAgentAnalyzeRequest,
+    ) -> dict[str, Any]:
+        """Run one atomic specialist agent (for visual node-per-agent n8n workflows)."""
+        clean_symbol = request.symbol.strip().upper()
+        identity = resolve_company(clean_symbol)
+        ctx, _, trace = await self._gather_execution_context(
+            symbol=clean_symbol,
+            identity=identity,
+            horizon=request.horizon,
+            question=request.question,
+            use_llm=request.use_llm,
+            existing_position_pct=request.existing_position_pct,
+            portfolio_equity=request.portfolio_equity,
+        )
+        key = agent_name.strip().lower().replace("agent", "").replace("-", "").replace("_", "")
+        pool = [*self._specialists, self._risk_manager, self._coordinator]
+        selected = next(
+            (
+                a
+                for a in pool
+                if a.name.lower().replace("agent", "") == key
+                or key in a.name.lower()
+            ),
+            None,
+        )
+        if selected is None:
+            raise ValueError(
+                f"Unknown agent '{agent_name}'. Available: "
+                + ", ".join(a.name for a in pool)
+            )
+        report = await selected.execute(ctx)
+        return {
+            "symbol": clean_symbol,
+            "canonical_name": identity.canonical_name,
+            "agent": report.agent,
+            "report": report.model_dump(mode="json"),
+            "rag_trace": trace.model_dump(mode="json"),
+            "evidence_count": len(ctx.evidence),
+        }
+
+    async def run(
+        self,
+        request: MultiAgentAnalyzeRequest,
+        *,
+        preloaded_context: AgentExecutionContext | None = None,
+        signal_result: SignalResult | None = None,
+    ) -> MultiAgentAnalysisResponse:
+        """Execute the compiled LangGraph workflow and return structured analysis."""
+        run_start = time.perf_counter()
+        graph = self._build_graph(preloaded_context=preloaded_context)
+        initial_state: MultiAgentGraphState = {
+            "request": request,
+            "timings_ms": {},
+        }
+        if signal_result is not None:
+            initial_state["signal_result"] = signal_result
+
+        final_state = await graph.ainvoke(initial_state)
+        ctx: AgentExecutionContext = final_state["context"]
+        specialist_reports: list[AgentReport] = final_state["specialist_reports"]
+        coordinator: AgentReport = final_state["coordinator_report"]
+        advisory_risk: AgentReport = final_state["advisory_risk_report"]
+        decision: DecisionEngineOutput = final_state["decision"]
+        risk_validation: RiskEngineOutput = final_state["risk_validation"]
+        timings: dict[str, float] = dict(final_state.get("timings_ms") or {})
+        timings["total"] = round((time.perf_counter() - run_start) * 1000, 2)
+
+        prompt_versions: dict[str, str] = {}
+        for rep in [*specialist_reports, advisory_risk, coordinator]:
+            if rep.prompt_version:
+                prompt_versions[rep.agent] = rep.prompt_version
+
+        gate = ctx.evidence_gate
+        from app.domain.schemas.trade_plan import TradeHorizon
+        from app.services.agents.explainer import ExplainerAgent
+        from app.services.calibration import compute_walk_forward_calibration
+        from app.services.decision.horizons import build_trade_plan
+
+        closes = list(ctx.market_snapshot.get("_closes") or [])
+        calibrations, _ = compute_walk_forward_calibration(closes)
+        comp = decision.component_scores
+        horizon_map: dict[str, TradeHorizon] = {
+            "short": "swing",
+            "medium": "positional",
+            "long": "long_term",
+        }
+        primary_hz: TradeHorizon = horizon_map.get(str(request.horizon), "positional")
+        trade_plan = build_trade_plan(
+            symbol=ctx.symbol,
+            canonical_name=ctx.canonical_name,
+            current_price=(
+                float(ctx.market_snapshot["price"])
+                if isinstance(ctx.market_snapshot.get("price"), (int, float))
+                else None
+            ),
+            technical_score=float(comp.get("TechnicalAnalysisAgent", decision.score)),
+            fundamental_score=float(comp.get("FundamentalAnalysisAgent", 0.0)),
+            forecast_score=float(comp.get("ForecastAgent", 0.0)),
+            news_score=float(comp.get("NewsAnalysisAgent", 0.0)),
+            market_snapshot=ctx.market_snapshot,
+            fundamentals=ctx.fundamentals,
+            evidence_gate=gate,
+            calibrations=calibrations,
+        )
+        plain_summary = await ExplainerAgent().explain(
+            trade_plan,
+            primary_horizon=primary_hz,
+            use_llm=False,
+            llm=None,
+        )
+        conviction = self._build_conviction(
+            specialist_reports=specialist_reports,
+            decision=decision,
+            risk_validation=risk_validation,
+            gate=gate,
+        )
+        rag_trace = final_state.get("rag_trace") or RAGPipelineTrace()
+        return MultiAgentAnalysisResponse(
+            run_id=str(uuid.uuid4()),
+            symbol=ctx.symbol,
+            canonical_name=ctx.canonical_name,
+            horizon=request.horizon,
+            question=ctx.question,
+            evidence_status=gate.status if gate is not None else "NO_EVIDENCE",
+            evidence_confidence=round(float(gate.score), 4) if gate is not None else 0.0,
+            agent_reports=specialist_reports,
+            coordinator_report=coordinator,
+            advisory_risk_report=advisory_risk,
+            decision=decision,
+            risk_validation=risk_validation,
+            trade_plan=trade_plan,
+            plain_english_summary=plain_summary,
+            conviction=conviction,
+            rag_trace=rag_trace,
+            evidence=list(ctx.evidence),
+            citations=list(ctx.citations),
+            timings_ms=timings,
+            prompt_versions=prompt_versions,
+            generated_at=datetime.now(UTC),
+        )

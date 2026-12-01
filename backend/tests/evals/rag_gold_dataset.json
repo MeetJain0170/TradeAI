@@ -1,0 +1,699 @@
+{
+  "version": "1.0.1",
+  "description": "32 labelled financial RAG queries with substantive (>=360 char) ground-truth evidence and substantive adversarial contamination traps (wrong entities, screener directories, consumer product pages, internal release notes).",
+  "cases": [
+    {
+      "id": "Q01",
+      "symbol": "RELIANCE.NS",
+      "query": "Reliance Industries Q3 consolidated EBITDA Jio ARPU retail margin",
+      "relevant_doc": {
+        "document_id": "gold-rel-01",
+        "title": "Reliance Industries Q3 EBITDA rises 12% on Jio tariff hikes and retail scale",
+        "content": "Reliance Industries Limited reported consolidated third-quarter EBITDA growth of 12 percent year-over-year as Jio telecom average revenue per user climbed to INR 203 following tariff revisions. Reliance Retail posted resilient operating margins across grocery and electronics formats while management reiterated disciplined capital allocation, strong free cash flow generation, and healthy balance-sheet liquidity across energy and digital segments.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/world/india/reliance-q3-ebitda-2026"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rel-01",
+          "title": "Reliance Power shares jump 5% on debt settlement update",
+          "content": "Reliance Power Limited announced a standalone debt settlement framework with creditors across its thermal power generation subsidiary while clarifying capital restructuring progress for bondholders and lenders ahead of quarterly board review meetings in Mumbai.",
+          "source": "Moneycontrol",
+          "source_url": "https://www.moneycontrol.com/news/reliance-power-debt"
+        },
+        {
+          "document_id": "trap-dir-01",
+          "title": "Top 50 NIFTY Stocks Screener Directory - Price List",
+          "content": "Compare PE ratio market cap dividend yield across NIFTY 50 listed companies directory list page showing live NSE share prices, valuation multiples, promoter shareholding tables, and sortable sector rankings for retail equity screeners.",
+          "source": "Screener Directory",
+          "source_url": "https://example.com/stocks/nifty-50-directory"
+        },
+        {
+          "document_id": "trap-rbi-reliance-word",
+          "title": "RBI urges banks to expedite MSME lending, reduce reliance on collateral",
+          "content": "The Reserve Bank of India has urged banks to expedite credit sanctions to micro, small, and medium enterprises and reduce their reliance on collateral, encouraging cash-flow-based lending through digital channels such as Unified Lending Interface and TReDS receivables financing.",
+          "source": "Business Standard",
+          "source_url": "https://www.business-standard.com/economy/news/rbi-urges-banks-msme-collateral"
+        },
+        {
+          "document_id": "trap-pilgrimage-csr",
+          "title": "Anant Ambani completes Govardhan Parikrama; Reliance announces Rs 18 cr Braj initiative",
+          "content": "Anant Ambani recently undertook the Govardhan Parikrama on foot during a two-day visit to Mathura, participating in bhajans, kirtans, and shringar aarti while offering chhappan bhog and free meals to devotees undertaking the religious pilgrimage.",
+          "source": "Livemint",
+          "source_url": "https://www.livemint.com/companies/news/anant-ambani-parikrama"
+        }
+      ]
+    },
+    {
+      "id": "Q02",
+      "symbol": "RELIANCE.NS",
+      "query": "Reliance Industries new energy Jamnagar solar gigafactory capex",
+      "relevant_doc": {
+        "document_id": "gold-rel-02",
+        "title": "Reliance Industries accelerates Jamnagar green energy gigafactory commissioning",
+        "content": "Reliance Industries Limited confirmed that commissioning schedules at its Jamnagar Dhirubhai Ambani Green Energy Giga Complex remain on track for solar photovoltaic modules, battery energy storage packs, and electrolyzer assembly lines. Management noted strong operating cash flows fund ongoing capital expenditure without pushing consolidated net debt-to-EBITDA above target leverage thresholds.",
+        "source": "Mint",
+        "source_url": "https://www.livemint.com/companies/reliance-jamnagar-green-energy"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rel-02",
+          "title": "TradeAI v2.1 Release Notes - RAG Chunking Changelog",
+          "content": "Release notes for TradeAI RAG chunking pipeline, BGE-M3 embedding dimension configuration, Qdrant payload index migration, and LangChain prompt version registry changelog updates deployed to staging environments.",
+          "source": "TradeAI Internal",
+          "source_url": "https://github.com/tradeai/releases/v2.1"
+        }
+      ]
+    },
+    {
+      "id": "Q03",
+      "symbol": "RELIANCE.NS",
+      "query": "Reliance Retail Ventures FY26 store footprint revenue growth",
+      "relevant_doc": {
+        "document_id": "gold-rel-03",
+        "title": "Reliance Industries retail arm expands omni-channel footprint in Tier-2 cities",
+        "content": "Reliance Industries Limited subsidiary Reliance Retail Ventures expanded its omni-channel store network beyond 19,000 outlets while improving supply chain productivity and private-label grocery gross margins. Quarterly revenue growth accelerated alongside higher digital commerce order frequency and inventory turnover optimization across regional distribution centers.",
+        "source": "Business Standard",
+        "source_url": "https://www.business-standard.com/companies/reliance-retail-q3"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rel-03",
+          "title": "RattanIndia Power Q3 thermal generation update",
+          "content": "RattanIndia Power Limited Amravati thermal plant recorded 84 percent plant load factor during the winter quarter while reducing senior secured debt commitments under lender schedules.",
+          "source": "Financial Express",
+          "source_url": "https://www.financialexpress.com/rtnpower-plf"
+        }
+      ]
+    },
+    {
+      "id": "Q04",
+      "symbol": "RELIANCE.NS",
+      "query": "Reliance Industries net debt free cash flow O2C refining margin",
+      "relevant_doc": {
+        "document_id": "gold-rel-04",
+        "title": "Reliance Industries O2C refining cracks stabilize while net debt to EBITDA stays under 1x",
+        "content": "Reliance Industries Limited maintained conservative consolidated leverage with net debt remaining well below 1x annualized EBITDA even amid peak 5G and green energy investments. Oil-to-chemicals refining margins stabilized on firm domestic transportation fuel demand and improved petrochemical ethane cracking economics.",
+        "source": "Economic Times",
+        "source_url": "https://economictimes.indiatimes.com/markets/reliance-o2c-margins"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rel-04",
+          "title": "Buy Reliance JioPhone budget telecom plan online",
+          "content": "Compare consumer recharge offers, prepaid mobile SIM card validity, daily data pack discounts, and customer handset warranty FAQ instructions for budget smartphones.",
+          "source": "Telecom Shop",
+          "source_url": "https://example.com/shop/jiophone-prepaid-recharge"
+        }
+      ]
+    },
+    {
+      "id": "Q05",
+      "symbol": "NVDA",
+      "query": "NVIDIA Data Center Blackwell GPU revenue gross margin guidance",
+      "relevant_doc": {
+        "document_id": "gold-nvda-01",
+        "title": "NVIDIA Corporation Data Center revenue surges on Blackwell rack shipments",
+        "content": "NVIDIA Corporation delivered record quarterly Data Center revenue powered by full-scale Blackwell GB200 rack shipments to global cloud hyperscalers and sovereign AI initiatives. Management guided GAAP and non-GAAP gross margins near 73 percent while noting strong free cash flow generation and multi-quarter demand visibility across training and inference clusters.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/technology/nvidia-blackwell-earnings"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-nvda-01",
+          "title": "AMD Instinct MI325X benchmarks challenge rival AI accelerators",
+          "content": "Advanced Micro Devices announced Instinct MI325X enterprise server shipments targeting cloud hyperscaler inference workloads with expanded HBM3E memory bandwidth and ROCm software updates.",
+          "source": "Reuters",
+          "source_url": "https://www.reuters.com/technology/amd-mi325x"
+        }
+      ]
+    },
+    {
+      "id": "Q06",
+      "symbol": "NVDA",
+      "query": "NVIDIA export licensing restrictions China data center chip impact",
+      "relevant_doc": {
+        "document_id": "gold-nvda-02",
+        "title": "NVIDIA discloses H20 export license review in SEC 10-Q filing",
+        "content": "NVIDIA Corporation detailed updated United States Department of Commerce export licensing requirements affecting customized data center accelerators in its quarterly SEC Form 10-Q filing. The filing quantified potential revenue sensitivity, inventory reserve adjustments, and mitigation through non-restricted regional data center demand.",
+        "source": "SEC EDGAR",
+        "source_url": "https://www.sec.gov/Archives/edgar/data/1045810/nvda-10q"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-nvda-02",
+          "title": "Best Gaming Graphics Cards Directory 2026 Comparison",
+          "content": "Compare consumer GPU frame-rate benchmark charts across desktop graphics cards list, ray tracing wattage noise tests, and affiliate retail storefront prices.",
+          "source": "Hardware Shop",
+          "source_url": "https://example.com/directory/gaming-gpus"
+        }
+      ]
+    },
+    {
+      "id": "Q07",
+      "symbol": "NVDA",
+      "query": "NVIDIA CUDA networking InfiniBand Spectrum-X enterprise AI adoption",
+      "relevant_doc": {
+        "document_id": "gold-nvda-03",
+        "title": "NVIDIA networking segment scales Spectrum-X Ethernet AI clusters",
+        "content": "NVIDIA Corporation highlighted multibillion-dollar annualized run-rate growth for its Spectrum-X Ethernet and Quantum InfiniBand networking fabrics paired with CUDA AI Enterprise recurring software subscriptions. Enterprise adoption widened across financial services, healthcare imaging, industrial robotics simulation, and cloud inference providers globally.",
+        "source": "Bloomberg",
+        "source_url": "https://www.bloomberg.com/news/nvidia-spectrum-x-networking"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-nvda-03",
+          "title": "Intel Foundry capital expenditure update",
+          "content": "Intel Corporation outlined 18A manufacturing process node tape-outs, external customer foundry pipeline milestones, packaging investments, and quarterly capital expenditure pacing across its Oregon, Ohio, and Arizona semiconductor fabrication facilities during investor briefings.",
+          "source": "CNBC",
+          "source_url": "https://www.cnbc.com/intel-foundry"
+        }
+      ]
+    },
+    {
+      "id": "Q08",
+      "symbol": "NVDA",
+      "query": "NVIDIA free cash flow share repurchase capital return",
+      "relevant_doc": {
+        "document_id": "gold-nvda-04",
+        "title": "NVIDIA generates strong free cash flow supporting authorized buybacks",
+        "content": "NVIDIA Corporation converted strong operating profit margins into substantial quarterly free cash flow, funding multi-billion open-market share repurchases under its board-authorized capital return program. Balance-sheet cash reserves rose alongside continued R&D investment in next-generation Rubin accelerator architectures and software libraries.",
+        "source": "Wall Street Journal",
+        "source_url": "https://www.wsj.com/articles/nvidia-buyback-cashflow"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-nvda-04",
+          "title": "All NASDAQ 100 Companies Alphabetical Stock Directory",
+          "content": "Alphabetical stock screener directory list of NASDAQ 100 tickers, closing market capitalization figures, historical price-to-earnings multiples, dividend yields, and constituent sector classifications for retail investors.",
+          "source": "Ticker Directory",
+          "source_url": "https://example.com/nasdaq-100-list"
+        }
+      ]
+    },
+    {
+      "id": "Q09",
+      "symbol": "RTNPOWER.NS",
+      "query": "RattanIndia Power Amravati thermal plant PLF debt repayment",
+      "relevant_doc": {
+        "document_id": "gold-rtn-01",
+        "title": "RattanIndia Power prepays senior term debt on strong Amravati PLF cash flows",
+        "content": "RattanIndia Power Limited accelerated senior term loan principal prepayment backed by an 85 percent plant load factor at its 1,350 MW Amravati thermal power plant in Maharashtra. Higher dispatch utilization, timely state utility collections, and disciplined working capital management strengthened operating cash flows and materially lowered gross balance-sheet leverage.",
+        "source": "NSE Filings",
+        "source_url": "https://www.nseindia.com/filings/rtnpower-debt-prepayment"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rtn-01",
+          "title": "Reliance Industries AGM sets Jio financial services timeline",
+          "content": "Reliance Industries Limited outlined retail store expansion, telecom 5G monetization, and Jamnagar green energy capex milestones during its annual general meeting broadcast to institutional and retail shareholders.",
+          "source": "Reuters",
+          "source_url": "https://www.reuters.com/world/india/reliance-agm"
+        }
+      ]
+    },
+    {
+      "id": "Q10",
+      "symbol": "RTNPOWER.NS",
+      "query": "RattanIndia Power quarterly PAT EBITDA interest coverage improvement",
+      "relevant_doc": {
+        "document_id": "gold-rtn-02",
+        "title": "RattanIndia Power posts narrowing finance costs and higher operating EBITDA",
+        "content": "RattanIndia Power Limited reported higher quarterly operating EBITDA and an improving interest coverage ratio in its BSE and NSE exchange results filing as steady PPA tariff realizations supported recurring cash generation. Sequential finance cost reductions following scheduled and voluntary debt repayments bolstered standalone net profitability metrics.",
+        "source": "BSE India",
+        "source_url": "https://www.bseindia.com/xml-data/rtnpower-q3-results"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rtn-02",
+          "title": "Reliance Power subsidiary signs solar bid letter",
+          "content": "Reliance Power Limited announced a standalone renewable solar and battery energy bid letter of award in Rajasthan independent of other private sector thermal utility groups.",
+          "source": "Mint",
+          "source_url": "https://www.livemint.com/reliance-power-solar"
+        }
+      ]
+    },
+    {
+      "id": "Q11",
+      "symbol": "RTNPOWER.NS",
+      "query": "RattanIndia Power coal supply FSA Coal India tariff order",
+      "relevant_doc": {
+        "document_id": "gold-rtn-03",
+        "title": "RattanIndia Power maintains fuel supply security with Coal India FSA",
+        "content": "RattanIndia Power Limited confirmed steady domestic coal linkage availability under long-term Fuel Supply Agreements with Coal India subsidiaries for its Amravati generating units. Reliable domestic rake supplies lowered dependence on costly imported coal blends, stabilizing energy charge margins and supporting high seasonal thermal availability.",
+        "source": "Business Standard",
+        "source_url": "https://www.business-standard.com/rtnpower-fsa-linkage"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rtn-03",
+          "title": "NTPC announces 2 GW thermal expansion",
+          "content": "NTPC Limited approved capital investment for new state-owned supercritical thermal generation units, captive coal block development, and interstate transmission interconnections.",
+          "source": "Economic Times",
+          "source_url": "https://economictimes.indiatimes.com/ntpc-expansion"
+        }
+      ]
+    },
+    {
+      "id": "Q12",
+      "symbol": "RTNPOWER.NS",
+      "query": "RattanIndia Power MERC regulatory receivables MSEDCL recovery",
+      "relevant_doc": {
+        "document_id": "gold-rtn-04",
+        "title": "RattanIndia Power receives MSEDCL regulatory receivable tranche under MERC order",
+        "content": "RattanIndia Power Limited disclosed in an exchange filing receipt of overdue regulatory change-in-law receivables from MSEDCL following Maharashtra Electricity Regulatory Commission tribunal orders. The settlement inflows strengthened unrestricted cash reserves for scheduled debt servicing, working capital flexibility, and maintenance overhauls.",
+        "source": "NSE Filings",
+        "source_url": "https://www.nseindia.com/filings/rtnpower-merc-msedcl"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-rtn-04",
+          "title": "Indian Power Sector Stocks Price Directory",
+          "content": "Screener directory table listing Indian electricity generation stocks, price-to-earnings ratios, book value multiples, dividend yields, and market capitalization summary statistics across NSE and BSE listings.",
+          "source": "Screener Directory",
+          "source_url": "https://example.com/power-stocks-directory"
+        }
+      ]
+    },
+    {
+      "id": "Q13",
+      "symbol": "HDFCBANK.NS",
+      "query": "HDFC Bank NIM net interest margin CASA deposit growth LDR",
+      "relevant_doc": {
+        "document_id": "gold-hdfc-01",
+        "title": "HDFC Bank Q3 NIM stabilizes at 3.43% as deposit growth outpaces loan book",
+        "content": "HDFC Bank Limited reported net interest margin stability at 3.43 percent while accelerating retail deposit mobilization ahead of gross loan advances to steadily normalize its post-merger credit-to-deposit ratio. Management highlighted steady CASA franchise traction, controlled operating expense ratios, and resilient core net interest income expansion.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/world/india/hdfcbank-q3-nim"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-hdfc-01",
+          "title": "ICICI Bank Q3 net profit rises 15% on fee income",
+          "content": "ICICI Bank Limited reported strong retail and SME asset growth, healthy current and savings account inflows, and benign quarterly credit cost trends during Q3 earnings in Mumbai.",
+          "source": "Reuters",
+          "source_url": "https://www.reuters.com/world/india/icici-q3"
+        }
+      ]
+    },
+    {
+      "id": "Q14",
+      "symbol": "HDFCBANK.NS",
+      "query": "HDFC Bank GNPA NNPA credit cost asset quality CET1 capital adequacy",
+      "relevant_doc": {
+        "document_id": "gold-hdfc-02",
+        "title": "HDFC Bank keeps GNPA near 1.4% with healthy CET1 capital adequacy ratio",
+        "content": "HDFC Bank Limited maintained gross non-performing assets near 1.4 percent and low net NPA with strong specific plus floating provision coverage buffers. Quarterly investor filings confirmed a Common Equity Tier-1 capital adequacy ratio well above Reserve Bank of India regulatory minimums alongside contained agricultural and unsecured retail slippages.",
+        "source": "NSE Filings",
+        "source_url": "https://www.nseindia.com/filings/hdfcbank-asset-quality"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-hdfc-02",
+          "title": "Apply for Instant Home Loan EMI Calculator Online",
+          "content": "Calculate monthly housing loan EMI schedules, personal loan processing fees, credit card reward points, eligibility estimators, and online savings account application guides for banking customers.",
+          "source": "Bank Marketing",
+          "source_url": "https://example.com/loans/home-loan-calculator"
+        }
+      ]
+    },
+    {
+      "id": "Q15",
+      "symbol": "HDFCBANK.NS",
+      "query": "HDFC Bank branch expansion HDB Financial Services IPO stake",
+      "relevant_doc": {
+        "document_id": "gold-hdfc-03",
+        "title": "HDFC Bank advances HDB Financial Services listing timeline",
+        "content": "HDFC Bank Limited board approved offer-for-sale parameters for subsidiary HDB Financial Services public market listing alongside measured semi-urban and rural branch network additions. Management reiterated that maturing branches historically deliver higher retail term and CASA deposit productivity while unlocking subsidiary capital value.",
+        "source": "Mint",
+        "source_url": "https://www.livemint.com/companies/hdfcbank-hdbfs-ipo"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-hdfc-03",
+          "title": "State Bank of India treasury gains lift quarterly profit",
+          "content": "State Bank of India reported stronger treasury mark-to-market gains and public sector infrastructure credit demand during the fiscal third quarter.",
+          "source": "Business Standard",
+          "source_url": "https://www.business-standard.com/sbi-treasury"
+        }
+      ]
+    },
+    {
+      "id": "Q16",
+      "symbol": "HDFCBANK.NS",
+      "query": "HDFC Bank RBI liquidity CRR cut treasury yield impact",
+      "relevant_doc": {
+        "document_id": "gold-hdfc-04",
+        "title": "HDFC Bank benefits from RBI systemic liquidity easing on wholesale funding costs",
+        "content": "HDFC Bank Limited incremental wholesale borrowing spreads and certificate-of-deposit yields eased following Reserve Bank of India durable liquidity injections and CRR relaxation. Analysts noted easing short-term money market rates support cost-of-funds stabilization, treasury mark-to-market gains, and medium-term return on assets.",
+        "source": "Economic Times",
+        "source_url": "https://economictimes.indiatimes.com/markets/hdfcbank-rbi-liquidity"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-hdfc-04",
+          "title": "List of Private Sector Banks in India 2026",
+          "content": "Complete table directory of private commercial banks IFSC codes, customer service toll-free telephone numbers, MICR directories, and branch locator search pages across Indian cities.",
+          "source": "Finance Directory",
+          "source_url": "https://example.com/banks-directory"
+        }
+      ]
+    },
+    {
+      "id": "Q17",
+      "symbol": "INFY.NS",
+      "query": "Infosys large deal TCV FY26 constant currency revenue guidance",
+      "relevant_doc": {
+        "document_id": "gold-infy-01",
+        "title": "Infosys raises FY constant currency revenue guidance on USD 2.5B large deal TCV",
+        "content": "Infosys Limited lifted its full-year constant currency revenue growth guidance after booking USD 2.5 billion in large deal total contract value, with over half consisting of net-new mandates. Discretionary client spending improved in North America financial services, retail, and European manufacturing modernization engagements.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/technology/infosys-raises-guidance"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-infy-01",
+          "title": "Wipro appoints new Europe chief executive",
+          "content": "Wipro Limited announced regional executive leadership appointments and consulting go-to-market restructuring across continental Europe delivery centers.",
+          "source": "Mint",
+          "source_url": "https://www.livemint.com/wipro-europe"
+        }
+      ]
+    },
+    {
+      "id": "Q18",
+      "symbol": "INFY.NS",
+      "query": "Infosys EBIT operating margin attrition Project Maximus utilization",
+      "relevant_doc": {
+        "document_id": "gold-infy-02",
+        "title": "Infosys sustains 21% operating margin via Project Maximus value-based pricing",
+        "content": "Infosys Limited sustained operating EBIT margins above 21 percent in its quarterly financial filing, supported by Project Maximus value-based pricing levers, delivery pyramid optimization, and higher employee utilization excluding trainees. Subcontractor expenses declined as trailing twelve-month attrition stabilized at healthy industry ranges.",
+        "source": "NSE Filings",
+        "source_url": "https://www.nseindia.com/filings/infosys-margin-maximus"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-infy-02",
+          "title": "TCS wins UK pension administration contract",
+          "content": "Tata Consultancy Services expanded UK public sector pension platform administration operations with long-term annuity revenue visibility and cloud hosting.",
+          "source": "Business Standard",
+          "source_url": "https://www.business-standard.com/tcs-uk-contract"
+        }
+      ]
+    },
+    {
+      "id": "Q19",
+      "symbol": "INFY.NS",
+      "query": "Infosys Topaz generative AI enterprise deployments revenue pipeline",
+      "relevant_doc": {
+        "document_id": "gold-infy-03",
+        "title": "Infosys scales Topaz generative AI client programs across manufacturing and retail",
+        "content": "Infosys Limited reported expanding production rollouts of Infosys Topaz generative AI agents integrated directly into SAP cloud ERP and enterprise data platform modernization contracts. Management noted AI engineering engagements are pulling through larger core cloud migration budgets and raising annualized revenue per strategic client cohort.",
+        "source": "Economic Times",
+        "source_url": "https://economictimes.indiatimes.com/tech/infosys-topaz-ai"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-infy-03",
+          "title": "IT Engineering Software Jobs Directory India",
+          "content": "Browse open software developer, cloud engineer, freshers interview tips, salary survey guides, and campus placement career listings directory across Indian IT parks.",
+          "source": "Career Directory",
+          "source_url": "https://example.com/it-jobs-directory"
+        }
+      ]
+    },
+    {
+      "id": "Q20",
+      "symbol": "INFY.NS",
+      "query": "Infosys dividend payout free cash flow conversion ADR shareholder return",
+      "relevant_doc": {
+        "document_id": "gold-infy-04",
+        "title": "Infosys maintains 85% free cash flow capital return policy with interim dividend",
+        "content": "Infosys Limited declared an interim equity and ADR shareholder dividend underpinned by over 100 percent free cash flow conversion to net profit and a debt-free cash balance sheet. Management reiterated its multi-year capital allocation policy returning roughly 85 percent of cumulative free cash flow via dividends and buybacks.",
+        "source": "BSE India",
+        "source_url": "https://www.bseindia.com/filings/infosys-dividend"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-infy-04",
+          "title": "HCLTech Software licensing revenue seasonal spike",
+          "content": "HCL Technologies reported seasonal enterprise software license renewals boosting Q3 EBIT margin performance alongside steady engineering services wins.",
+          "source": "Reuters",
+          "source_url": "https://www.reuters.com/technology/hcltech-q3"
+        }
+      ]
+    },
+    {
+      "id": "Q21",
+      "symbol": "TCS.NS",
+      "query": "TCS total contract value order book BFSI North America recovery",
+      "relevant_doc": {
+        "document_id": "gold-tcs-01",
+        "title": "TCS reports USD 10.2B order book as North America BFSI discretionary spend stabilizes",
+        "content": "Tata Consultancy Services Limited cited early signs of discretionary technology spend stabilization in US banking and financial services alongside USD 10.2 billion in quarterly total contract value order bookings. Short-cycle transformation deal conversion improved while regional pipeline velocity strengthened across capital markets clients.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/technology/tcs-order-book-bfsi"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tcs-01",
+          "title": "Infosys expands Munich AI lab",
+          "content": "Infosys Limited inaugurated an enterprise cloud and artificial intelligence co-innovation studio in Munich Germany supporting European automotive engineering clients.",
+          "source": "Mint",
+          "source_url": "https://www.livemint.com/infosys-munich"
+        }
+      ]
+    },
+    {
+      "id": "Q22",
+      "symbol": "TCS.NS",
+      "query": "TCS operating margin BSNL 4G rollout taper profitability",
+      "relevant_doc": {
+        "document_id": "gold-tcs-02",
+        "title": "TCS operating margin approaches 24.5% as BSNL hardware rollout peaks",
+        "content": "Tata Consultancy Services Limited operating margin improved sequentially toward 24.5 percent as lower-margin domestic BSNL telecom equipment integration phased down and core high-margin consulting plus managed services mix strengthened. Disciplined utilization and pyramid management cushioned annual wage increment costs.",
+        "source": "Business Standard",
+        "source_url": "https://www.business-standard.com/companies/tcs-margin-bsnl"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tcs-02",
+          "title": "Tech Mahindra turnaround margin roadmap",
+          "content": "Tech Mahindra detailed Project Fortius multi-year EBIT margin recovery milestones across European telecom and enterprise software verticals.",
+          "source": "Economic Times",
+          "source_url": "https://economictimes.indiatimes.com/techm-fortius"
+        }
+      ]
+    },
+    {
+      "id": "Q23",
+      "symbol": "TCS.NS",
+      "query": "TCS AI Cloud mainframe modernization European retail contract",
+      "relevant_doc": {
+        "document_id": "gold-tcs-03",
+        "title": "TCS secures multi-year European retail cloud and AI transformation mandate",
+        "content": "Tata Consultancy Services Limited signed a multi-year digital core mainframe-to-cloud modernization contract with a major European retail enterprise, boosting continental Europe order book visibility. The engagement consolidates merchandising supply chain analytics and generative AI inventory forecasting onto hyperscaler infrastructure.",
+        "source": "NSE Filings",
+        "source_url": "https://www.nseindia.com/filings/tcs-europe-retail-deal"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tcs-03",
+          "title": "Changelog v1.9 Platform Release Notes",
+          "content": "Internal developer release notes describing SQL schema updates, Poetry and uv dependency upgrades, bugfixes, and CI lint checks for platform engineering teams.",
+          "source": "Internal Docs",
+          "source_url": "https://example.com/release-notes"
+        }
+      ]
+    },
+    {
+      "id": "Q24",
+      "symbol": "TCS.NS",
+      "query": "TCS dividend headcount utilization attrition rate Q3",
+      "relevant_doc": {
+        "document_id": "gold-tcs-04",
+        "title": "TCS LTM attrition eases to 13% alongside special dividend payout",
+        "content": "Tata Consultancy Services Limited declared a special cash dividend to shareholders backed by strong free cash flow conversion and reported moderating trailing-twelve-month IT services attrition near 13 percent. Workforce campus hiring and delivery pyramid utilization remained well-balanced in line with medium-term demand visibility.",
+        "source": "Mint",
+        "source_url": "https://www.livemint.com/companies/tcs-dividend-attrition"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tcs-04",
+          "title": "NIFTY IT Index Constituents Weightage Table",
+          "content": "Index weightage directory table listing NIFTY IT constituent stocks, free float market capitalization shares, dividend yields, and periodic index rebalancing rules.",
+          "source": "Index Directory",
+          "source_url": "https://example.com/nifty-it-table"
+        }
+      ]
+    },
+    {
+      "id": "Q25",
+      "symbol": "AAPL",
+      "query": "Apple Services revenue gross margin App Store recurring growth",
+      "relevant_doc": {
+        "document_id": "gold-aapl-01",
+        "title": "Apple Inc. Services hits record high lifting consolidated gross margin past 46%",
+        "content": "Apple Inc. posted all-time record quarterly Services segment revenue driven by paid iCloud storage, AppleCare warranties, licensing fees, and App Store digital ecosystem subscriptions. Higher recurring Services revenue mix expanded consolidated company gross margin above 46 percent while generating highly resilient operating cash flows.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/technology/apple-services-margin"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-aapl-01",
+          "title": "Best Phone Cases and Screen Protectors Buying Guide",
+          "content": "Compare mobile phone protective cases, tempered glass screen protectors, wireless charging pads, MagSafe wallets, and retail coupon promo codes in our consumer accessories catalog.",
+          "source": "Gadget Reviews",
+          "source_url": "https://example.com/shop/phone-cases"
+        }
+      ]
+    },
+    {
+      "id": "Q26",
+      "symbol": "AAPL",
+      "query": "Apple iPhone Greater China installed base Apple Intelligence upgrade cycle",
+      "relevant_doc": {
+        "document_id": "gold-aapl-02",
+        "title": "Apple installed base crosses 2.35 billion devices amid Apple Intelligence rollout",
+        "content": "Apple Inc. disclosed in its quarterly SEC Form 10-Q filing that active installed hardware devices exceeded 2.35 billion globally, supporting recurring Services monetization and multi-quarter iPhone replacement upgrade cycles across North America, Europe, and emerging markets despite macro competition in Greater China.",
+        "source": "SEC EDGAR",
+        "source_url": "https://www.sec.gov/Archives/edgar/data/320193/aapl-10q"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-aapl-02",
+          "title": "Samsung Galaxy S25 camera hands-on review",
+          "content": "Smartphone camera low-light comparison, optical zoom test samples, battery screen-on timing benchmarks, and Android display brightness ratings for flagship consumer handsets.",
+          "source": "Tech Blog",
+          "source_url": "https://example.com/galaxy-camera-review"
+        }
+      ]
+    },
+    {
+      "id": "Q27",
+      "symbol": "AAPL",
+      "query": "Apple India manufacturing supply chain Foxconn export share",
+      "relevant_doc": {
+        "document_id": "gold-aapl-03",
+        "title": "Apple deepens India iPhone assembly footprint to diversify supply chain risk",
+        "content": "Apple Inc. expanded iPhone assembly capacity through contract manufacturing partners across southern India, meaningfully lifting India-built export shipments as a percentage of global hardware volume. The geographic manufacturing diversification strategy mitigates tariff exposure and reduces single-region geopolitical supply concentration risk.",
+        "source": "Bloomberg",
+        "source_url": "https://www.bloomberg.com/news/apple-india-supply-chain"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-aapl-03",
+          "title": "S&P 500 Top Market Cap Companies List",
+          "content": "Static directory table of S&P 500 constituents sorted by market capitalization, dividend payout date, price-to-earnings ratio, and New York exchange ticker symbols.",
+          "source": "Market Directory",
+          "source_url": "https://example.com/sp500-directory"
+        }
+      ]
+    },
+    {
+      "id": "Q28",
+      "symbol": "AAPL",
+      "query": "Apple share buyback authorization net cash neutral balance sheet",
+      "relevant_doc": {
+        "document_id": "gold-aapl-04",
+        "title": "Apple extends USD 100B+ share repurchase authorization backed by operating cash flow",
+        "content": "Apple Inc. authorized additional multi-year common stock share buybacks supported by over USD 100 billion in annual operating cash flow generation and disciplined capital expenditure intensity. Management reaffirmed steady progress toward its net-cash neutral balance-sheet target while raising the quarterly shareholder cash dividend.",
+        "source": "Wall Street Journal",
+        "source_url": "https://www.wsj.com/articles/apple-buyback-capital"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-aapl-04",
+          "title": "Microsoft Azure AI cloud capital spending jumps",
+          "content": "Microsoft Corporation raised cloud infrastructure capital expenditures to expand Azure AI data center capacity across North America and Europe for Copilot workloads.",
+          "source": "CNBC",
+          "source_url": "https://www.cnbc.com/microsoft-azure-capex"
+        }
+      ]
+    },
+    {
+      "id": "Q29",
+      "symbol": "TSLA",
+      "query": "Tesla Energy Generation Storage Megapack gross margin deployment",
+      "relevant_doc": {
+        "document_id": "gold-tsla-01",
+        "title": "Tesla Energy Storage Megapack deployments surge to record gross profit",
+        "content": "Tesla, Inc. reported record Gigawatt-hour Megapack grid-scale energy storage deployments, lifting Energy Generation and Storage segment gross profit and revenue to an all-time quarterly high. Utility-scale battery backlog and Lathrop Megafactory operating leverage provided structurally higher margins than core automotive sales.",
+        "source": "Reuters",
+        "source_url": "https://www.reuters.com/business/autos-transportation/tesla-megapack"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tsla-01",
+          "title": "Best EV Home Charger Wallbox Accessories 2026",
+          "content": "Consumer shopping guide comparing Level 2 garage EV wallbox chargers, NEMA outlet installation costs, cable lengths, and holiday discount promo codes for car owners.",
+          "source": "Consumer Auto",
+          "source_url": "https://example.com/shop/ev-wallbox"
+        }
+      ]
+    },
+    {
+      "id": "Q30",
+      "symbol": "TSLA",
+      "query": "Tesla automotive gross margin ex-regulatory credits average selling price",
+      "relevant_doc": {
+        "document_id": "gold-tsla-02",
+        "title": "Tesla SEC 10-K details automotive cost-per-vehicle reduction vs financing incentives",
+        "content": "Tesla, Inc. disclosed lower lithium-ion battery raw material, inbound freight, and gigafactory unit manufacturing cost per vehicle in its annual SEC Form 10-K filing. Those per-unit production efficiencies partially offset promotional financing subsidies and lower average selling prices across core Model 3 and Model Y trims ex-credits.",
+        "source": "SEC EDGAR",
+        "source_url": "https://www.sec.gov/Archives/edgar/data/1318605/tsla-10k"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tsla-02",
+          "title": "Rivian and Lucid quarterly delivery volume comparison",
+          "content": "Rivian Automotive updated annual electric vehicle delivery volume guidance alongside cost-down engineering milestones for its Normal Illinois assembly plant.",
+          "source": "Bloomberg",
+          "source_url": "https://www.bloomberg.com/news/rivian-deliveries"
+        }
+      ]
+    },
+    {
+      "id": "Q31",
+      "symbol": "TSLA",
+      "query": "Tesla Full Self-Driving FSD v13 unsupervised robotaxi regulatory approval",
+      "relevant_doc": {
+        "document_id": "gold-tsla-03",
+        "title": "Tesla outlines autonomous ride-hailing pilot and FSD neural network compute spend",
+        "content": "Tesla, Inc. detailed Austin unsupervised Full Self-Driving validation milestones, deferred software revenue recognition schedules, and Cortex neural-network AI training cluster investments on its quarterly earnings conference call. Management highlighted regulatory safety data milestones required for commercial ride-hailing expansion.",
+        "source": "Financial Times",
+        "source_url": "https://www.ft.com/content/tesla-fsd-robotaxi"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tsla-03",
+          "title": "Electric Vehicle Tax Credit Eligibility Directory",
+          "content": "Complete table directory of electric vehicle models eligible for federal and state rebate programs, MSRP caps, and household income eligibility guidelines.",
+          "source": "Policy Directory",
+          "source_url": "https://example.com/ev-tax-credit-directory"
+        }
+      ]
+    },
+    {
+      "id": "Q32",
+      "symbol": "TSLA",
+      "query": "Tesla Shanghai Megafactory capex free cash flow automotive inventory",
+      "relevant_doc": {
+        "document_id": "gold-tsla-04",
+        "title": "Tesla ramps Shanghai Megafactory production alongside disciplined capex",
+        "content": "Tesla, Inc. initiated volume Megapack production at its Shanghai Megafactory while keeping quarterly capital expenditures disciplined and ending the fiscal period with substantial unrestricted cash and investments. Management noted strong operating cash flow conversion and normalized global finished-vehicle inventory days.",
+        "source": "Bloomberg",
+        "source_url": "https://www.bloomberg.com/news/tesla-shanghai-megafactory"
+      },
+      "trap_docs": [
+        {
+          "document_id": "trap-tsla-04",
+          "title": "BYD overseas hybrid vehicle exports rise in Q3",
+          "content": "BYD Company expanded plug-in hybrid and passenger electric vehicle shipments across Southeast Asia, Brazil, and European dealership networks during the quarter.",
+          "source": "Reuters",
+          "source_url": "https://www.reuters.com/business/byd-exports"
+        }
+      ]
+    }
+  ]
+}

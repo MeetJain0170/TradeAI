@@ -1,0 +1,85 @@
+{
+  "name": "TradeAI - Nightly Multi-Agent Audit & Reflection Summary",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 22 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "cron-nightly-reflection",
+      "name": "Nightly 22:30 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/runs/RELIANCE.NS?limit=10' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "fetch-recent-agent-runs",
+      "name": "Fetch Recent Agent Runs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const runs = $input.all().map(x => x.json);\nconst vetoes = runs.filter(r => r.risk_approved === false).length;\nreturn [{ json: { checked_at: new Date().toISOString(), run_count: runs.length, veto_count: vetoes, note: 'Audit snapshot for ReflectionAgent review; read-only.' } }];"
+      },
+      "id": "summarize-reflection-audit",
+      "name": "Summarize Veto & Decision Drift",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [740, 300]
+    }
+  ],
+  "connections": {
+    "Nightly 22:30 Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Recent Agent Runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Recent Agent Runs": {
+      "main": [
+        [
+          {
+            "node": "Summarize Veto & Decision Drift",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "tradeaiRole": "Nightly audit summary of persisted agent runs and RiskEngine vetoes."
+  }
+}

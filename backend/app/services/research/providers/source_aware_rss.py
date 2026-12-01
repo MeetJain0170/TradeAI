@@ -115,6 +115,8 @@ class SourceAwareRSSProvider(NewsProvider):
                     content=description or title,
                     source=source,
                     source_url=link,
+                    canonical_url=None,
+                    discovery_url=link,
                     symbol=None,
                     retrieved_at=now,
                     published_at=pub,
@@ -125,6 +127,8 @@ class SourceAwareRSSProvider(NewsProvider):
                         "source_tier": source_tier(source, authority_url),
                         "source_primary": is_primary(source, authority_url),
                         "publisher_url": publisher_url,
+                        "discovery_url": link,
+                        "canonical_url": None,
                     },
                 )
             )

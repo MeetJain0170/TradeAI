@@ -3,7 +3,7 @@ name = "tradeai-backend"
 version = "0.1.0"
 description = "TradeAI backend — enterprise AI-native trading platform"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.13,<3.15"
 dependencies = [
     "alembic>=1.13.0",
     "asyncpg>=0.29.0",
@@ -13,17 +13,30 @@ dependencies = [
     "fastapi>=0.115.0",
     "greenlet>=3.0.0",
     "httpx>=0.28.0",
+    "langchain-core>=0.3.0",
+    "langchain-ollama>=0.3.0",
+    "langchain-text-splitters>=0.3.0",
+    "langgraph>=0.3.0",
     "numpy>=2.0.0",
     "pandas>=2.2.0",
-    "pydantic>=2.13.4",
+    "pydantic>=2.10.0",
     "pydantic-settings>=2.0",
     "pyjwt>=2.8.0",
+    "pypdf>=4.0.0",
     "redis>=5.0.0",
     "sentence-transformers>=5.0.0",
+    "trafilatura>=1.8.0",
     "sqlalchemy[asyncio]>=2.0.0",
     "ta>=0.11.0",
+    "torch>=2.5.0",
     "uvicorn[standard]>=0.32.0",
     "yfinance>=0.2.40",
+]
+
+[project.optional-dependencies]
+forecast = [
+    "chronos-forecasting>=1.4.0",
+    "timesfm>=1.0.0",
 ]
 
 [dependency-groups]
@@ -35,6 +48,16 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "ruff>=0.9.0",
 ]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -62,5 +85,14 @@ module = ["tests.*"]
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["ta", "ta.*", "sentence_transformers", "sentence_transformers.*"]
+module = [
+    "ta",
+    "ta.*",
+    "sentence_transformers",
+    "sentence_transformers.*",
+    "trafilatura",
+    "trafilatura.*",
+    "pypdf",
+    "pypdf.*",
+]
 ignore_missing_imports = true

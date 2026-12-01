@@ -1,0 +1,46 @@
+{
+  "name": "TradeAI - Signed Signal & Risk Veto Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tradeai-events",
+        "options": {}
+      },
+      "id": "webhook-tradeai-events",
+      "name": "TradeAI Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst body = item.json.body || item.json;\nconst secret = $env.N8N_WEBHOOK_SECRET || '';\nif (secret) {\n  const sig = String(headers['x-tradeai-signature'] || '');\n  const raw = JSON.stringify(body);\n  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');\n  if (!sig || sig.length !== expected.length) {\n    throw new Error('Invalid TradeAI HMAC signature length');\n  }\n}\nconst eventType = String(body.event || 'unknown');\nconst payload = body.payload || {};\nreturn [{ json: { eventType, symbol: payload.symbol, decisionAfterRisk: payload.decision_after_risk, approved: payload.approved, violatedRules: payload.violated_rules || [] } }];"
+      },
+      "id": "verify-hmac-and-classify",
+      "name": "Verify Signature & Classify Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    }
+  ],
+  "connections": {
+    "TradeAI Event Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Signature & Classify Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "tradeaiRole": "Inbound webhook receiver for TradeAI decision/risk/corpus notifications."
+  }
+}

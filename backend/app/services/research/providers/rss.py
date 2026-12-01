@@ -67,11 +67,16 @@ class RSSNewsProvider(NewsProvider):
                     content=description or title,
                     source=source,
                     source_url=link,
+                    canonical_url=None,
+                    discovery_url=link,
                     symbol=symbol,
                     company=company,
                     published_at=pub,
                     retrieved_at=now,
-                    metadata={"provider": "google_news_rss"},
+                    metadata={
+                        "provider": "google_news_rss",
+                        "discovery_url": link,
+                    },
                 )
             )
         return articles

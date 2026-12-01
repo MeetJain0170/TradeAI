@@ -11,7 +11,8 @@ from app.services.research.source_registry import (
 
 
 def test_source_registry_prefers_primary_sources():
-    assert source_tier("NSE", "https://www.nseindia.com/example") == 1
+    # Tier 0 marks official exchanges/regulators, which outrank every publisher.
+    assert source_tier("NSE", "https://www.nseindia.com/example") == 0
     assert is_primary("NSE", "https://www.nseindia.com/example")
     assert source_quality("NSE", "https://www.nseindia.com/example", "IN") > 0.95
 

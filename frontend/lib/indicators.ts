@@ -1,739 +1,422 @@
-/**
- * Technical indicators calculated from real OHLCV data.
- *
- * PURE calculations only.
- * No API calls.
- * No fabricated market data.
- */
+import type { IndicatorsResponse } from "@/lib/api";
 
-export type OHLCVInput = {
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
+export type IndicatorId =
+  | "ema9"
+  | "ema20"
+  | "ema50"
+  | "ema200"
+  | "sma20"
+  | "sma50"
+  | "sma200"
+  | "bollinger"
+  | "bollingerWidth"
+  | "bollingerPercent"
+  | "atr"
+  | "atrPercent"
+  | "rsi"
+  | "macd"
+  | "stochastic"
+  | "williamsR"
+  | "roc"
+  | "cci"
+  | "adx"
+  | "vwap"
+  | "obv"
+  | "mfi"
+  | "volumeSma20"
+  | "return1"
+  | "return5"
+  | "return20"
+  | "highLowRange"
+  | "highLowRangePct"
+  | "rollingMean20"
+  | "rollingStd20"
+  | "rollingVolatility20"
+  | "zScore20"
+  | "ichimoku"
+  | "volumeProfile";
+
+export type IndicatorCategory =
+  | "Trend"
+  | "Momentum"
+  | "Volatility"
+  | "Trend Strength"
+  | "Volume"
+  | "Returns / Price"
+  | "Statistics";
+
+export type IndicatorLineSpec = {
+  key: string;
+  color: string;
+  lineWidth?: 1 | 2 | 3 | 4;
+  lineStyle?: 0 | 1 | 2 | 3; // Solid, Dotted, Dashed, LargeDashed
+  title?: string;
 };
 
-/* ============================================================
-   EMA
-   ============================================================ */
-
-export function computeEMASeries(
-  values: number[],
-  period: number,
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(values.length).fill(null);
-
-  if (period <= 0 || values.length < period) {
-    return result;
-  }
-
-  const multiplier = 2 / (period + 1);
-
-  let sma = 0;
-
-  for (let i = 0; i < period; i++) {
-    sma += values[i];
-  }
-
-  sma /= period;
-
-  result[period - 1] = sma;
-
-  let previous = sma;
-
-  for (let i = period; i < values.length; i++) {
-    const ema =
-      values[i] * multiplier +
-      previous * (1 - multiplier);
-
-    result[i] = ema;
-    previous = ema;
-  }
-
-  return result;
-}
-
-export function latestEMA(
-  values: number[],
-  period: number,
-): number | null {
-  const series = computeEMASeries(values, period);
-
-  for (let i = series.length - 1; i >= 0; i--) {
-    const value = series[i];
-
-    if (value !== null) {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-/* ============================================================
-   SMA
-   ============================================================ */
-
-export function computeSMASeries(
-  values: number[],
-  period: number,
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(values.length).fill(null);
-
-  if (period <= 0 || values.length < period) {
-    return result;
-  }
-
-  let sum = 0;
-
-  for (let i = 0; i < values.length; i++) {
-    sum += values[i];
-
-    if (i >= period) {
-      sum -= values[i - period];
-    }
-
-    if (i >= period - 1) {
-      result[i] = sum / period;
-    }
-  }
-
-  return result;
-}
-
-export function latestSMA(
-  values: number[],
-  period: number,
-): number | null {
-  const series = computeSMASeries(values, period);
-
-  for (let i = series.length - 1; i >= 0; i--) {
-    const value = series[i];
-
-    if (value !== null) {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-/* ============================================================
-   RSI
-   ============================================================ */
-
-export function computeRSISeries(
-  closes: number[],
-  period = 14,
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(closes.length).fill(null);
-
-  if (period <= 0 || closes.length <= period) {
-    return result;
-  }
-
-  let gainSum = 0;
-  let lossSum = 0;
-
-  for (let i = 1; i <= period; i++) {
-    const change = closes[i] - closes[i - 1];
-
-    if (change >= 0) {
-      gainSum += change;
-    } else {
-      lossSum -= change;
-    }
-  }
-
-  let averageGain = gainSum / period;
-  let averageLoss = lossSum / period;
-
-  result[period] =
-    averageLoss === 0
-      ? 100
-      : 100 -
-        100 / (1 + averageGain / averageLoss);
-
-  for (let i = period + 1; i < closes.length; i++) {
-    const change = closes[i] - closes[i - 1];
-
-    const gain = change > 0 ? change : 0;
-    const loss = change < 0 ? -change : 0;
-
-    averageGain =
-      (averageGain * (period - 1) + gain) / period;
-
-    averageLoss =
-      (averageLoss * (period - 1) + loss) / period;
-
-    result[i] =
-      averageLoss === 0
-        ? 100
-        : 100 -
-          100 / (1 + averageGain / averageLoss);
-  }
-
-  return result;
-}
-
-export function latestRSI(
-  closes: number[],
-  period = 14,
-): number | null {
-  const series = computeRSISeries(closes, period);
-
-  for (let i = series.length - 1; i >= 0; i--) {
-    const value = series[i];
-
-    if (value !== null) {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-/* ============================================================
-   MACD
-   ============================================================ */
-
-export type MACDPoint = {
-  macd: number | null;
-  signal: number | null;
-  histogram: number | null;
+export type IndicatorDefinition = {
+  id: IndicatorId;
+  label: string;
+  description: string;
+  category: IndicatorCategory;
+  overlay: boolean;
+  series: IndicatorLineSpec[];
+  referenceLines?: number[];
 };
 
-export function computeMACDSeries(
-  closes: number[],
-  fast = 12,
-  slow = 26,
-  signalPeriod = 9,
-): MACDPoint[] {
-  const result: MACDPoint[] = closes.map(() => ({
-    macd: null,
-    signal: null,
-    histogram: null,
-  }));
+export const INDICATOR_CATEGORIES: IndicatorCategory[] = [
+  "Trend",
+  "Momentum",
+  "Volatility",
+  "Trend Strength",
+  "Volume",
+  "Returns / Price",
+  "Statistics",
+];
 
-  if (
-    closes.length === 0 ||
-    fast <= 0 ||
-    slow <= 0 ||
-    signalPeriod <= 0
-  ) {
-    return result;
+export const INDICATORS: IndicatorDefinition[] = [
+  // Trend overlays
+  {
+    id: "ema9",
+    label: "EMA 9",
+    description: "9-period exponential moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "EMA9", color: "#d49b38", lineWidth: 1, title: "EMA9" }],
+  },
+  {
+    id: "ema20",
+    label: "EMA 20",
+    description: "20-period exponential moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "EMA20", color: "#d4825a", lineWidth: 2, title: "EMA20" }],
+  },
+  {
+    id: "ema50",
+    label: "EMA 50",
+    description: "50-period exponential moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "EMA50", color: "#52a472", lineWidth: 2, title: "EMA50" }],
+  },
+  {
+    id: "ema200",
+    label: "EMA 200",
+    description: "200-period exponential moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "EMA200", color: "#cf5656", lineWidth: 2, title: "EMA200" }],
+  },
+  {
+    id: "sma20",
+    label: "SMA 20",
+    description: "20-period simple moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "SMA20", color: "#c49a6c", lineWidth: 1, lineStyle: 2, title: "SMA20" }],
+  },
+  {
+    id: "sma50",
+    label: "SMA 50",
+    description: "50-period simple moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "SMA50", color: "#7aa88a", lineWidth: 1, lineStyle: 2, title: "SMA50" }],
+  },
+  {
+    id: "sma200",
+    label: "SMA 200",
+    description: "200-period simple moving average",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "SMA200", color: "#b86b6b", lineWidth: 2, lineStyle: 2, title: "SMA200" }],
+  },
+  {
+    id: "ichimoku",
+    label: "Ichimoku Cloud",
+    description: "Conversion, Base, Leading Span A & B",
+    category: "Trend",
+    overlay: true,
+    series: [
+      { key: "ICHIMOKU_CONVERSION", color: "#d4825a", lineWidth: 1, title: "Tenkan" },
+      { key: "ICHIMOKU_BASE", color: "#cf5656", lineWidth: 1, title: "Kijun" },
+      { key: "ICHIMOKU_SPAN_A", color: "#52a472", lineWidth: 1, lineStyle: 2, title: "Span A" },
+      { key: "ICHIMOKU_SPAN_B", color: "#988f82", lineWidth: 1, lineStyle: 2, title: "Span B" },
+    ],
+  },
+
+  // Volatility overlays & panels
+  {
+    id: "bollinger",
+    label: "Bollinger Bands",
+    description: "20-period ±2σ volatility bands",
+    category: "Volatility",
+    overlay: true,
+    series: [
+      { key: "BB_UPPER", color: "#d4825a", lineWidth: 1, lineStyle: 2, title: "BB Upper" },
+      { key: "BB_MIDDLE", color: "#988f82", lineWidth: 1, title: "BB Mid" },
+      { key: "BB_LOWER", color: "#52a472", lineWidth: 1, lineStyle: 2, title: "BB Lower" },
+    ],
+  },
+  {
+    id: "bollingerWidth",
+    label: "Bollinger Width",
+    description: "Band spread as % of middle band",
+    category: "Volatility",
+    overlay: false,
+    series: [{ key: "BB_WIDTH", color: "#d4825a", lineWidth: 2, title: "BB Width" }],
+  },
+  {
+    id: "bollingerPercent",
+    label: "Bollinger %B",
+    description: "Price position within Bollinger Bands",
+    category: "Volatility",
+    overlay: false,
+    series: [{ key: "BB_PERCENT", color: "#52a472", lineWidth: 2, title: "%B" }],
+    referenceLines: [0, 1],
+  },
+  {
+    id: "atr",
+    label: "ATR 14",
+    description: "14-period Average True Range",
+    category: "Volatility",
+    overlay: false,
+    series: [{ key: "ATR14", color: "#d49b38", lineWidth: 2, title: "ATR14" }],
+  },
+  {
+    id: "atrPercent",
+    label: "ATR %",
+    description: "ATR as percentage of closing price",
+    category: "Volatility",
+    overlay: false,
+    series: [{ key: "ATR_PERCENT", color: "#d4825a", lineWidth: 2, title: "ATR%" }],
+  },
+
+  // Momentum panels
+  {
+    id: "rsi",
+    label: "RSI 14",
+    description: "14-period Relative Strength Index (30 / 70)",
+    category: "Momentum",
+    overlay: false,
+    series: [{ key: "RSI14", color: "#d4825a", lineWidth: 2, title: "RSI14" }],
+    referenceLines: [30, 70],
+  },
+  {
+    id: "macd",
+    label: "MACD",
+    description: "MACD line, signal line, and histogram",
+    category: "Momentum",
+    overlay: false,
+    series: [
+      { key: "MACD", color: "#52a472", lineWidth: 2, title: "MACD" },
+      { key: "MACD_SIGNAL", color: "#d4825a", lineWidth: 1, title: "Signal" },
+      { key: "MACD_HISTOGRAM", color: "#988f82", lineWidth: 1, lineStyle: 1, title: "Hist" },
+    ],
+    referenceLines: [0],
+  },
+  {
+    id: "stochastic",
+    label: "Stochastic",
+    description: "Stochastic Oscillator %K and %D",
+    category: "Momentum",
+    overlay: false,
+    series: [
+      { key: "STOCH_K", color: "#52a472", lineWidth: 2, title: "%K" },
+      { key: "STOCH_D", color: "#cf5656", lineWidth: 1, title: "%D" },
+    ],
+    referenceLines: [20, 80],
+  },
+  {
+    id: "williamsR",
+    label: "Williams %R",
+    description: "14-period momentum oscillator (-80 / -20)",
+    category: "Momentum",
+    overlay: false,
+    series: [{ key: "WILLIAMS_R", color: "#d49b38", lineWidth: 2, title: "%R" }],
+    referenceLines: [-80, -20],
+  },
+  {
+    id: "roc",
+    label: "ROC 12",
+    description: "12-period Rate of Change (%)",
+    category: "Momentum",
+    overlay: false,
+    series: [{ key: "ROC", color: "#52a472", lineWidth: 2, title: "ROC" }],
+    referenceLines: [0],
+  },
+  {
+    id: "cci",
+    label: "CCI 20",
+    description: "20-period Commodity Channel Index",
+    category: "Momentum",
+    overlay: false,
+    series: [{ key: "CCI20", color: "#d4825a", lineWidth: 2, title: "CCI20" }],
+    referenceLines: [-100, 100],
+  },
+
+  // Trend Strength
+  {
+    id: "adx",
+    label: "ADX 14",
+    description: "Average Directional Index (+DI / -DI)",
+    category: "Trend Strength",
+    overlay: false,
+    series: [
+      { key: "ADX14", color: "#d49b38", lineWidth: 2, title: "ADX" },
+      { key: "ADX_POSITIVE", color: "#52a472", lineWidth: 1, title: "+DI" },
+      { key: "ADX_NEGATIVE", color: "#cf5656", lineWidth: 1, title: "-DI" },
+    ],
+    referenceLines: [25],
+  },
+
+  // Volume
+  {
+    id: "vwap",
+    label: "VWAP",
+    description: "Volume Weighted Average Price",
+    category: "Volume",
+    overlay: true,
+    series: [{ key: "VWAP", color: "#d49b38", lineWidth: 2, title: "VWAP" }],
+  },
+  {
+    id: "volumeProfile",
+    label: "Volume Profile",
+    description: "Point of Control, Value Area High & Low",
+    category: "Volume",
+    overlay: true,
+    series: [
+      { key: "VP_POC", color: "#d4825a", lineWidth: 2, title: "POC" },
+      { key: "VP_VAH", color: "#52a472", lineWidth: 1, lineStyle: 2, title: "VAH" },
+      { key: "VP_VAL", color: "#cf5656", lineWidth: 1, lineStyle: 2, title: "VAL" },
+    ],
+  },
+  {
+    id: "obv",
+    label: "OBV",
+    description: "On-Balance Volume cumulative flow",
+    category: "Volume",
+    overlay: false,
+    series: [{ key: "OBV", color: "#52a472", lineWidth: 2, title: "OBV" }],
+  },
+  {
+    id: "mfi",
+    label: "MFI 14",
+    description: "14-period Money Flow Index (20 / 80)",
+    category: "Volume",
+    overlay: false,
+    series: [{ key: "MFI14", color: "#d4825a", lineWidth: 2, title: "MFI14" }],
+    referenceLines: [20, 80],
+  },
+  {
+    id: "volumeSma20",
+    label: "Volume SMA 20",
+    description: "20-period average traded volume",
+    category: "Volume",
+    overlay: false,
+    series: [{ key: "VOLUME_SMA20", color: "#988f82", lineWidth: 2, title: "Vol SMA20" }],
+  },
+
+  // Returns / Price
+  {
+    id: "return1",
+    label: "1-Bar Return",
+    description: "Single-bar percentage return",
+    category: "Returns / Price",
+    overlay: false,
+    series: [{ key: "RETURN_1", color: "#52a472", lineWidth: 2, title: "Ret 1" }],
+    referenceLines: [0],
+  },
+  {
+    id: "return5",
+    label: "5-Bar Return",
+    description: "5-period rolling return",
+    category: "Returns / Price",
+    overlay: false,
+    series: [{ key: "RETURN_5", color: "#d4825a", lineWidth: 2, title: "Ret 5" }],
+    referenceLines: [0],
+  },
+  {
+    id: "return20",
+    label: "20-Bar Return",
+    description: "20-period rolling return",
+    category: "Returns / Price",
+    overlay: false,
+    series: [{ key: "RETURN_20", color: "#d49b38", lineWidth: 2, title: "Ret 20" }],
+    referenceLines: [0],
+  },
+  {
+    id: "highLowRange",
+    label: "High-Low Range",
+    description: "Intrabar price spread (High - Low)",
+    category: "Returns / Price",
+    overlay: false,
+    series: [{ key: "HIGH_LOW_RANGE", color: "#988f82", lineWidth: 2, title: "H-L" }],
+  },
+  {
+    id: "highLowRangePct",
+    label: "High-Low Range %",
+    description: "Intrabar spread as % of close",
+    category: "Returns / Price",
+    overlay: false,
+    series: [{ key: "HIGH_LOW_RANGE_PCT", color: "#d4825a", lineWidth: 2, title: "H-L %" }],
+  },
+
+  // Statistics
+  {
+    id: "rollingMean20",
+    label: "Rolling Mean 20",
+    description: "20-period rolling close average",
+    category: "Statistics",
+    overlay: true,
+    series: [{ key: "ROLLING_MEAN_20", color: "#988f82", lineWidth: 1, lineStyle: 2, title: "Mean20" }],
+  },
+  {
+    id: "rollingStd20",
+    label: "Rolling Std 20",
+    description: "20-period rolling standard deviation",
+    category: "Statistics",
+    overlay: false,
+    series: [{ key: "ROLLING_STD_20", color: "#d49b38", lineWidth: 2, title: "Std20" }],
+  },
+  {
+    id: "rollingVolatility20",
+    label: "Volatility 20 (Ann.)",
+    description: "Annualized 20-period return volatility",
+    category: "Statistics",
+    overlay: false,
+    series: [{ key: "ROLLING_VOLATILITY_20", color: "#cf5656", lineWidth: 2, title: "Vol20" }],
+  },
+  {
+    id: "zScore20",
+    label: "Z-Score 20",
+    description: "20-period standardized price deviation",
+    category: "Statistics",
+    overlay: false,
+    series: [{ key: "Z_SCORE_20", color: "#d4825a", lineWidth: 2, title: "Z20" }],
+    referenceLines: [-2, 0, 2],
+  },
+];
+
+export function extractLinePoints(
+  data: IndicatorsResponse | null,
+  key: string,
+  toChartTime: (ts: string, intraday: boolean) => import("lightweight-charts").Time,
+  intraday: boolean,
+): { time: import("lightweight-charts").Time; value: number }[] {
+  if (!data?.bars.length) return [];
+  const points: { time: import("lightweight-charts").Time; value: number }[] = [];
+  let prevTime: string | number | null = null;
+  for (const bar of data.bars) {
+    const raw = bar.indicators[key];
+    if (raw == null) continue;
+    const val = Number(raw);
+    if (!Number.isFinite(val)) continue;
+    const t = toChartTime(bar.timestamp, intraday);
+    const keyTime = typeof t === "object" ? JSON.stringify(t) : t;
+    if (keyTime === prevTime) continue;
+    prevTime = keyTime;
+    points.push({ time: t, value: val });
   }
-
-  const fastSeries = computeEMASeries(
-    closes,
-    fast,
-  );
-
-  const slowSeries = computeEMASeries(
-    closes,
-    slow,
-  );
-
-  const macdValues: (number | null)[] =
-    new Array(closes.length).fill(null);
-
-  for (let i = 0; i < closes.length; i++) {
-    const fastValue = fastSeries[i];
-    const slowValue = slowSeries[i];
-
-    if (
-      fastValue !== null &&
-      slowValue !== null
-    ) {
-      macdValues[i] = fastValue - slowValue;
-    }
-  }
-
-  const validMacd = macdValues.filter(
-    (value): value is number =>
-      value !== null,
-  );
-
-  const signalSeries = computeEMASeries(
-    validMacd,
-    signalPeriod,
-  );
-
-  let validIndex = 0;
-
-  for (let i = 0; i < closes.length; i++) {
-    const macd = macdValues[i];
-
-    if (macd === null) {
-      continue;
-    }
-
-    const signal =
-      signalSeries[validIndex] ?? null;
-
-    result[i] = {
-      macd,
-      signal,
-      histogram:
-        signal !== null
-          ? macd - signal
-          : null,
-    };
-
-    validIndex++;
-  }
-
-  return result;
-}
-
-export function latestMACD(
-  closes: number[],
-  fast = 12,
-  slow = 26,
-  signalPeriod = 9,
-): MACDPoint {
-  const series = computeMACDSeries(
-    closes,
-    fast,
-    slow,
-    signalPeriod,
-  );
-
-  return (
-    series[series.length - 1] ?? {
-      macd: null,
-      signal: null,
-      histogram: null,
-    }
-  );
-}
-
-/* ============================================================
-   BOLLINGER BANDS
-   ============================================================ */
-
-export type BollingerPoint = {
-  middle: number | null;
-  upper: number | null;
-  lower: number | null;
-};
-
-export function computeBollingerBands(
-  closes: number[],
-  period = 20,
-  multiplier = 2,
-): BollingerPoint[] {
-  const result: BollingerPoint[] =
-    closes.map(() => ({
-      middle: null,
-      upper: null,
-      lower: null,
-    }));
-
-  if (
-    period <= 0 ||
-    closes.length < period
-  ) {
-    return result;
-  }
-
-  for (
-    let i = period - 1;
-    i < closes.length;
-    i++
-  ) {
-    const start = i - period + 1;
-    const window = closes.slice(start, i + 1);
-
-    const mean =
-      window.reduce(
-        (sum, value) => sum + value,
-        0,
-      ) / period;
-
-    const variance =
-      window.reduce(
-        (sum, value) =>
-          sum + Math.pow(value - mean, 2),
-        0,
-      ) / period;
-
-    const standardDeviation =
-      Math.sqrt(variance);
-
-    result[i] = {
-      middle: mean,
-      upper:
-        mean +
-        multiplier * standardDeviation,
-      lower:
-        mean -
-        multiplier * standardDeviation,
-    };
-  }
-
-  return result;
-}
-
-/* ============================================================
-   VWAP
-   ============================================================ */
-
-export function computeVWAP(
-  bars: OHLCVInput[],
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(bars.length).fill(null);
-
-  let cumulativePriceVolume = 0;
-  let cumulativeVolume = 0;
-
-  for (let i = 0; i < bars.length; i++) {
-    const bar = bars[i];
-
-    const typicalPrice =
-      (bar.high + bar.low + bar.close) / 3;
-
-    cumulativePriceVolume +=
-      typicalPrice * bar.volume;
-
-    cumulativeVolume += bar.volume;
-
-    if (cumulativeVolume > 0) {
-      result[i] =
-        cumulativePriceVolume /
-        cumulativeVolume;
-    }
-  }
-
-  return result;
-}
-
-/* ============================================================
-   ATR
-   ============================================================ */
-
-export function computeATR(
-  bars: OHLCVInput[],
-  period = 14,
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(bars.length).fill(null);
-
-  if (
-    period <= 0 ||
-    bars.length <= period
-  ) {
-    return result;
-  }
-
-  const trueRanges: number[] =
-    new Array(bars.length).fill(0);
-
-  for (let i = 1; i < bars.length; i++) {
-    const current = bars[i];
-    const previous = bars[i - 1];
-
-    trueRanges[i] = Math.max(
-      current.high - current.low,
-      Math.abs(
-        current.high - previous.close,
-      ),
-      Math.abs(
-        current.low - previous.close,
-      ),
-    );
-  }
-
-  let atr = 0;
-
-  for (let i = 1; i <= period; i++) {
-    atr += trueRanges[i];
-  }
-
-  atr /= period;
-
-  result[period] = atr;
-
-  for (
-    let i = period + 1;
-    i < bars.length;
-    i++
-  ) {
-    atr =
-      (atr * (period - 1) +
-        trueRanges[i]) /
-      period;
-
-    result[i] = atr;
-  }
-
-  return result;
-}
-
-/* ============================================================
-   OBV
-   ============================================================ */
-
-export function computeOBV(
-  bars: OHLCVInput[],
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(bars.length).fill(null);
-
-  if (bars.length === 0) {
-    return result;
-  }
-
-  let obv = 0;
-
-  result[0] = obv;
-
-  for (let i = 1; i < bars.length; i++) {
-    const current = bars[i];
-    const previous = bars[i - 1];
-
-    if (current.close > previous.close) {
-      obv += current.volume;
-    } else if (
-      current.close < previous.close
-    ) {
-      obv -= current.volume;
-    }
-
-    result[i] = obv;
-  }
-
-  return result;
-}
-
-/* ============================================================
-   STOCHASTIC
-   ============================================================ */
-
-export type StochasticPoint = {
-  k: number | null;
-  d: number | null;
-};
-
-export function computeStochastic(
-  bars: OHLCVInput[],
-  period = 14,
-  smoothK = 3,
-  smoothD = 3,
-): StochasticPoint[] {
-  const result: StochasticPoint[] =
-    bars.map(() => ({
-      k: null,
-      d: null,
-    }));
-
-  if (
-    period <= 0 ||
-    smoothK <= 0 ||
-    smoothD <= 0 ||
-    bars.length < period
-  ) {
-    return result;
-  }
-
-  const rawK: (number | null)[] =
-    new Array(bars.length).fill(null);
-
-  for (
-    let i = period - 1;
-    i < bars.length;
-    i++
-  ) {
-    let highestHigh = -Infinity;
-    let lowestLow = Infinity;
-
-    for (
-      let j = i - period + 1;
-      j <= i;
-      j++
-    ) {
-      highestHigh = Math.max(
-        highestHigh,
-        bars[j].high,
-      );
-
-      lowestLow = Math.min(
-        lowestLow,
-        bars[j].low,
-      );
-    }
-
-    const range =
-      highestHigh - lowestLow;
-
-    rawK[i] =
-      range === 0
-        ? 50
-        : ((bars[i].close - lowestLow) /
-            range) *
-          100;
-  }
-
-  const smoothKValues: (number | null)[] =
-    new Array(bars.length).fill(null);
-
-  for (
-    let i = period - 1;
-    i < bars.length;
-    i++
-  ) {
-    if (
-      i <
-      period - 1 + smoothK - 1
-    ) {
-      continue;
-    }
-
-    const values = rawK
-      .slice(i - smoothK + 1, i + 1)
-      .filter(
-        (value): value is number =>
-          value !== null,
-      );
-
-    if (values.length === smoothK) {
-      smoothKValues[i] =
-        values.reduce(
-          (sum, value) => sum + value,
-          0,
-        ) / smoothK;
-    }
-  }
-
-  for (let i = 0; i < bars.length; i++) {
-    const k = smoothKValues[i];
-
-    if (k === null) {
-      continue;
-    }
-
-    result[i].k = k;
-
-    if (i < smoothD - 1) {
-      continue;
-    }
-
-    const dValues =
-      smoothKValues
-        .slice(i - smoothD + 1, i + 1)
-        .filter(
-          (value): value is number =>
-            value !== null,
-        );
-
-    if (dValues.length === smoothD) {
-      result[i].d =
-        dValues.reduce(
-          (sum, value) => sum + value,
-          0,
-        ) / smoothD;
-    }
-  }
-
-  return result;
-}
-
-/* ============================================================
-   CCI
-   ============================================================ */
-
-export function computeCCI(
-  bars: OHLCVInput[],
-  period = 20,
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(bars.length).fill(null);
-
-  if (
-    period <= 0 ||
-    bars.length < period
-  ) {
-    return result;
-  }
-
-  const typicalPrices = bars.map(
-    (bar) =>
-      (bar.high + bar.low + bar.close) / 3,
-  );
-
-  for (
-    let i = period - 1;
-    i < bars.length;
-    i++
-  ) {
-    const values = typicalPrices.slice(
-      i - period + 1,
-      i + 1,
-    );
-
-    const mean =
-      values.reduce(
-        (sum, value) => sum + value,
-        0,
-      ) / period;
-
-    const meanDeviation =
-      values.reduce(
-        (sum, value) =>
-          sum + Math.abs(value - mean),
-        0,
-      ) / period;
-
-    result[i] =
-      meanDeviation === 0
-        ? 0
-        : (typicalPrices[i] - mean) /
-          (0.015 * meanDeviation);
-  }
-
-  return result;
-}
-
-/* ============================================================
-   ROC
-   ============================================================ */
-
-export function computeROC(
-  closes: number[],
-  period = 12,
-): (number | null)[] {
-  const result: (number | null)[] =
-    new Array(closes.length).fill(null);
-
-  if (
-    period <= 0 ||
-    closes.length <= period
-  ) {
-    return result;
-  }
-
-  for (
-    let i = period;
-    i < closes.length;
-    i++
-  ) {
-    const previousClose =
-      closes[i - period];
-
-    if (previousClose === 0) {
-      continue;
-    }
-
-    result[i] =
-      ((closes[i] - previousClose) /
-        previousClose) *
-      100;
-  }
-
-  return result;
+  return points;
 }

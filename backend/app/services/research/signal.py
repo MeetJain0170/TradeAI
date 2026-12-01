@@ -433,7 +433,11 @@ def rag_score(evidence: list[dict[str, Any]]) -> tuple[float, float]:
         )
         signed += score * relevance
         weight += relevance
-        if int(metadata.get("source_tier", 3)) == 1:
+        source_tier = int(metadata.get("source_tier", item.get("source_tier", 3)) or 3)
+        is_primary = bool(
+            item.get("source_primary", metadata.get("source_primary", False))
+        )
+        if source_tier <= 1 or is_primary:
             primary += 1
         if item.get("source"):
             sources.add(str(item["source"]))
@@ -447,13 +451,46 @@ def rag_score(evidence: list[dict[str, Any]]) -> tuple[float, float]:
         for item in evidence
         for metadata in [item.get("metadata") or {}]
     ]
+    decision_values = [
+        float(
+            item.get(
+                "decision_relevance_score",
+                metadata.get("decision_relevance_score", 0.0),
+            )
+            or 0.0
+        )
+        for item in evidence
+        for metadata in [item.get("metadata") or {}]
+    ]
+    quality_values = [
+        float(
+            item.get(
+                "content_quality_score",
+                metadata.get("content_quality_score", 0.0),
+            )
+            or 0.0
+        )
+        for item in evidence
+        for metadata in [item.get("metadata") or {}]
+    ]
     freshness = sum(freshness_values) / max(1, len(freshness_values))
+    decision_quality = sum(decision_values) / max(1, len(decision_values))
+    content_quality = sum(quality_values) / max(1, len(quality_values))
     confidence = (
         min(1.0, len(evidence) / 5.0)
-        * (0.65 + 0.35 * min(1.0, primary / 2.0))
+        * (0.60 + 0.40 * min(1.0, primary / 2.0))
         * min(1.0, len(sources) / 3.0)
-        * (0.70 + 0.30 * freshness)
+        * (0.60 + 0.40 * freshness)
+        * (0.55 + 0.45 * decision_quality)
+        * (0.55 + 0.45 * content_quality)
     )
+    # Never report high RAG confidence from weak evidence.
+    if decision_quality < 0.15:
+        confidence = min(confidence, 0.25)
+    elif decision_quality < 0.25:
+        confidence = min(confidence, 0.45)
+    if content_quality < 0.25:
+        confidence = min(confidence, 0.40)
     return score, confidence
 
 

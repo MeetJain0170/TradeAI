@@ -1,0 +1,130 @@
+{
+  "name": "07 - TradeAI Visual Multi-Agent Pipeline (Modular Nodes)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tradeai-visual-agents",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger (Symbol)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/run/technical' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.body?.symbol || 'RELIANCE.NS', horizon: $json.body?.horizon || 'medium', use_llm: false }) }}"
+      },
+      "id": "agent-technical",
+      "name": "1. Technical Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/run/fundamental' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.body?.symbol || 'RELIANCE.NS', horizon: $json.body?.horizon || 'medium', use_llm: true }) }}"
+      },
+      "id": "agent-fundamental",
+      "name": "2. Fundamental (CEO KPIs) Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/run/news' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.body?.symbol || 'RELIANCE.NS', horizon: $json.body?.horizon || 'medium', use_llm: true }) }}"
+      },
+      "id": "agent-news",
+      "name": "3. News & Filings RAG Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 440]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/run/forecast' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.body?.symbol || 'RELIANCE.NS', horizon: $json.body?.horizon || 'medium', use_llm: false }) }}"
+      },
+      "id": "agent-forecast",
+      "name": "4. Forecast (3/3 Models) Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 600]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineAll",
+        "options": {}
+      },
+      "id": "merge-agents",
+      "name": "Merge Agent Votes",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [840, 360]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger (Symbol)": {
+      "main": [
+        [
+          { "node": "1. Technical Agent", "type": "main", "index": 0 },
+          { "node": "2. Fundamental (CEO KPIs) Agent", "type": "main", "index": 0 },
+          { "node": "3. News & Filings RAG Agent", "type": "main", "index": 0 },
+          { "node": "4. Forecast (3/3 Models) Agent", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "1. Technical Agent": {
+      "main": [[{ "node": "Merge Agent Votes", "type": "main", "index": 0 }]]
+    },
+    "2. Fundamental (CEO KPIs) Agent": {
+      "main": [[{ "node": "Merge Agent Votes", "type": "main", "index": 1 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

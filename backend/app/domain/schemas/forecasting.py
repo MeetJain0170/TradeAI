@@ -39,7 +39,12 @@ class ForecastEnsemble(BaseModel):
     expected_return: float | None = None
     direction: str = "NEUTRAL"
     confidence: float = Field(default=0.0, ge=0, le=1)
+    ensemble_confidence: float = Field(default=0.0, ge=0, le=1)
+    individual_confidences: dict[str, float] = Field(default_factory=dict)
     agreement: str = "UNAVAILABLE"
+    consensus_status: str = "UNAVAILABLE"
+    single_model_only: bool = False
+    failed_models: list[str] = Field(default_factory=list)
     score: float = Field(default=0.0, ge=-1, le=1)
     latency_ms: float = Field(default=0.0, ge=0)
     model_count: int = Field(default=0, ge=0)

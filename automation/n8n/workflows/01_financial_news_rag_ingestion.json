@@ -1,0 +1,144 @@
+{
+  "name": "TradeAI - Continuous Financial News & Filings RAG Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "cron-trigger-rag-ingest",
+      "name": "Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { symbol: 'RELIANCE.NS', company: 'Reliance Industries Limited', feedUrl: 'https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms', source: 'Economic Times' } },\n  { json: { symbol: 'NVDA', company: 'NVIDIA Corporation', feedUrl: 'https://nvidianews.nvidia.com/releases.xml', source: 'NVIDIA Newsroom' } },\n  { json: { symbol: 'RTNPOWER.NS', company: 'RattanIndia Power Limited', feedUrl: 'https://www.livemint.com/rss/companies', source: 'Mint' } }\n];"
+      },
+      "id": "seed-watchlist-feeds",
+      "name": "Watchlist Feed Matrix",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.feedUrl }}",
+        "options": {
+          "ignoreSSL": false
+        }
+      },
+      "id": "rss-feed-read",
+      "name": "Fetch RSS Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [680, 300],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const feeds = $('Watchlist Feed Matrix').all();\nconst items = $input.all();\nconst docs = [];\nconst seen = new Set();\n\nfor (const item of items) {\n  const j = item.json || {};\n  const title = String(j.title || '').trim();\n  const rawContent = String(j.contentSnippet || j.content || j.description || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\n  const link = String(j.link || j.guid || '').trim();\n  if (!title || rawContent.length < 120 || !link || seen.has(link)) continue;\n  seen.add(link);\n\n  // Match against configured symbols/company names\n  let matched = null;\n  const hay = (title + ' ' + rawContent).toLowerCase();\n  for (const f of feeds) {\n    const tickerBase = f.json.symbol.split('.')[0].toLowerCase();\n    const companyShort = f.json.company.split(' ')[0].toLowerCase();\n    if (hay.includes(tickerBase) || hay.includes(companyShort)) {\n      matched = f.json;\n      break;\n    }\n  }\n  if (!matched) continue;\n\n  docs.push({\n    title: title.slice(0, 480),\n    content: rawContent,\n    source: matched.source || 'Financial RSS',\n    canonical_url: link,\n    source_url: link,\n    document_type: 'NEWS',\n    symbol: matched.symbol,\n    company: matched.company,\n    corpus_origin: 'persistent',\n    published_at: j.isoDate || j.pubDate || null,\n    metadata: { ingested_via: 'n8n_workflow_01' }\n  });\n}\n\nif (docs.length === 0) {\n  return [];\n}\nreturn [{ json: { documents: docs.slice(0, 25) } }];"
+      },
+      "id": "normalize-rag-batch",
+      "name": "Normalize to RAGDocument Batch",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/rag/ingest/batch' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Key",
+              "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "post-rag-ingest-batch",
+      "name": "Ingest Batch into TradeAI RAG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1160, 300]
+    }
+  ],
+  "connections": {
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Watchlist Feed Matrix",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Watchlist Feed Matrix": {
+      "main": [
+        [
+          {
+            "node": "Fetch RSS Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch RSS Feed": {
+      "main": [
+        [
+          {
+            "node": "Normalize to RAGDocument Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize to RAGDocument Batch": {
+      "main": [
+        [
+          {
+            "node": "Ingest Batch into TradeAI RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "tradeai"
+    },
+    {
+      "name": "rag"
+    }
+  ]
+}

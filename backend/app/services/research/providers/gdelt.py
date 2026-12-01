@@ -50,11 +50,16 @@ class GDELTProvider(NewsProvider):
                     content=str(row.get("snippet") or title),
                     source=str(row.get("domain") or "GDELT"),
                     source_url=url_value,
+                    canonical_url=url_value,
                     symbol=symbol,
                     company=company,
                     published_at=published,
                     retrieved_at=now,
-                    metadata={"provider": "gdelt", "language": row.get("language")},
+                    metadata={
+                        "provider": "gdelt",
+                        "language": row.get("language"),
+                        "canonical_url": url_value,
+                    },
                 )
             )
         return results

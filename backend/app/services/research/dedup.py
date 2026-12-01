@@ -1,4 +1,4 @@
-"""Financial-news deduplication and underlying-event clustering."""
+"""Financial-news deduplication, syndication collapse, and event clustering."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import re
 from difflib import SequenceMatcher
 
 from app.domain.schemas.research import NewsArticle
+from app.services.research.source_registry import canonical_source, canonical_url
 
 _STOP = {
     "the",
@@ -31,6 +32,17 @@ _STOP = {
     "says",
 }
 
+_WIRE_PREFIXES = (
+    "reuters",
+    "pti",
+    "ani",
+    "ians",
+    "bloomberg",
+    "associated press",
+    "afp",
+    "dow jones",
+)
+
 
 def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
@@ -40,17 +52,12 @@ def _tokens(value: str) -> set[str]:
     return {w for w in _norm(value).split() if w not in _STOP and len(w) > 2}
 
 
-def _event_key(article: NewsArticle) -> str:
-    """Create a coarse event fingerprint for materially similar reports."""
-    title_tokens = _tokens(article.title)
-    # Keep company/event terms and a small content sample. This is intentionally
-    # conservative; semantic similarity is used only as a second-stage signal.
-    content_tokens = _tokens(article.content[:1200])
-    material = " ".join(sorted(title_tokens | (content_tokens & title_tokens)))
-    date = (
-        article.published_at.date().isoformat() if article.published_at else "unknown"
-    )
-    return hashlib.sha256(f"{material}|{date}".encode()).hexdigest()
+def _wire_origin(article: NewsArticle) -> str | None:
+    lead = f"{article.title} {article.content[:240]}".lower()
+    for wire in _WIRE_PREFIXES:
+        if re.search(rf"\b{re.escape(wire)}\b", lead):
+            return wire
+    return None
 
 
 def _similar(a: NewsArticle, b: NewsArticle) -> float:
@@ -64,12 +71,7 @@ def _similar(a: NewsArticle, b: NewsArticle) -> float:
 
 
 def deduplicate(articles: list[NewsArticle]) -> list[NewsArticle]:
-    """Remove exact/near duplicate reports while retaining the best source.
-
-    The function also annotates surviving articles with a deterministic
-    ``event_cluster_id`` and ``corroboration_count``. This allows downstream
-    scoring to reward independent corroboration without double-counting copies.
-    """
+    """Remove exact/near duplicate or syndicated reports while tracking independence."""
     ordered = sorted(
         articles,
         key=lambda item: (item.published_at or item.retrieved_at,),
@@ -79,15 +81,27 @@ def deduplicate(articles: list[NewsArticle]) -> list[NewsArticle]:
     clusters: list[list[NewsArticle]] = []
     seen_exact: set[str] = set()
     seen_urls: set[str] = set()
+    seen_source_titles: set[str] = set()
 
     for article in ordered:
         key = hashlib.sha256(
             f"{_norm(article.title)}|{_norm(article.content)[:1600]}".encode()
         ).hexdigest()
-        url_key = article.source_url.rstrip("/").lower() if article.source_url else ""
-        if key in seen_exact or (url_key and url_key in seen_urls):
+        resolved_url = canonical_url(
+            source_url=article.source_url,
+            supplied_canonical_url=article.canonical_url,
+        )
+        url_key = resolved_url.rstrip("/").lower() if resolved_url else ""
+        publisher = canonical_source(article.source, resolved_url or article.source_url)
+        source_title_key = f"{publisher.lower()}|{_norm(article.title)}"
+        if (
+            key in seen_exact
+            or (url_key and url_key in seen_urls)
+            or source_title_key in seen_source_titles
+        ):
             continue
 
+        wire_a = _wire_origin(article)
         match_index = None
         for idx, cluster in enumerate(clusters):
             for existing in cluster:
@@ -115,16 +129,15 @@ def deduplicate(articles: list[NewsArticle]) -> list[NewsArticle]:
                 terms_a = _tokens(article.title) & event_terms
                 terms_b = _tokens(existing.title) & event_terms
                 shared_event_terms = terms_a & terms_b
-
-                # Different publishers frequently paraphrase the same event. A
-                # shared concrete numeric anchor plus multiple event terms is a
-                # strong identity signal, so allow lower lexical similarity in
-                # that case without treating a number alone as a duplicate.
                 strong_event_anchor = (
                     same_event_type and shared_numbers and len(shared_event_terms) >= 2
                 )
-                threshold = 0.60 if strong_event_anchor else 0.90
-                if strong_event_anchor or similarity >= threshold:
+                wire_b = _wire_origin(existing)
+                same_wire_syndication = bool(
+                    wire_a and wire_b and wire_a == wire_b and similarity >= 0.55
+                )
+                threshold = 0.60 if strong_event_anchor else 0.78 if wire_a else 0.90
+                if strong_event_anchor or same_wire_syndication or similarity >= threshold:
                     match_index = idx
                     break
             if match_index is not None:
@@ -139,11 +152,10 @@ def deduplicate(articles: list[NewsArticle]) -> list[NewsArticle]:
         seen_exact.add(key)
         if url_key:
             seen_urls.add(url_key)
+        seen_source_titles.add(source_title_key)
 
     enriched: list[NewsArticle] = []
     for cluster in clusters:
-        # Prefer the strongest source as the representative. Keep corroborating
-        # source names in metadata so the UI/score can expose them.
         representative = max(
             cluster,
             key=lambda item: (
@@ -154,14 +166,45 @@ def deduplicate(articles: list[NewsArticle]) -> list[NewsArticle]:
         cluster_id = hashlib.sha256(
             "|".join(sorted(item.id for item in cluster)).encode()
         ).hexdigest()[:20]
-        sources = sorted({item.source for item in cluster if item.source})
+        # Syndicated copies citing the same wire origin count as one independent
+        # origin, not N separate confirmations.
+        wire_origins = {_wire_origin(item) for item in cluster if _wire_origin(item)}
+        publishers = sorted(
+            {
+                canonical_source(
+                    item.source,
+                    item.canonical_url or item.source_url,
+                )
+                for item in cluster
+                if item.source
+            }
+        )
+        if wire_origins and len(wire_origins) == 1 and len(cluster) > 1:
+            independent_count = 1
+            is_syndicated = True
+        else:
+            independent_count = len(publishers)
+            is_syndicated = False
+        discovery_urls = sorted(
+            {
+                item.discovery_url
+                for item in cluster
+                if item.discovery_url
+            }
+        )
         updated = representative.model_copy(
             update={
                 "metadata": {
                     **representative.metadata,
                     "event_cluster_id": cluster_id,
-                    "corroboration_count": len(cluster),
-                    "corroborating_sources": sources,
+                    "corroboration_count": independent_count,
+                    "independent_source_count": independent_count,
+                    "corroborating_sources": publishers,
+                    "discovery_urls": discovery_urls,
+                    "syndicated_cluster": is_syndicated,
+                    "syndicated_wire": next(iter(wire_origins), None)
+                    if is_syndicated
+                    else None,
                 }
             }
         )

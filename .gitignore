@@ -45,3 +45,10 @@ backend/external/timesfm/
 
 #external dependencies
 reference
+
+# Local environment overrides (contains secrets)
+.env.local
+.env.docker
+
+# Auth file (contains credentials)
+auth.txt

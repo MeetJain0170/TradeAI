@@ -142,6 +142,14 @@ class Settings(BaseSettings):
             "does not require it."
         ),
     )
+    FINNHUB_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Optional Finnhub API key for structured US company news.",
+    )
+    TAVILY_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Optional Tavily API key for full-text financial news search (US & India).",
+    )
 
     # ------------------------------------------------------------------ #
     # Local RAG / AI (Phase 6)                                           #
@@ -173,6 +181,31 @@ class Settings(BaseSettings):
     )
     RAG_EMBEDDING_BATCH_SIZE: int = Field(default=16, gt=0, le=256)
     RAG_RERANKER_BATCH_SIZE: int = Field(default=8, gt=0, le=128)
+    RAG_RERANKER_MAX_LENGTH: int = Field(
+        default=512,
+        gt=0,
+        le=8_192,
+        description=(
+            "Maximum CrossEncoder sequence length per (query, document) pair. "
+            "Reranking quality saturates well below the model's 8k ceiling; "
+            "unbounded pairs make CPU reranking pathologically slow."
+        ),
+    )
+    RAG_RERANK_DOCUMENT_CHARS: int = Field(
+        default=1_200,
+        gt=0,
+        le=20_000,
+        description=(
+            "Characters of each candidate kept for reranking. The lede carries "
+            "the relevance signal; full article bodies only add cost."
+        ),
+    )
+    RAG_EMBEDDING_CACHE_SIZE: int = Field(
+        default=4_096,
+        ge=0,
+        le=1_000_000,
+        description="Bounded in-process cache of text -> embedding vector.",
+    )
     RAG_COLLECTION: str = Field(
         default="tradeai_knowledge",
         min_length=1,
@@ -183,7 +216,102 @@ class Settings(BaseSettings):
     RAG_CHUNK_OVERLAP: int = Field(default=50, ge=0, le=2_048)
     RAG_TOP_K: int = Field(default=20, gt=0, le=100)
     RAG_TOP_N: int = Field(default=5, gt=0, le=50)
+    RAG_FINAL_K: int = Field(
+        default=10,
+        gt=0,
+        le=50,
+        description="Maximum fused evidence items handed to the evidence gate.",
+    )
+    RAG_RETRIEVAL_CANDIDATE_LIMIT: int = Field(default=60, gt=0, le=400)
+    RAG_RERANK_CANDIDATES: int = Field(default=40, gt=0, le=200)
     RAG_QDRANT_TIMEOUT_SECONDS: float = Field(default=10.0, gt=0, le=120)
+
+    # Evidence-gate policy. Thresholds are intentionally explicit so operators
+    # can tune sufficiency without editing code.
+    RAG_MIN_ENTITY_RELEVANCE: float = Field(default=0.75, ge=0, le=1)
+    RAG_MIN_COMPANY_EVIDENCE: int = Field(default=3, ge=1, le=50)
+    RAG_MIN_SOURCE_DIVERSITY: int = Field(default=2, ge=1, le=50)
+    RAG_MIN_PRIMARY_SOURCES: int = Field(default=1, ge=0, le=50)
+    RAG_MIN_DECISION_RELEVANCE: float = Field(default=0.30, ge=0, le=1)
+    RAG_MIN_CONTENT_QUALITY: float = Field(default=0.35, ge=0, le=1)
+    RAG_MAX_DOCUMENT_AGE_DAYS: int = Field(default=1_095, ge=1, le=10_950)
+
+    # Fresh discovery data never silently becomes long-lived knowledge unless an
+    # operator opts in explicitly.
+    RAG_PERSIST_FRESH_NEWS: bool = Field(
+        default=False,
+        description="Persist in-request fresh news under the fresh_news origin.",
+    )
+    RAG_URL_RESOLUTION_ENABLED: bool = Field(default=True)
+    RAG_URL_RESOLUTION_LIMIT: int = Field(default=12, ge=0, le=100)
+    RAG_URL_RESOLUTION_TIMEOUT_SECONDS: float = Field(default=3.0, gt=0, le=30)
+    RAG_URL_RESOLUTION_CACHE_TTL_SECONDS: int = Field(default=3_600, ge=0, le=86_400)
+    RAG_URL_RESOLUTION_CONCURRENCY: int = Field(default=4, ge=1, le=16)
+
+    # Article-body acquisition. Discovery feeds (Google News RSS, GDELT) only
+    # expose headlines and short snippets. Without fetching the publisher page
+    # every fresh document is title-only, which starves the evidence gate of
+    # substantive text. Fetching is bounded, cached and never fatal.
+    RAG_ARTICLE_FETCH_ENABLED: bool = Field(
+        default=True,
+        description="Fetch and extract publisher article bodies for fresh news.",
+    )
+    RAG_ARTICLE_FETCH_LIMIT: int = Field(default=20, ge=0, le=100)
+    RAG_ARTICLE_FETCH_CONCURRENCY: int = Field(default=6, ge=1, le=24)
+    RAG_ARTICLE_FETCH_TIMEOUT_SECONDS: float = Field(default=8.0, gt=0, le=60)
+    RAG_ARTICLE_FETCH_TOTAL_BUDGET_SECONDS: float = Field(
+        default=20.0, gt=0, le=120
+    )
+    RAG_ARTICLE_FETCH_MIN_CHARS: int = Field(
+        default=320,
+        ge=80,
+        le=4_000,
+        description="Minimum extracted characters for a body to count as real.",
+    )
+    RAG_ARTICLE_FETCH_MAX_BYTES: int = Field(
+        default=2_000_000, ge=10_000, le=20_000_000
+    )
+    RAG_ARTICLE_FETCH_CACHE_TTL_SECONDS: int = Field(
+        default=21_600, ge=0, le=604_800
+    )
+
+    # ------------------------------------------------------------------
+    # LLM context budget (Phase 6)
+    # ------------------------------------------------------------------
+    RAG_LLM_CONTEXT_BUDGET_TOKENS: int = Field(
+        default=6_000,
+        gt=512,
+        le=32_768,
+        description=(
+            "Hard upper bound on the assembled LLM prompt. The application "
+            "enforces this budget; the model server must never truncate."
+        ),
+    )
+    RAG_LLM_OUTPUT_RESERVE_TOKENS: int = Field(
+        default=1_500,
+        gt=0,
+        le=16_384,
+        description="Tokens reserved for the model's JSON response.",
+    )
+    RAG_LLM_MAX_NUM_CTX: int = Field(
+        default=16_384,
+        gt=1_024,
+        le=65_536,
+        description="Upper clamp for the Ollama context window.",
+    )
+    RAG_PROMPT_EXCERPT_CHARS: int = Field(
+        default=600,
+        gt=0,
+        le=8_000,
+        description="Characters of each evidence excerpt in the LLM prompt.",
+    )
+    RAG_PROMPT_MIN_EVIDENCE_ITEMS: int = Field(
+        default=3,
+        gt=0,
+        le=50,
+        description="Evidence items the budget manager keeps before hard-slicing.",
+    )
+
     OLLAMA_BASE_URL: str = Field(
         default="http://ollama:11434",
         description="Internal Ollama HTTP endpoint.",
@@ -194,7 +322,15 @@ class Settings(BaseSettings):
     )
     OLLAMA_TIMEOUT_SECONDS: float = Field(default=180.0, gt=1, le=600)
     OLLAMA_TEMPERATURE: float = Field(default=0.1, ge=0, le=2)
-    OLLAMA_CONTEXT_LENGTH: int = Field(default=4096, gt=512, le=32768)
+    OLLAMA_CONTEXT_LENGTH: int = Field(
+        default=8_192,
+        gt=512,
+        le=65_536,
+        description=(
+            "Requested Ollama num_ctx. Must cover the Phase 6 prompt budget "
+            "plus the response reserve; the provider widens it if needed."
+        ),
+    )
     RESEARCH_NEWS_LIMIT: int = Field(default=12, gt=1, le=50)
 
     # ------------------------------------------------------------------ #
@@ -275,6 +411,29 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------ #
+    # Automation & n8n Workflows                                           #
+    # ------------------------------------------------------------------ #
+
+    AUTOMATION_API_KEY: SecretStr | None = Field(
+        default=None,
+        description=(
+            "Scoped machine-to-machine key (X-Automation-Key header) for n8n workflows."
+        ),
+    )
+    N8N_BASE_URL: str = Field(
+        default="http://localhost:5678",
+        description="Base URL for the n8n workflow engine.",
+    )
+    N8N_WEBHOOK_URL: str | None = Field(
+        default=None,
+        description="Optional outbound webhook endpoint in n8n for TradeAI alerts.",
+    )
+    N8N_WEBHOOK_SECRET: SecretStr | None = Field(
+        default=None,
+        description="HMAC-SHA256 signing secret for outbound n8n webhook payloads.",
+    )
+
+    # ------------------------------------------------------------------ #
     # Validators                                                           #
     # ------------------------------------------------------------------ #
 
@@ -285,6 +444,9 @@ class Settings(BaseSettings):
         "UPSTOX_ACCESS_TOKEN",
         "ZERODHA_API_KEY",
         "ZERODHA_API_SECRET",
+        "AUTOMATION_API_KEY",
+        "N8N_WEBHOOK_URL",
+        "N8N_WEBHOOK_SECRET",
         mode="before",
     )
     @classmethod

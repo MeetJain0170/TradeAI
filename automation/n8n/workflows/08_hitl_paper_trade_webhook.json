@@ -1,0 +1,68 @@
+{
+  "name": "08 - TradeAI HITL Paper Trade Proposal (UI + Webhook Only)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tradeai-hitl-propose",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "hitl-webhook",
+      "name": "Webhook Trigger (Analyze & Propose)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/agents/analyze' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.body?.symbol || 'RELIANCE.NS', horizon: $json.body?.horizon || 'medium', use_llm: true }) }}"
+      },
+      "id": "run-analysis",
+      "name": "Run Multi-Agent & Conviction Engine",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.TRADEAI_API_BASE_URL || 'http://api:8000') + '/api/v1/trading/proposals' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.TRADEAI_AUTOMATION_KEY }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ symbol: $json.data.symbol, side: $json.data.decision.action === 'SELL' ? 'SELL' : 'BUY', proposed_price: $json.data.risk_validation.entry_price || $json.data.trade_plan?.current_price || 100, proposed_qty: $json.body?.quantity || 10, stop_loss: $json.data.risk_validation.stop_loss, target_price: $json.data.risk_validation.take_profit, conviction_grade: $json.data.conviction?.grade || 'B', rationale: $json.data.coordinator_report?.summary || 'n8n HITL proposal awaiting UI approval' }) }}"
+      },
+      "id": "create-proposal",
+      "name": "Queue HITL Proposal in TradeAI UI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 300]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger (Analyze & Propose)": {
+      "main": [[{ "node": "Run Multi-Agent & Conviction Engine", "type": "main", "index": 0 }]]
+    },
+    "Run Multi-Agent & Conviction Engine": {
+      "main": [[{ "node": "Queue HITL Proposal in TradeAI UI", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

@@ -103,15 +103,27 @@ class YahooFinanceProvider(BaseMarketDataProvider):
             )
             raw_bars: list[RawOHLCV] = []
             for b in bars_data:
+                o = Decimal(str(b["open"]))
+                h = Decimal(str(b["high"]))
+                l = Decimal(str(b["low"]))
+                c = Decimal(str(b["close"]))
+                # Normalize tiny float-rounding drift from yfinance auto_adjust on MAX history
+                true_low = min(o, h, l, c)
+                true_high = max(o, h, l, c)
+                eps = max(Decimal("1e-5"), true_high * Decimal("1e-5"))
+                if l - true_low <= eps:
+                    l = true_low
+                if true_high - h <= eps:
+                    h = true_high
                 raw_bars.append(
                     RawOHLCV(
                         symbol=symbol.upper(),
                         timestamp=b["timestamp"],
                         interval=interval,
-                        open=Decimal(str(b["open"])),
-                        high=Decimal(str(b["high"])),
-                        low=Decimal(str(b["low"])),
-                        close=Decimal(str(b["close"])),
+                        open=o,
+                        high=h,
+                        low=l,
+                        close=c,
                         volume=b["volume"],
                         provider=self.PROVIDER_NAME,
                         provider_symbol=b["provider_symbol"],

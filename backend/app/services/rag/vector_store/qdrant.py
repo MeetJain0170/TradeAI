@@ -486,6 +486,50 @@ class QdrantVectorStore:
             ]
             return diagnostics
 
+    async def quick_status(self) -> dict[str, Any]:
+        """Report collection/dimension/count without needing the expected size.
+
+        Used on the research request path so diagnostics can show the real
+        corpus state without forcing an embedding-model load.
+        """
+        diagnostics: dict[str, Any] = {
+            "status": "UNKNOWN",
+            "collection": self.collection,
+            "collection_exists": False,
+            "vector_count": 0,
+            "dimension": None,
+            "actual_dimension": None,
+            "expected_dimension": None,
+            "qdrant_reachable": False,
+            "errors": [],
+        }
+        try:
+            diagnostics["qdrant_reachable"] = await self.health()
+            if not diagnostics["qdrant_reachable"]:
+                diagnostics["status"] = "QDRANT_UNAVAILABLE"
+                diagnostics["errors"] = ["Qdrant is not reachable."]
+                return diagnostics
+            info = await self.collection_info()
+            if info is None:
+                diagnostics["status"] = "COLLECTION_MISSING"
+                diagnostics["errors"] = [
+                    f"Collection '{self.collection}' does not exist."
+                ]
+                return diagnostics
+            diagnostics["collection_exists"] = True
+            dimension = self._vector_dimension(info)
+            diagnostics["dimension"] = dimension
+            diagnostics["actual_dimension"] = dimension
+            diagnostics["expected_dimension"] = dimension
+            diagnostics["vector_count"] = await self.count()
+            diagnostics["status"] = (
+                "EMPTY_CORPUS" if diagnostics["vector_count"] == 0 else "READY"
+            )
+        except Exception as exc:
+            diagnostics["status"] = "DIAGNOSTIC_FAILED"
+            diagnostics["errors"] = [f"{type(exc).__name__}: {exc}"]
+        return diagnostics
+
     async def upsert(
         self,
         points: list[dict[str, Any]],

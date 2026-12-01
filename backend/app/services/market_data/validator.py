@@ -53,8 +53,9 @@ class MarketDataValidator:
             print("=" * 60)
             raise
 
-        # 2. Open outside [low, high]
-        if not (bar.low <= bar.open <= bar.high):
+        # 2. Open outside [low, high] (with tiny float-precision tolerance)
+        eps = max(bar.high * type(bar.high)("1e-6"), type(bar.high)("1e-6"))
+        if not (bar.low - eps <= bar.open <= bar.high + eps):
             raise ValidationError(
                 (
                     f"Invalid candle for {bar.symbol}: "
@@ -69,8 +70,8 @@ class MarketDataValidator:
                 },
             )
 
-        # 3. Close outside [low, high]
-        if not (bar.low <= bar.close <= bar.high):
+        # 3. Close outside [low, high] (with tiny float-precision tolerance)
+        if not (bar.low - eps <= bar.close <= bar.high + eps):
             raise ValidationError(
                 (
                     f"Invalid candle for {bar.symbol}: "

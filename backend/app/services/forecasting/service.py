@@ -1,6 +1,7 @@
 """Forecasting orchestration and deterministic model fusion."""
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -11,12 +12,30 @@ from app.domain.schemas.forecasting import (
     ForecastResponse,
     ForecastResult,
 )
+from app.services.forecasting.ml_alpha import GradientBoostedAlphaProvider
 from app.services.forecasting.providers import (
     ChronosProvider,
+    DampedETSProvider,
     ForecastProvider,
-    NaiveForecastProvider,
+    RidgeLagProvider,
     TimesFMProvider,
+    VolatilityBootstrapProvider,
 )
+
+
+def _default_providers() -> list[ForecastProvider]:
+    """Return 4 fast CPU-native Quant + ML models; opt-in GPU models via env."""
+    providers: list[ForecastProvider] = [
+        DampedETSProvider(),
+        RidgeLagProvider(),
+        VolatilityBootstrapProvider(),
+        GradientBoostedAlphaProvider(),
+    ]
+    if os.getenv("ENABLE_CHRONOS", "").strip().lower() in {"1", "true", "yes"}:
+        providers.append(ChronosProvider())
+    if os.getenv("ENABLE_TIMESFM", "").strip().lower() in {"1", "true", "yes"}:
+        providers.append(TimesFMProvider())
+    return providers
 
 
 class ForecastingService:
@@ -27,13 +46,7 @@ class ForecastingService:
         providers: Iterable[ForecastProvider] | None = None,
     ) -> None:
         self.providers = list(
-            providers
-            if providers is not None
-            else (
-                NaiveForecastProvider(),
-                ChronosProvider(),
-                TimesFMProvider(),
-            )
+            providers if providers is not None else _default_providers()
         )
 
     async def forecast(
@@ -70,14 +83,7 @@ class ForecastingService:
         ensemble = self._ensemble(symbol, horizon, results)
         quality = {
             "history": "available" if len(clean_values) >= 20 else "insufficient",
-            "naive": "available"
-            if any(
-                item.model_name == "naive" and item.status == "AVAILABLE"
-                for item in results
-            )
-            else "unavailable",
-            "chronos": self._status(results, "chronos"),
-            "timesfm": self._status(results, "timesfm"),
+            **{item.model_name: item.status.lower() for item in results},
         }
         if current_price is None and clean_values:
             current_price = clean_values[-1]
@@ -104,12 +110,24 @@ class ForecastingService:
         results: list[ForecastResult],
     ) -> ForecastEnsemble:
         available = [item for item in results if item.status == "AVAILABLE"]
+        failed_models = [
+            item.model_name for item in results if item.status != "AVAILABLE"
+        ]
+        individual_confidences = {
+            item.model_name: round(float(item.confidence), 4)
+            for item in available
+        }
         if not available:
             return ForecastEnsemble(
                 symbol=symbol,
                 horizon=horizon,
                 status="UNAVAILABLE",
                 models=results,
+                individual_confidences=individual_confidences,
+                failed_models=failed_models,
+                agreement="UNAVAILABLE",
+                consensus_status="UNAVAILABLE",
+                single_model_only=False,
                 model_count=len(results),
                 available_model_count=0,
             )
@@ -145,6 +163,11 @@ class ForecastingService:
                 horizon=horizon,
                 status="UNAVAILABLE",
                 models=results,
+                individual_confidences=individual_confidences,
+                failed_models=failed_models,
+                agreement="UNAVAILABLE",
+                consensus_status="UNAVAILABLE",
+                single_model_only=len(available) == 1,
                 model_count=len(results),
                 available_model_count=len(available),
             )
@@ -157,13 +180,21 @@ class ForecastingService:
             if expected_values
             else None
         )
-        unique_directions = set(directions)
-        if len(unique_directions) == 1:
-            agreement = "HIGH"
-        elif len(unique_directions) == 2:
-            agreement = "LOW"
+        single_model_only = len(available) < 2
+        if single_model_only:
+            # Never claim multi-model consensus when only one model succeeded.
+            agreement = "SINGLE_MODEL"
+            consensus_status = "SINGLE_MODEL_ONLY"
         else:
-            agreement = "NEUTRAL"
+            unique_directions = set(directions)
+            if len(unique_directions) == 1:
+                agreement = "HIGH"
+            elif "BULLISH" in unique_directions and "BEARISH" in unique_directions:
+                agreement = "LOW"
+            else:
+                agreement = "MODERATE"
+            consensus_status = "MULTI_MODEL"
+
         if expected is None:
             direction = "NEUTRAL"
         elif expected >= 0.02:
@@ -174,9 +205,16 @@ class ForecastingService:
             direction = "NEUTRAL"
         score = max(-1.0, min(1.0, expected / 0.10)) if expected is not None else 0.0
         model_confidence = sum(item.confidence for item in available) / len(available)
-        agreement_factor = {"HIGH": 1.0, "NEUTRAL": 0.80, "LOW": 0.55}.get(
-            agreement, 0.5
-        )
+        agreement_factor = {
+            "HIGH": 1.0,
+            "MODERATE": 0.80,
+            "NEUTRAL": 0.80,
+            "SINGLE_MODEL": 0.65,
+            "LOW": 0.55,
+        }.get(agreement, 0.5)
+        ensemble_conf = max(0.0, min(1.0, model_confidence * agreement_factor))
+        if single_model_only:
+            ensemble_conf = min(ensemble_conf, 0.65)
         return ForecastEnsemble(
             symbol=symbol,
             horizon=horizon,
@@ -189,8 +227,13 @@ class ForecastingService:
             upper_bound=upper,
             expected_return=expected,
             direction=direction,
-            confidence=max(0.0, min(1.0, model_confidence * agreement_factor)),
+            confidence=ensemble_conf,
+            ensemble_confidence=ensemble_conf,
+            individual_confidences=individual_confidences,
             agreement=agreement,
+            consensus_status=consensus_status,
+            single_model_only=single_model_only,
+            failed_models=failed_models,
             score=score,
             model_count=len(results),
             available_model_count=len(available),
