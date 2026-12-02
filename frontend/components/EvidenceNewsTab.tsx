@@ -131,10 +131,10 @@ export default function EvidenceNewsTab({
     <section className="tr-surface p-6 space-y-6 tr-fade-in">
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-editorial text-xl font-semibold">
+          <h2 className="tr-section-title">
             Filings, News &amp; RAG Copilot
           </h2>
-          <label className="tr-btn-secondary cursor-pointer px-3 py-1.5 text-xs">
+          <label className="tr-btn-secondary cursor-pointer px-3.5 py-1.5 text-xs">
             {uploading ? "Indexing PDF…" : "Upload Report PDF"}
             <input
               type="file"

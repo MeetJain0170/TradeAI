@@ -31,9 +31,9 @@ class OllamaQwenProvider:
         temperature: float,
         context_length: int,
         prompt_budget_tokens: int | None = None,
-        output_reserve_tokens: int = 1_500,
-        max_num_ctx: int = 6_144,
-        system_reserve_tokens: int = 1_000,
+        output_reserve_tokens: int = 1_024,
+        max_num_ctx: int = 4_096,
+        system_reserve_tokens: int = 800,
         *,
         chat_model: ChatOllama | None = None,
     ) -> None:

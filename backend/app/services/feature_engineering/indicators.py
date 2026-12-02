@@ -289,5 +289,76 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df["ROLLING_VOLATILITY_20"] = returns.rolling(20).std(ddof=1) * np.sqrt(252)
     df["Z_SCORE_20"] = (close - rolling_mean) / rolling_std.replace(0, np.nan)
 
+    # SuperTrend (ATR 10, mult 3.0) — staple trend-following overlay on Upstox/TradingView
+    if n >= 15:
+        st_atr = AverageTrueRange(high=high, low=low, close=close, window=10).average_true_range()
+        hl2 = (high + low) / 2.0
+        basic_upper = (hl2 + 3.0 * st_atr).to_numpy(dtype=float)
+        basic_lower = (hl2 - 3.0 * st_atr).to_numpy(dtype=float)
+        c_arr = close.to_numpy(dtype=float)
+        final_upper = np.copy(basic_upper)
+        final_lower = np.copy(basic_lower)
+        st_vals = np.full(n, np.nan, dtype=float)
+        st_dir = np.full(n, np.nan, dtype=float)
+        first_valid = int(np.argmax(np.isfinite(basic_upper)))
+        if first_valid < n and np.isfinite(basic_upper[first_valid]):
+            st_dir[first_valid] = 1.0
+            st_vals[first_valid] = final_lower[first_valid]
+            for i in range(first_valid + 1, n):
+                if not np.isfinite(basic_upper[i]) or not np.isfinite(basic_lower[i]):
+                    continue
+                if np.isfinite(final_upper[i - 1]):
+                    final_upper[i] = (
+                        basic_upper[i]
+                        if (basic_upper[i] < final_upper[i - 1] or c_arr[i - 1] > final_upper[i - 1])
+                        else final_upper[i - 1]
+                    )
+                if np.isfinite(final_lower[i - 1]):
+                    final_lower[i] = (
+                        basic_lower[i]
+                        if (basic_lower[i] > final_lower[i - 1] or c_arr[i - 1] < final_lower[i - 1])
+                        else final_lower[i - 1]
+                    )
+                prev_dir = st_dir[i - 1] if np.isfinite(st_dir[i - 1]) else 1.0
+                if prev_dir == 1.0:
+                    if c_arr[i] < final_lower[i]:
+                        st_dir[i] = -1.0
+                        st_vals[i] = final_upper[i]
+                    else:
+                        st_dir[i] = 1.0
+                        st_vals[i] = final_lower[i]
+                else:
+                    if c_arr[i] > final_upper[i]:
+                        st_dir[i] = 1.0
+                        st_vals[i] = final_lower[i]
+                    else:
+                        st_dir[i] = -1.0
+                        st_vals[i] = final_upper[i]
+        df["SUPERTREND"] = st_vals
+        df["SUPERTREND_DIR"] = st_dir
+    else:
+        df["SUPERTREND"] = _nan_series(df)
+        df["SUPERTREND_DIR"] = _nan_series(df)
+
+    # Donchian Channel (20) — classic Turtle breakout & support/resistance channel
+    if n >= 20:
+        dc_u = high.rolling(20).max()
+        dc_l = low.rolling(20).min()
+        df["DONCHIAN_UPPER"] = dc_u
+        df["DONCHIAN_LOWER"] = dc_l
+        df["DONCHIAN_MID"] = (dc_u + dc_l) / 2.0
+    else:
+        df["DONCHIAN_UPPER"] = _nan_series(df)
+        df["DONCHIAN_LOWER"] = _nan_series(df)
+        df["DONCHIAN_MID"] = _nan_series(df)
+
+    # Keltner Channel (EMA20 ± 2.0 * ATR14) — paired with Bollinger Bands to detect TTM Volatility Squeeze
+    if n >= 20 and "EMA20" in df and "ATR14" in df:
+        df["KELTNER_UPPER"] = df["EMA20"] + 2.0 * df["ATR14"]
+        df["KELTNER_LOWER"] = df["EMA20"] - 2.0 * df["ATR14"]
+    else:
+        df["KELTNER_UPPER"] = _nan_series(df)
+        df["KELTNER_LOWER"] = _nan_series(df)
+
     add_volume_profile(df, window=100)
     return df

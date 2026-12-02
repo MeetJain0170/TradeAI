@@ -27,94 +27,171 @@ function fmtMoney(value: number | null | undefined, currency: string): string {
 function PriceLadderBar({
   stop,
   current,
+  entryZone,
   target1,
   target2,
   cur,
+  pricingBasis,
 }: {
   stop: number | null;
   current: number | null;
+  entryZone: number[];
   target1: number | null;
   target2: number | null;
   cur: string;
+  pricingBasis?: string;
 }) {
   if (stop == null || current == null || target1 == null) return null;
-  const high = target2 ?? target1;
-  const low = Math.min(stop, current) * 0.99;
+  const high = Math.max(stop, current, target1, target2 ?? target1);
+  const low = Math.min(stop, current, target1) * 0.99;
   const span = Math.max(1e-6, high * 1.01 - low);
-  const pct = (v: number) => `${Math.max(3, Math.min(97, ((v - low) / span) * 100))}%`;
+  const pos = (v: number) => Math.max(3, Math.min(97, ((v - low) / span) * 100));
+
+  const slPct = pos(stop);
+  const nowPct = pos(current);
+  const t1Pct = pos(target1);
+  const t2Pct = target2 != null ? pos(target2) : null;
+  const entryLowPct = entryZone.length >= 2 ? pos(entryZone[0]) : Math.max(slPct + 4, nowPct - 3);
+  const entryHighPct = entryZone.length >= 2 ? pos(entryZone[1]) : Math.min(t1Pct - 4, nowPct + 3);
+  const entryLeft = Math.min(entryLowPct, entryHighPct);
+  const entryWidth = Math.max(3.5, Math.abs(entryHighPct - entryLowPct));
 
   return (
-    <div className="border-t pt-5" style={{ borderColor: "var(--border-subtle)" }}>
-      <div
-        className="flex items-center justify-between text-xs"
-        style={{ color: "var(--text-secondary)" }}
-      >
-        <span className="font-medium" style={{ color: "var(--text-primary)" }}>
-          Price Ladder
-        </span>
-        <span>Stop-Loss to Target Range</span>
+    <div className="border-t pt-5" style={{ borderColor: "var(--glass-border)" }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="tr-micro-label">Price Ladder</span>
+        <div className="flex flex-wrap items-center gap-3 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--bearish)" }} />
+            Stop-Loss
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--accent-primary)" }} />
+            Entry Zone
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "var(--bullish)" }} />
+            Target Runway
+          </span>
+        </div>
       </div>
+
+      {/* 8px-tall continuous segmented track with dots centered strictly on the bar */}
       <div
-        className="relative mt-7 mb-7 h-1.5 rounded-full"
-        style={{ backgroundColor: "var(--border-subtle)" }}
+        className="relative mt-11 mb-10 h-2 w-full rounded-full"
+        style={{ backgroundColor: "var(--glass-tile)" }}
       >
+        {/* Crimson SL danger zone (left edge -> SL) */}
+        <div
+          className="absolute inset-y-0 left-0 rounded-l-full"
+          style={{
+            width: `${Math.max(4, slPct)}%`,
+            background: "linear-gradient(90deg, rgba(244,63,94,0.8), rgba(244,63,94,0.3))",
+          }}
+        />
+        {/* Glowing Cyan Entry band */}
+        <div
+          className="absolute inset-y-0 rounded-full"
+          style={{
+            left: `${entryLeft}%`,
+            width: `${entryWidth}%`,
+            backgroundColor: "var(--accent-primary)",
+            boxShadow: "var(--accent-glow)",
+          }}
+        />
+        {/* Emerald Target runway (Entry/Now -> T2) */}
+        <div
+          className="absolute inset-y-0 rounded-r-full"
+          style={{
+            left: `${Math.min(t1Pct, entryLeft + entryWidth)}%`,
+            width: `${Math.max(4, (t2Pct ?? 97) - Math.min(t1Pct, entryLeft + entryWidth))}%`,
+            background: "linear-gradient(90deg, rgba(16,185,129,0.28), rgba(16,185,129,0.85))",
+          }}
+        />
+
+        {/* SL Dot (centered on rail) + Label below */}
         <div
           className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={{ left: pct(stop) }}
+          style={{ left: `${slPct}%` }}
         >
-          <div className="h-3 w-3 rounded-full" style={{ backgroundColor: "var(--negative)" }} />
           <div
-            className="mt-2 -translate-x-1/3 whitespace-nowrap font-mono text-xs tr-tabular"
+            className="h-3.5 w-3.5 rounded-full border-2"
+            style={{ backgroundColor: "var(--bearish)", borderColor: "var(--bg-canvas)" }}
+          />
+          <div
+            className="absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap font-mono text-xs font-semibold tr-tabular"
             style={{ color: "var(--negative-ink)" }}
           >
             SL {fmtMoney(stop, cur)}
           </div>
         </div>
+
+        {/* Now Vertical Tick (centered on rail) + Pill above */}
         <div
           className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={{ left: pct(current) }}
+          style={{ left: `${nowPct}%` }}
         >
           <div
-            className="h-3.5 w-3.5 rounded-full border-2"
+            className="h-4 w-1 rounded-full"
             style={{
               backgroundColor: "var(--text-primary)",
-              borderColor: "var(--bg-surface)",
+              boxShadow: "0 0 10px rgba(248, 250, 252, 0.7)",
             }}
           />
           <div
-            className="-mt-8 -translate-x-1/3 whitespace-nowrap font-mono text-xs font-semibold tr-tabular"
-            style={{ color: "var(--text-primary)" }}
+            className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tr-tabular backdrop-blur-md"
+            style={{
+              backgroundColor: "var(--glass-bg)",
+              borderColor: "var(--glass-highlight)",
+              color: "var(--text-primary)",
+            }}
           >
             Now {fmtMoney(current, cur)}
           </div>
         </div>
+
+        {/* T1 Dot (centered on rail) + Label below */}
         <div
           className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-          style={{ left: pct(target1) }}
+          style={{ left: `${t1Pct}%` }}
         >
-          <div className="h-3 w-3 rounded-full" style={{ backgroundColor: "var(--positive)" }} />
           <div
-            className="mt-2 -translate-x-1/3 whitespace-nowrap font-mono text-xs tr-tabular"
+            className="h-3.5 w-3.5 rounded-full border-2"
+            style={{ backgroundColor: "var(--bullish)", borderColor: "var(--bg-canvas)" }}
+          />
+          <div
+            className="absolute top-full left-1/2 mt-2 -translate-x-1/2 whitespace-nowrap font-mono text-xs font-semibold tr-tabular"
             style={{ color: "var(--positive-ink)" }}
           >
             T1 {fmtMoney(target1, cur)}
           </div>
         </div>
-        {target2 != null && (
+
+        {/* T2 Dot (centered on rail) + Label above */}
+        {target2 != null && t2Pct != null && (
           <div
             className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2"
-            style={{ left: pct(target2) }}
+            style={{ left: `${t2Pct}%` }}
           >
-            <div className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: "var(--accent)" }} />
             <div
-              className="-mt-8 -translate-x-1/2 whitespace-nowrap font-mono text-xs tr-tabular"
-              style={{ color: "var(--accent)" }}
+              className="h-3.5 w-3.5 rounded-full border-2"
+              style={{ backgroundColor: "var(--accent-primary)", borderColor: "var(--bg-canvas)" }}
+            />
+            <div
+              className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap font-mono text-xs font-semibold tr-tabular"
+              style={{ color: "var(--accent-primary)" }}
             >
               T2 {fmtMoney(target2, cur)}
             </div>
           </div>
         )}
       </div>
+
+      {pricingBasis && (
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          {pricingBasis}
+        </p>
+      )}
     </div>
   );
 }
@@ -160,31 +237,31 @@ export default function TradePlanCard({
     if (action === "BUY") return { bg: "var(--positive-soft)", fg: "var(--positive-ink)" };
     if (action === "SELL") return { bg: "var(--negative-soft)", fg: "var(--negative-ink)" };
     if (action === "AVOID") return { bg: "var(--caution-soft)", fg: "var(--caution-ink)" };
-    return { bg: "var(--accent-soft)", fg: "var(--accent)" };
+    return { bg: "var(--accent-soft)", fg: "var(--accent-primary)" };
   };
 
   return (
     <section className="tr-surface p-6 space-y-6 tr-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-editorial text-xl font-semibold">Trade Command Plan</h2>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+          <h2 className="tr-section-title">Trade Command Plan</h2>
+          <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
             Rule-based action, ATR risk levels, and triple-barrier calibration
           </p>
         </div>
         <div
-          className="inline-flex rounded-lg border p-0.5"
-          style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-subtle)" }}
+          className="inline-flex rounded-xl border p-0.5"
+          style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
         >
           {HORIZON_TABS.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setActiveHorizon(tab.key)}
-              className="rounded-md px-3 py-1.5 text-xs font-medium transition"
+              className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
               style={{
-                backgroundColor: activeHorizon === tab.key ? "var(--bg-surface)" : "transparent",
-                color: activeHorizon === tab.key ? "var(--text-primary)" : "var(--text-secondary)",
+                backgroundColor: activeHorizon === tab.key ? "var(--accent-soft)" : "transparent",
+                color: activeHorizon === tab.key ? "var(--accent-primary)" : "var(--text-secondary)",
               }}
             >
               {tab.label}
@@ -194,16 +271,16 @@ export default function TradePlanCard({
       </div>
 
       {loading && !plan && (
-        <div className="py-8 text-center text-sm" style={{ color: "var(--text-secondary)" }}>
+        <div className="py-10 text-center text-[13.5px]" style={{ color: "var(--text-secondary)" }}>
           Computing multi-horizon trade plan for {symbol}…
         </div>
       )}
 
       {error && !plan && (
         <div
-          className="rounded-lg border p-4 text-xs"
+          className="rounded-xl border p-4 text-xs"
           style={{
-            borderColor: "var(--negative)",
+            borderColor: "var(--bearish)",
             backgroundColor: "var(--negative-soft)",
             color: "var(--negative-ink)",
           }}
@@ -216,12 +293,12 @@ export default function TradePlanCard({
         <div className="space-y-6">
           <div
             className="flex flex-wrap items-center justify-between gap-4 border-t pt-5"
-            style={{ borderColor: "var(--border-subtle)" }}
+            style={{ borderColor: "var(--glass-border)" }}
           >
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span
-                  className="rounded-md px-3 py-1 text-xs font-bold tracking-wide"
+                  className="rounded-lg px-3 py-1 text-xs font-bold tracking-wide"
                   style={{
                     backgroundColor: actionColors(rec.action).bg,
                     color: actionColors(rec.action).fg,
@@ -246,11 +323,11 @@ export default function TradePlanCard({
               </div>
 
               {conviction && (
-                <div className="flex flex-wrap gap-3 text-xs">
+                <div className="flex flex-wrap gap-3.5 text-xs">
                   {conviction.pillars.map((p) => (
                     <span
                       key={p.pillar}
-                      className="inline-flex items-center gap-1.5"
+                      className="inline-flex items-center gap-1.5 font-medium"
                       style={{
                         color: p.aligned ? "var(--positive-ink)" : "var(--text-muted)",
                       }}
@@ -259,7 +336,7 @@ export default function TradePlanCard({
                         className="h-2 w-2 rounded-full"
                         style={{
                           backgroundColor: p.aligned
-                            ? "var(--positive)"
+                            ? "var(--bullish)"
                             : "var(--border-strong)",
                         }}
                       />
@@ -278,14 +355,16 @@ export default function TradePlanCard({
           <PriceLadderBar
             stop={rec.stop_loss}
             current={plan.current_price}
+            entryZone={rec.entry_zone}
             target1={rec.target_1}
             target2={rec.target_2}
             cur={cur}
+            pricingBasis={rec.pricing_basis}
           />
 
           <div
-            className="grid grid-cols-2 gap-y-4 border-y py-4 sm:grid-cols-3 lg:grid-cols-6"
-            style={{ borderColor: "var(--border-subtle)" }}
+            className="grid grid-cols-2 gap-4 border-y py-4 sm:grid-cols-3 lg:grid-cols-6"
+            style={{ borderColor: "var(--glass-border)" }}
           >
             {[
               {
@@ -298,7 +377,7 @@ export default function TradePlanCard({
               },
               { label: "Stop-Loss", val: fmtMoney(rec.stop_loss, cur), color: "var(--negative-ink)" },
               { label: "Target 1", val: fmtMoney(rec.target_1, cur), color: "var(--positive-ink)" },
-              { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent)" },
+              { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent-primary)" },
               {
                 label: "Risk / Reward",
                 val: rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—",
@@ -310,12 +389,10 @@ export default function TradePlanCard({
                 color: "var(--text-primary)",
               },
             ].map((item) => (
-              <div key={item.label} className="pr-4">
-                <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  {item.label}
-                </div>
+              <div key={item.label}>
+                <div className="tr-micro-label">{item.label}</div>
                 <div
-                  className="mt-1 font-mono text-sm font-semibold tr-tabular"
+                  className="mt-1 font-mono text-lg font-semibold tr-tabular"
                   style={{ color: item.color }}
                 >
                   {item.val}
@@ -324,58 +401,61 @@ export default function TradePlanCard({
             ))}
           </div>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-xs font-semibold" style={{ color: "var(--positive-ink)" }}>
-                  If you already own {symbol}
-                </h3>
-                <p className="mt-1 text-sm leading-relaxed">{rec.if_you_own}</p>
-              </div>
-              <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-                <h3 className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                  If you don&apos;t own it yet
-                </h3>
-                <p className="mt-1 text-sm leading-relaxed">{rec.if_you_dont_own}</p>
-              </div>
-            </div>
-
+          {/* Side-by-side translucent callout cards with 2px left semantic border */}
+          <div className="grid gap-4 md:grid-cols-2">
             <div
-              className="space-y-4 border-t pt-4 md:border-l md:border-t-0 md:pl-6 md:pt-0"
-              style={{ borderColor: "var(--border-subtle)" }}
+              className="tr-glass-tile border-l-2 p-4"
+              style={{ borderLeftColor: "var(--bullish)" }}
             >
-              <div>
-                <h3 className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
-                  Key Drivers
-                </h3>
-                <ul className="mt-1.5 space-y-1.5 text-sm">
-                  {rec.simple_reasons.slice(0, 3).map((r, i) => (
-                    <li key={i} className="flex items-start gap-2">
-                      <span
-                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: "var(--positive)" }}
-                      />
-                      <span>{r}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-                <h3 className="text-xs font-semibold" style={{ color: "var(--caution-ink)" }}>
-                  Triggers to Watch
-                </h3>
-                <ul className="mt-1.5 space-y-1.5 text-sm" style={{ color: "var(--text-secondary)" }}>
-                  {rec.what_changes_our_mind.slice(0, 2).map((w, i) => (
-                    <li key={i} className="flex items-start gap-2">
-                      <span
-                        className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: "var(--caution)" }}
-                      />
-                      <span>{w}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <h3 className="tr-micro-label" style={{ color: "var(--positive-ink)" }}>
+                If you already own {symbol}
+              </h3>
+              <p className="mt-1.5 text-[13.5px] leading-[1.6]">{rec.if_you_own}</p>
+            </div>
+            <div
+              className="tr-glass-tile border-l-2 p-4"
+              style={{ borderLeftColor: "var(--cautious)" }}
+            >
+              <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
+                If you don&apos;t own it yet
+              </h3>
+              <p className="mt-1.5 text-[13.5px] leading-[1.6]">{rec.if_you_dont_own}</p>
+            </div>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <div>
+              <h3 className="tr-micro-label">Key Drivers</h3>
+              <ul className="mt-2 space-y-2 text-[13.5px] leading-[1.6]">
+                {rec.simple_reasons.slice(0, 3).map((r, i) => (
+                  <li key={i} className="flex items-start gap-2.5">
+                    <span
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: "var(--bullish)" }}
+                    />
+                    <span>{r}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
+                Triggers to Watch
+              </h3>
+              <ul
+                className="mt-2 space-y-2 text-[13.5px] leading-[1.6]"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {rec.what_changes_our_mind.slice(0, 2).map((w, i) => (
+                  <li key={i} className="flex items-start gap-2.5">
+                    <span
+                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: "var(--cautious)" }}
+                    />
+                    <span>{w}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>

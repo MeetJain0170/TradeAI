@@ -80,6 +80,181 @@ async def get_paper_portfolio(
     return success_response(snapshot)
 
 
+@router.get("/xray", response_model=SuccessResponse[dict[str, Any]])
+async def get_portfolio_xray(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+    market_data: MarketDataServiceDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Compute Portfolio Risk & Concentration X-Ray (sector/currency exposure, HHI, and SL/Target proximity)."""
+    import asyncio
+    from app.services.decision.horizons import currency_symbol_for
+    from app.services.intelligence.scanner import _load_universes_sync
+
+    svc = PaperTradingService(session)
+    snapshot = await svc.get_portfolio_snapshot(
+        user_id=_resolve_user_id(user),
+        market_data=market_data,
+    )
+    await session.commit()
+
+    account = snapshot.get("account") or {}
+    positions = list(snapshot.get("positions") or [])
+    equity = float(account.get("equity") or 0.0)
+    cash = float(account.get("cash_balance") or 0.0)
+    invested_total = sum(max(0.0, float(p.get("market_value") or 0.0)) for p in positions)
+
+    in_meta, us_meta = await asyncio.to_thread(_load_universes_sync)
+    meta_map = {**in_meta, **us_meta}
+
+    sector_totals: dict[str, float] = {}
+    currency_totals: dict[str, float] = {}
+    position_weights: list[dict[str, Any]] = []
+    alerts: list[dict[str, str]] = []
+
+    for pos in positions:
+        sym = str(pos.get("symbol") or "").upper()
+        mv = max(0.0, float(pos.get("market_value") or 0.0))
+        cur = currency_symbol_for(sym)
+        sector = (meta_map.get(sym) or {}).get("sector") or ("Indian Equities" if sym.endswith((".NS", ".BO")) else "Global Equities")
+        sector_totals[sector] = sector_totals.get(sector, 0.0) + mv
+        currency_totals[cur] = currency_totals.get(cur, 0.0) + mv
+
+        w_invested = round((mv / invested_total) * 100.0, 1) if invested_total > 0 else 0.0
+        w_equity = round((mv / equity) * 100.0, 1) if equity > 0 else 0.0
+        position_weights.append({
+            "symbol": sym,
+            "sector": sector,
+            "currency": cur,
+            "market_value": round(mv, 2),
+            "weight_invested_pct": w_invested,
+            "weight_equity_pct": w_equity,
+        })
+
+        if invested_total > 0 and w_invested >= 30.0 and len(positions) >= 2:
+            alerts.append({
+                "severity": "HIGH",
+                "symbol": sym,
+                "title": f"High single-stock concentration ({w_invested:.1f}%)",
+                "detail": f"{sym} accounts for {w_invested:.1f}% of your invested portfolio (recommended cap <= 25%).",
+            })
+
+        px = pos.get("current_price")
+        sl = pos.get("stop_loss")
+        tp = pos.get("target_price")
+        if isinstance(px, (int, float)) and px > 0:
+            if isinstance(sl, (int, float)) and sl > 0:
+                dist_sl = ((px - sl) / px) * 100.0
+                if px <= sl:
+                    alerts.append({
+                        "severity": "HIGH",
+                        "symbol": sym,
+                        "title": "Stop-Loss Breached",
+                        "detail": f"{sym} ({cur}{px:,.2f}) is at/below your stop-loss ({cur}{sl:,.2f}) — review exit immediately.",
+                    })
+                elif dist_sl <= 3.5:
+                    alerts.append({
+                        "severity": "MEDIUM",
+                        "symbol": sym,
+                        "title": f"Near Stop-Loss ({dist_sl:.1f}% away)",
+                        "detail": f"{sym} ({cur}{px:,.2f}) is approaching stop-loss ({cur}{sl:,.2f}).",
+                    })
+            if isinstance(tp, (int, float)) and tp > 0:
+                dist_tp = ((tp - px) / px) * 100.0
+                if px >= tp:
+                    alerts.append({
+                        "severity": "MEDIUM",
+                        "symbol": sym,
+                        "title": "Profit Target Reached",
+                        "detail": f"{sym} ({cur}{px:,.2f}) reached target ({cur}{tp:,.2f}) — consider booking partial profits or trailing stop.",
+                    })
+                elif dist_tp <= 3.5:
+                    alerts.append({
+                        "severity": "INFO",
+                        "symbol": sym,
+                        "title": f"Approaching Target ({dist_tp:.1f}% away)",
+                        "detail": f"{sym} ({cur}{px:,.2f}) is nearing your profit target ({cur}{tp:,.2f}).",
+                    })
+
+    def _largest_remainder_pcts(vals: list[float], total: float, decimals: int = 1) -> list[float]:
+        """Ensure displayed allocation weights always sum to exactly 100.0%."""
+        if not vals or total <= 0:
+            return [0.0 for _ in vals]
+        scale = 10**decimals
+        target_units = 100 * scale
+        exact = [(v / total) * target_units for v in vals]
+        floors = [int(x) for x in exact]
+        remainder = target_units - sum(floors)
+        order = sorted(range(len(exact)), key=lambda i: exact[i] - floors[i], reverse=True)
+        for i in order[: max(0, remainder)]:
+            floors[i] += 1
+        return [round(f / scale, decimals) for f in floors]
+
+    sorted_sectors = sorted(sector_totals.items(), key=lambda kv: kv[1], reverse=True)
+    sec_pcts = _largest_remainder_pcts([v for _, v in sorted_sectors], invested_total, decimals=1)
+    sector_exposure = [
+        {
+            "sector": sec,
+            "market_value": round(val, 2),
+            "weight_pct": pct,
+        }
+        for (sec, val), pct in zip(sorted_sectors, sec_pcts, strict=False)
+    ]
+
+    sorted_currencies = sorted(currency_totals.items(), key=lambda kv: kv[1], reverse=True)
+    cur_pcts_1d = _largest_remainder_pcts([v for _, v in sorted_currencies], invested_total, decimals=1)
+    cur_pcts_int = _largest_remainder_pcts([v for _, v in sorted_currencies], invested_total, decimals=0)
+    currency_exposure = [
+        {
+            "currency": cur,
+            "market_value": round(val, 2),
+            "weight_pct": pct_1d,
+            "weight_pct_int": int(pct_int),
+        }
+        for (cur, val), pct_1d, pct_int in zip(sorted_currencies, cur_pcts_1d, cur_pcts_int, strict=False)
+    ]
+
+    for sec_row in sector_exposure:
+        if sec_row["weight_pct"] >= 45.0 and len(positions) >= 2:
+            alerts.append({
+                "severity": "HIGH",
+                "symbol": sec_row["sector"],
+                "title": f"Sector Concentration: {sec_row['sector']} ({sec_row['weight_pct']}%)",
+                "detail": f"{sec_row['weight_pct']}% of invested capital is in {sec_row['sector']} — diversify across uncorrelated sectors.",
+            })
+
+    cash_pct = round((cash / equity) * 100.0, 1) if equity > 0 else 100.0
+    if positions and cash_pct < 10.0:
+        alerts.append({
+            "severity": "MEDIUM",
+            "symbol": "CASH",
+            "title": f"Low Cash Buffer ({cash_pct:.1f}%)",
+            "detail": "Less than 10% cash reserve remaining for pullbacks or margin safety.",
+        })
+
+    # Compute Herfindahl-Hirschman diversification score (0-100)
+    if not positions or invested_total <= 0:
+        div_score = 100
+    else:
+        hhi = sum((p["weight_invested_pct"] / 100.0) ** 2 for p in position_weights)
+        div_score = int(round(max(10.0, min(100.0, (1.0 - hhi) * 115.0 + min(15.0, len(sector_exposure) * 4.0)))))
+    health_grade = "A" if div_score >= 80 else "B" if div_score >= 60 else "C" if div_score >= 40 else "D"
+
+    return success_response(
+        {
+            "positions_count": len(positions),
+            "invested_total": round(invested_total, 2),
+            "cash_pct": cash_pct,
+            "diversification_score": div_score,
+            "health_grade": health_grade,
+            "sector_exposure": sector_exposure,
+            "currency_exposure": currency_exposure,
+            "position_weights": sorted(position_weights, key=lambda x: x["weight_invested_pct"], reverse=True),
+            "alerts": alerts,
+        }
+    )
+
+
 @router.post("/proposals", response_model=SuccessResponse[dict[str, Any]])
 async def create_trade_proposal(
     payload: ProposalCreateRequest,

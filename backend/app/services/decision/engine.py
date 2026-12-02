@@ -22,12 +22,13 @@ _DIRECTION_TO_SIGN: dict[str, float] = {
 
 # Deterministic weights preserve market/fundamental priority over qualitative text.
 _AGENT_WEIGHTS: dict[str, float] = {
-    "TechnicalAnalysisAgent": 0.30,
-    "FundamentalAnalysisAgent": 0.25,
-    "ForecastAgent": 0.20,
+    "TechnicalAnalysisAgent": 0.22,
+    "ChartPatternAgent": 0.14,
+    "FundamentalAnalysisAgent": 0.20,
+    "ForecastAgent": 0.16,
     "NewsAnalysisAgent": 0.12,
     "MacroAnalysisAgent": 0.08,
-    "PortfolioManagerAgent": 0.05,
+    "BacktestValidationAgent": 0.08,
 }
 
 
@@ -132,16 +133,24 @@ class DecisionEngine:
 
         confidence = round(max(0.0, min(1.0, raw_conf)), 4)
 
-        action: Literal["BUY", "SELL", "HOLD", "NO_TRADE"]
+        action: Literal["BUY", "SELL", "HOLD", "NO-TRADE"]
         signal: Literal["BULLISH", "BEARISH", "NEUTRAL", "UNAVAILABLE"]
 
         if not market_ok:
-            action = "NO_TRADE"
+            action = "NO-TRADE"
             signal = "UNAVAILABLE"
-        elif blended_score >= 0.28 and confidence >= 0.45 and not (bulls and len(bears) >= len(bulls)):
+        elif (
+            blended_score >= 0.24
+            and confidence >= 0.40
+            and not (bulls and len(bears) >= len(bulls))
+        ):
             action = "BUY"
             signal = "BULLISH"
-        elif blended_score <= -0.28 and confidence >= 0.45 and not (bears and len(bulls) >= len(bears)):
+        elif (
+            (blended_score <= -0.18 or (len(bears) >= 3 and len(bears) > len(bulls) and blended_score <= -0.14))
+            and confidence >= 0.30
+            and not (bears and len(bulls) >= len(bears))
+        ):
             action = "SELL"
             signal = "BEARISH"
         else:
@@ -152,6 +161,27 @@ class DecisionEngine:
                 signal = "BEARISH"
             else:
                 signal = "NEUTRAL"
+
+        bull_labels = ", ".join(b.replace("Agent", "") for b in bulls) or "none"
+        bear_labels = ", ".join(b.replace("Agent", "") for b in bears) or "none"
+        if action == "BUY":
+            buy_reason = f"BUY: {len(bulls)} agent(s) bullish ({bull_labels}) with positive composite score ({blended_score:+.2f})."
+            sell_reason = "NOT SELL: Trend and consensus remain constructive unless key support breaks."
+            hold_reason = "HOLD IF OWNED: Ride the uptrend with your trailing stop-loss active."
+        elif action == "SELL":
+            buy_reason = f"NOT BUY: {len(bears)} agent(s) bearish ({bear_labels}) with negative score ({blended_score:+.2f}); avoid new long entries."
+            sell_reason = f"SELL / EXIT IF OWNED: Bearish trend confirmed across {bear_labels}; protect capital."
+            hold_reason = "AVOID HOLDING BLINDLY: Only hold if you have a strict nearby stop-loss; risk is skewed downward."
+        else:
+            buy_reason = f"WAIT / NOT BUY YET: Signals are mixed ({len(bulls)} bullish vs {len(bears)} bearish, score {blended_score:+.2f}); wait for clear breakout."
+            sell_reason = "TRIM ONLY ON WEAKNESS: Exit if price breaks below support or bearish consensus deepens."
+            hold_reason = f"HOLD: Balanced or low-conviction setup ({bull_labels} vs {bear_labels}); wait for stronger confirmation."
+
+        three_way = {
+            "buy": buy_reason,
+            "sell": sell_reason,
+            "hold": hold_reason,
+        }
 
         rationale = [
             f"Aggregated quantitative + multi-agent score={blended_score:+.3f}, confidence={confidence:.3f}.",
@@ -173,4 +203,5 @@ class DecisionEngine:
             component_scores=component_scores,
             rationale=rationale,
             conflicts=conflicts,
+            three_way_reasoning=three_way,
         )

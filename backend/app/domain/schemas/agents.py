@@ -63,10 +63,10 @@ class ConvictionPillar(BaseModel):
 
 
 class ConvictionSummary(BaseModel):
-    """Transparent 5-pillar conviction grade (A+..C / NO_TRADE)."""
+    """Transparent 5-pillar conviction grade (A+..C / NO-TRADE)."""
 
     score_0_100: int = Field(ge=0, le=100)
-    grade: Literal["A+", "A", "B", "C", "NO_TRADE"]
+    grade: Literal["A+", "A", "B", "C", "NO-TRADE"]
     aligned_count: int = Field(ge=0, le=5)
     total_pillars: int = 5
     headline: str
@@ -84,6 +84,7 @@ class MultiAgentAnalyzeRequest(BaseModel):
     )
     horizon: ForecastHorizon = "medium"
     use_llm: bool = True
+    force_refresh: bool = False
     enabled_agents: list[str] | None = None
     portfolio_equity: float = Field(default=100_000.0, gt=0)
     existing_position_pct: float = Field(default=0.0, ge=0.0, le=1.0)
@@ -99,7 +100,7 @@ class MultiAgentAnalyzeRequest(BaseModel):
 class DecisionEngineOutput(BaseModel):
     """Deterministic Phase 10 recommendation derived from quant + agent signals."""
 
-    action: Literal["BUY", "SELL", "HOLD", "NO_TRADE"]
+    action: Literal["BUY", "SELL", "HOLD", "NO-TRADE"]
     signal: Literal["BULLISH", "BEARISH", "NEUTRAL", "UNAVAILABLE"]
     score: float = Field(ge=-1.0, le=1.0)
     confidence: float = Field(ge=0.0, le=1.0)
@@ -107,13 +108,14 @@ class DecisionEngineOutput(BaseModel):
     component_scores: dict[str, float] = Field(default_factory=dict)
     rationale: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
+    three_way_reasoning: dict[str, str] = Field(default_factory=dict)
 
 
 class RiskEngineOutput(BaseModel):
     """Deterministic Phase 11 Risk Engine validation (sole authority for trade approval)."""
 
     approved: bool
-    decision_after_risk: Literal["BUY", "SELL", "HOLD", "NO_TRADE"]
+    decision_after_risk: Literal["BUY", "SELL", "HOLD", "NO-TRADE"]
     risk_score: float = Field(ge=0.0, le=1.0)
     recommended_position_pct: float = Field(ge=0.0, le=1.0)
     entry_price: float | None = None
@@ -122,6 +124,21 @@ class RiskEngineOutput(BaseModel):
     risk_reward_ratio: float | None = None
     violated_rules: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+class ChartAnnotations(BaseModel):
+    """Signal-driven chart overlays & levels produced by ChartPatternAgent."""
+
+    recommended_indicators: list[str] = Field(default_factory=list)
+    detected_patterns: list[str] = Field(default_factory=list)
+    trend_verdict: str = "NEUTRAL"
+    summary: str = ""
+    support_levels: list[float] = Field(default_factory=list)
+    resistance_levels: list[float] = Field(default_factory=list)
+    entry_zone: list[float] = Field(default_factory=list)
+    stop_loss: float | None = None
+    target_1: float | None = None
+    target_2: float | None = None
 
 
 class MultiAgentAnalysisResponse(BaseModel):
@@ -140,7 +157,10 @@ class MultiAgentAnalysisResponse(BaseModel):
     decision: DecisionEngineOutput
     risk_validation: RiskEngineOutput
     trade_plan: TradePlan | None = None
+    chart_annotations: ChartAnnotations | None = None
     plain_english_summary: str | None = None
+    company_overview: str | None = None
+    ml_prediction: dict[str, Any] | None = None
     conviction: ConvictionSummary | None = None
     rag_trace: RAGPipelineTrace | None = None
     evidence: list[Evidence] = Field(default_factory=list)

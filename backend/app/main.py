@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.api.v1.router import router as v1_router
 from app.core.exceptions import TradeAIError
@@ -38,6 +38,7 @@ app.add_middleware(
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ],
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -166,6 +167,15 @@ async def unhandled_exception_handler(
 # ------------------------------------------------------------------ #
 
 app.include_router(v1_router, prefix="/api")
+
+
+@app.get("/metrics", include_in_schema=False)
+async def prometheus_metrics() -> Response:
+    """Expose Prometheus telemetry metrics for Grafana scraping."""
+    from app.services.mlops.metrics import render_prometheus_metrics
+
+    payload, content_type = render_prometheus_metrics()
+    return Response(content=payload, media_type=content_type)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Infrastructure"])

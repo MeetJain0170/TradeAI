@@ -70,13 +70,22 @@ class RiskEngine:
                 warnings.append(f"High ATR volatility ({vol_pct:.1%})")
             elif vol_pct > 0.03:
                 risk_score += 0.10
+        # Upcoming earnings gap-risk check
+        cal = snap.get("calendar") if isinstance(snap.get("calendar"), dict) else {}
+        days_to_earnings = cal.get("days_until_earnings")
+        if isinstance(days_to_earnings, int) and 0 <= days_to_earnings <= 10:
+            risk_score += 0.10
+            warnings.append(
+                f"UPCOMING_EARNINGS_EVENT: Earnings scheduled in {days_to_earnings} day(s) — elevated gap risk."
+            )
+
         risk_score = round(max(0.0, min(1.0, risk_score)), 4)
 
         if price is None or price <= 0:
             violated_rules.append("MISSING_MARKET_PRICE")
             return RiskEngineOutput(
                 approved=False,
-                decision_after_risk="NO_TRADE",
+                decision_after_risk="NO-TRADE",
                 risk_score=1.0,
                 recommended_position_pct=0.0,
                 violated_rules=violated_rules,
@@ -156,8 +165,27 @@ class RiskEngine:
             )
 
         # Hard vetoes on directional trades
+        partial_evidence_scale = 1.0
         if evidence_gate is None or not evidence_gate.passed:
-            violated_rules.append("EVIDENCE_GATE_FAILED")
+            # Allow size-capped (50%) directional approval on PARTIAL_EVIDENCE when
+            # quantitative conviction is strong and >= 4 company docs (or a primary filing) exist;
+            # keep hard NO-TRADE veto for NO_EVIDENCE / INSUFFICIENT_EVIDENCE.
+            can_half_size = (
+                evidence_gate is not None
+                and evidence_gate.status == "PARTIAL_EVIDENCE"
+                and decision.confidence >= 0.50
+                and (
+                    evidence_gate.company_evidence_count >= 4
+                    or evidence_gate.primary_sources >= 1
+                )
+            )
+            if can_half_size:
+                partial_evidence_scale = 0.5
+                warnings.append(
+                    "PARTIAL_EVIDENCE_HALF_SIZE: Position halved pending additional primary filings."
+                )
+            else:
+                violated_rules.append("EVIDENCE_GATE_FAILED")
         if decision.confidence < MIN_DIRECTIONAL_CONFIDENCE:
             violated_rules.append("LOW_CONFIDENCE_THRESHOLD")
         if stop_loss is not None:
@@ -172,8 +200,8 @@ class RiskEngine:
             violated_rules.append("POSITION_LIMIT_EXCEEDED")
 
         if violated_rules:
-            veto_action: Literal["HOLD", "NO_TRADE"] = (
-                "NO_TRADE" if "EVIDENCE_GATE_FAILED" in violated_rules else "HOLD"
+            veto_action: Literal["HOLD", "NO-TRADE"] = (
+                "NO-TRADE" if "EVIDENCE_GATE_FAILED" in violated_rules else "HOLD"
             )
             return RiskEngineOutput(
                 approved=False,
@@ -188,11 +216,11 @@ class RiskEngine:
                 warnings=warnings,
             )
 
-        raw_size = 0.08 * decision.confidence * (1.0 - 0.5 * risk_score)
+        raw_size = 0.08 * decision.confidence * (1.0 - 0.5 * risk_score) * partial_evidence_scale
         recommended_pct = round(
             min(
                 remaining_headroom if decision.action == "BUY" else MAX_SINGLE_POSITION_PCT,
-                max(0.01, raw_size),
+                max(0.005 if partial_evidence_scale < 1.0 else 0.01, raw_size),
             ),
             4,
         )

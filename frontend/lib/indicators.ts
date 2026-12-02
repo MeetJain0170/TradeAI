@@ -34,6 +34,9 @@ export type IndicatorId =
   | "rollingVolatility20"
   | "zScore20"
   | "ichimoku"
+  | "supertrend"
+  | "donchian"
+  | "keltner"
   | "volumeProfile";
 
 export type IndicatorCategory =
@@ -142,6 +145,37 @@ export const INDICATORS: IndicatorDefinition[] = [
       { key: "ICHIMOKU_BASE", color: "#cf5656", lineWidth: 1, title: "Kijun" },
       { key: "ICHIMOKU_SPAN_A", color: "#52a472", lineWidth: 1, lineStyle: 2, title: "Span A" },
       { key: "ICHIMOKU_SPAN_B", color: "#988f82", lineWidth: 1, lineStyle: 2, title: "Span B" },
+    ],
+  },
+  {
+    id: "supertrend",
+    label: "SuperTrend (10,3)",
+    description: "ATR-based trailing trend line & reversal filter",
+    category: "Trend",
+    overlay: true,
+    series: [{ key: "SUPERTREND", color: "#22d3ee", lineWidth: 2, title: "SuperTrend" }],
+  },
+  {
+    id: "donchian",
+    label: "Donchian Channel (20)",
+    description: "20-day high/low Turtle breakout channel",
+    category: "Volatility",
+    overlay: true,
+    series: [
+      { key: "DONCHIAN_UPPER", color: "#38bdf8", lineWidth: 1, lineStyle: 2, title: "DC Upper" },
+      { key: "DONCHIAN_MID", color: "#94a3b8", lineWidth: 1, lineStyle: 1, title: "DC Mid" },
+      { key: "DONCHIAN_LOWER", color: "#fb7185", lineWidth: 1, lineStyle: 2, title: "DC Lower" },
+    ],
+  },
+  {
+    id: "keltner",
+    label: "Keltner Channel (20)",
+    description: "EMA20 ± 2×ATR volatility channel (TTM Squeeze companion)",
+    category: "Volatility",
+    overlay: true,
+    series: [
+      { key: "KELTNER_UPPER", color: "#a78bfa", lineWidth: 1, lineStyle: 2, title: "KC Upper" },
+      { key: "KELTNER_LOWER", color: "#a78bfa", lineWidth: 1, lineStyle: 2, title: "KC Lower" },
     ],
   },
 

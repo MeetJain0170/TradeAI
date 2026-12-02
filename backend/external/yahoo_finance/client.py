@@ -181,12 +181,46 @@ class YahooFinanceClient:
     def fetch_fundamentals_bundle(self, symbol: str) -> dict[str, Any]:
         """Fetch summary plus financial-statement data in one provider call.
 
-        yfinance exposes several lazily fetched DataFrames. This method keeps
-        those SDK details outside the application layer and returns a tolerant
-        bundle; unavailable statements are represented as None.
+        Includes bounded retry on transient Yahoo ``.info`` throttling and
+        captures ``fast_info`` so downstream fundamentals never collapse to an
+        empty payload on transient rate limits.
         """
+        import time as _time
+
         ticker = yf.Ticker(symbol)
-        info = ticker.info or {}
+        info: dict[str, Any] = {}
+        for attempt in range(3):
+            try:
+                raw_info = ticker.info
+                if isinstance(raw_info, dict) and len(raw_info) >= 4:
+                    info = raw_info
+                    break
+            except Exception:
+                pass
+            if attempt < 2:
+                _time.sleep(0.35 * (attempt + 1))
+
+        fast_info: dict[str, Any] = {}
+        try:
+            fi = ticker.fast_info
+            if fi is not None:
+                for key in (
+                    "currency",
+                    "exchange",
+                    "marketCap",
+                    "yearHigh",
+                    "yearLow",
+                    "lastPrice",
+                    "shares",
+                ):
+                    try:
+                        val = fi.get(key) if hasattr(fi, "get") else getattr(fi, key, None)
+                        if val is not None:
+                            fast_info[key] = val
+                    except Exception:
+                        continue
+        except Exception:
+            pass
 
         def safe_frame(attr: str) -> Any:
             try:
@@ -196,6 +230,7 @@ class YahooFinanceClient:
 
         return {
             "info": info,
+            "fast_info": fast_info,
             "quarterly_income": safe_frame("quarterly_income_stmt"),
             "annual_income": safe_frame("income_stmt"),
             "quarterly_balance": safe_frame("quarterly_balance_sheet"),
@@ -224,7 +259,27 @@ class YahooFinanceClient:
             }
 
         contracts: list[dict[str, Any]] = []
-        first_exp = expirations[0]
+        today = datetime.now(UTC).date()
+        # Prefer nearest liquid 14-45 DTE monthly/biweekly expiry so 0-2 DTE stale quotes don't distort IV
+        chosen_exp = expirations[0]
+        for exp_str in expirations:
+            try:
+                dte = (datetime.strptime(exp_str, "%Y-%m-%d").date() - today).days
+                if 14 <= dte <= 45:
+                    chosen_exp = exp_str
+                    break
+            except Exception:
+                continue
+        else:
+            for exp_str in expirations:
+                try:
+                    dte = (datetime.strptime(exp_str, "%Y-%m-%d").date() - today).days
+                    if dte >= 7:
+                        chosen_exp = exp_str
+                        break
+                except Exception:
+                    continue
+        first_exp = chosen_exp
         try:
             opt_chain = ticker.option_chain(first_exp)
             exp_date = datetime.strptime(first_exp, "%Y-%m-%d").date()
@@ -252,6 +307,7 @@ class YahooFinanceClient:
                             "last_price": _parse_num(row.get("lastPrice")),
                             "volume": _parse_int(row.get("volume")),
                             "open_interest": _parse_int(row.get("openInterest")),
+                            "implied_volatility": _parse_num(row.get("impliedVolatility")),
                         }
                     )
 
@@ -269,6 +325,7 @@ class YahooFinanceClient:
                             "last_price": _parse_num(row.get("lastPrice")),
                             "volume": _parse_int(row.get("volume")),
                             "open_interest": _parse_int(row.get("openInterest")),
+                            "implied_volatility": _parse_num(row.get("impliedVolatility")),
                         }
                     )
         except Exception:

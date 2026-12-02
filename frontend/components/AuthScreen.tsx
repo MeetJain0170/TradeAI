@@ -62,19 +62,30 @@ export default function AuthScreen({
   }
 
   return (
-    <main className="tr-shell flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="tr-surface w-full max-w-[400px] p-8 shadow-[0_8px_32px_rgba(0,0,0,0.28)]">
+    <main
+      className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12"
+      style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
+    >
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+        <div
+          className="absolute -top-32 left-1/3 h-[480px] w-[480px] rounded-full blur-[140px]"
+          style={{ background: "radial-gradient(circle, rgba(255, 255, 255, 0.03), transparent 70%)" }}
+        />
+      </div>
+      <div className="tr-surface relative z-10 w-full max-w-[420px] p-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div
-              className="flex h-8 w-8 items-center justify-center rounded-md text-xs font-bold"
-              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold"
+              style={{
+                backgroundColor: "var(--accent-primary)",
+                color: "var(--accent-ink)",
+                boxShadow: "var(--accent-glow)",
+              }}
             >
               TA
             </div>
-            <span className="font-editorial text-xl font-semibold tracking-tight">
-              TradeAI
-            </span>
+            <span className="text-xl font-bold tracking-tight">TradeAI</span>
           </div>
           <span
             title={apiUrl}
@@ -103,10 +114,10 @@ export default function AuthScreen({
           </span>
         </div>
 
-        <h1 className="font-editorial mt-6 text-2xl font-semibold tracking-tight">
+        <h1 className="mt-6 text-2xl font-bold tracking-tight">
           {mode === "signin" ? "Sign in to your desk" : "Create your TradeAI account"}
         </h1>
-        <p className="mt-1.5 text-sm" style={{ color: "var(--text-secondary)" }}>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
           {mode === "signin"
             ? "Access multi-agent stock research, backtesting, and paper trading."
             : "Set up your persistent paper desk and AI research workspace."}

@@ -1,29 +1,40 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Newsreader } from "next/font/google";
+import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-const themeScript = `(() => { try { const theme = localStorage.getItem("tradeai-theme"); document.documentElement.dataset.theme = theme === "light" ? "light" : "dark"; } catch (_) { document.documentElement.dataset.theme = "dark"; } })()`;
-
-const newsreader = Newsreader({
-  variable: "--font-newsreader",
+const plusJakarta = Plus_Jakarta_Sans({
+  variable: "--font-sans",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
 });
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-mono",
   subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 export const metadata: Metadata = {
-  title: "TradeAI — Editorial Market Intelligence & Paper Desk",
-  description: "RAG-powered stock research, multi-agent analysis, backtesting, and persistent paper trading",
+  title: "TradeAI · Institutional Multi-Agent Research & Paper Trading",
+  description:
+    "Obsidian Telemetry equity intelligence powered by Hybrid RAG, multi-agent consensus, ATR risk management, and persistent paper trading.",
 };
+
+const THEME_INIT_SCRIPT = `
+(function() {
+  try {
+    var saved = localStorage.getItem('tradeai-theme');
+    var theme = saved === 'light' ? 'light' : 'dark';
+    var root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    root.classList.remove('dark', 'light');
+    root.classList.add(theme);
+  } catch (e) {
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.classList.add('dark');
+  }
+})();
+`;
 
 export default function RootLayout({
   children,
@@ -31,13 +42,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${newsreader.variable} ${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-        {children}
-      </body>
+    <html
+      lang="en"
+      data-theme="dark"
+      className={`dark ${plusJakarta.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen antialiased">{children}</body>
     </html>
   );
 }

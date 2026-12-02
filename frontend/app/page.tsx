@@ -33,9 +33,15 @@ import QuickPaperWidget from "@/components/QuickPaperWidget";
 import AgentsTab from "@/components/AgentsTab";
 import EvidenceNewsTab from "@/components/EvidenceNewsTab";
 import OpportunitiesTab from "@/components/OpportunitiesTab";
+import CompareTab from "@/components/CompareTab";
 import BacktestTab from "@/components/BacktestTab";
 import PaperTradingTab from "@/components/PaperTradingTab";
+import ModelLabTab from "@/components/ModelLabTab";
 import PanelErrorBoundary from "@/components/PanelErrorBoundary";
+import {
+  downloadMarkdownTearsheet,
+  printInstitutionalTearsheet,
+} from "@/lib/exportTearsheet";
 
 const CandlestickChart = dynamic(() => import("@/components/CandlestickChart"), {
   ssr: false,
@@ -48,10 +54,12 @@ const CandlestickChart = dynamic(() => import("@/components/CandlestickChart"), 
 
 const DEFAULT_ENABLED_AGENTS = [
   "technical",
+  "chartpattern",
   "fundamental",
   "news",
   "forecast",
   "macro",
+  "backtest",
 ];
 const DEFAULT_SYMBOL = "RELIANCE.NS";
 const DEFAULT_PERIOD = "6mo";
@@ -99,9 +107,15 @@ export default function HomePage() {
   const analysisAbortRef = useRef<AbortController | null>(null);
 
   const {
+    watchlists,
+    activeId: activeWatchlistId,
+    setActiveId: setActiveWatchlistId,
     symbols: watchlistSymbols,
     add: addToWatchlist,
     remove: removeFromWatchlist,
+    createWatchlist,
+    renameWatchlist,
+    deleteWatchlist,
   } = useWatchlist();
 
   useEffect(() => {
@@ -246,7 +260,7 @@ export default function HomePage() {
     });
   }, []);
 
-  const handleRunDeepAnalysis = useCallback(async () => {
+  const handleRunDeepAnalysis = useCallback(async (forceRefresh = false) => {
     if (analyzing) return;
     if (activeTab === "decision") {
       setActiveTab("agents");
@@ -258,7 +272,7 @@ export default function HomePage() {
     setAnalyzing(true);
     setAnalysisError(null);
     setProgressPct(15);
-    setStageText("Fetching filings, news & market signals…");
+    setStageText(forceRefresh ? "Forcing fresh filings, news & market signals…" : "Checking cache & fetching signals…");
 
     try {
       const job = await startAgentJob(
@@ -266,6 +280,7 @@ export default function HomePage() {
           symbol: selectedSymbol,
           horizon,
           use_llm: useLlm,
+          force_refresh: forceRefresh,
           enabled_agents: enabledAgents,
         },
         controller.signal,
@@ -276,7 +291,9 @@ export default function HomePage() {
       let completed: MultiAgentAnalysisResponse | null = null;
       for (let attempt = 0; attempt < 120; attempt += 1) {
         if (controller.signal.aborted) return;
-        await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (!(attempt === 0 && job.status === "COMPLETED")) {
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
         const state = await pollAgentJob(job.job_id, controller.signal);
         setStageText(state.stage.replace(/_/g, " "));
         setProgressPct(state.progress_pct);
@@ -344,8 +361,19 @@ export default function HomePage() {
     null;
 
   return (
-    <main className="tr-shell flex min-h-screen flex-col text-[#F3F4F6] lg:flex-row">
-      <div className="flex w-full flex-col lg:flex-row">
+    <main
+      className="relative flex min-h-screen flex-col lg:flex-row"
+      style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
+    >
+      {/* Subtle neutral dark lighting (no blue/indigo tint) */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+        <div
+          className="absolute -top-40 left-1/4 h-[520px] w-[520px] rounded-full blur-[140px]"
+          style={{ background: "radial-gradient(circle, rgba(255, 255, 255, 0.03), transparent 70%)" }}
+        />
+      </div>
+
+      <div className="relative z-10 flex w-full flex-col lg:flex-row">
         <Sidebar
           health={health}
           profile={profile}
@@ -355,6 +383,12 @@ export default function HomePage() {
             if (tab === "trading") refreshSidebarPortfolio();
           }}
           watchlist={watchlistSymbols}
+          watchlists={watchlists}
+          activeWatchlistId={activeWatchlistId}
+          onSelectWatchlist={setActiveWatchlistId}
+          onCreateWatchlist={createWatchlist}
+          onRenameWatchlist={renameWatchlist}
+          onDeleteWatchlist={deleteWatchlist}
           selectedSymbol={selectedSymbol}
           onSelectSymbol={handleSelectSymbol}
           onRemoveWatchlist={removeFromWatchlist}
@@ -382,13 +416,21 @@ export default function HomePage() {
               analyzing={analyzing}
               progressPct={progressPct}
               stageText={stageText}
-              onRunDeepAnalysis={() => void handleRunDeepAnalysis()}
+              onRunDeepAnalysis={() => void handleRunDeepAnalysis(false)}
               onOpenPaperTrade={() => setActiveTab("trading")}
+              canExportTearsheet={Boolean(agentResult)}
+              onExportMarkdown={
+                agentResult ? () => downloadMarkdownTearsheet(agentResult, quote) : undefined
+              }
+              onPrintTearsheet={
+                agentResult ? () => printInstitutionalTearsheet(agentResult, quote) : undefined
+              }
             />
 
             {activeTab === "opportunities" && (
               <PanelErrorBoundary label="Opportunities">
                 <OpportunitiesTab
+                  watchlists={watchlists}
                   onSelectAndAnalyze={(sym) => {
                     handleSelectSymbol(sym);
                     setActiveTab("decision");
@@ -435,7 +477,8 @@ export default function HomePage() {
                   analyzing={analyzing}
                   enabledAgents={enabledAgents}
                   onToggleAgent={handleToggleAgent}
-                  onRunDeepAnalysis={() => void handleRunDeepAnalysis()}
+                  onRunDeepAnalysis={() => void handleRunDeepAnalysis(true)}
+                  onOpenBacktester={() => setActiveTab("backtest")}
                 />
               </PanelErrorBoundary>
             )}
@@ -447,7 +490,20 @@ export default function HomePage() {
                   agentResult={agentResult}
                   error={analysisError}
                   analyzing={analyzing}
-                  onRunDeepAnalysis={() => void handleRunDeepAnalysis()}
+                  onRunDeepAnalysis={() => void handleRunDeepAnalysis(false)}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "compare" && (
+              <PanelErrorBoundary label="Compare Stocks">
+                <CompareTab
+                  initialSymbol={selectedSymbol}
+                  watchlist={watchlistSymbols}
+                  onSelectAndAnalyze={(sym) => {
+                    handleSelectSymbol(sym);
+                    setActiveTab("decision");
+                  }}
                 />
               </PanelErrorBoundary>
             )}
@@ -468,6 +524,7 @@ export default function HomePage() {
                   period={period}
                   onPeriodChange={setPeriod}
                   currentPrice={currentPrice}
+                  agentResult={agentResult}
                 />
               </PanelErrorBoundary>
             )}
@@ -482,7 +539,16 @@ export default function HomePage() {
               </PanelErrorBoundary>
             )}
 
-            <footer className="border-t border-[#232834] py-4 text-center text-xs text-[#8B95A8]">
+            {activeTab === "mlops" && (
+              <PanelErrorBoundary label="Model Lab">
+                <ModelLabTab />
+              </PanelErrorBoundary>
+            )}
+
+            <footer
+              className="border-t py-4 text-center text-xs"
+              style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+            >
               TradeAI · Educational research and paper trading workspace, not SEBI-registered investment advice.
             </footer>
           </div>

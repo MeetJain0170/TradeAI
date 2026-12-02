@@ -42,6 +42,7 @@ class HorizonRecommendation(BaseModel):
     risk_reward_ratio: float | None = None
     max_position_pct: float = Field(default=0.0, ge=0.0, le=1.0)
     valid_until: str
+    pricing_basis: str = ""
     downgrade_reason: str | None = None
     score: float = Field(default=0.0, ge=-1.0, le=1.0)
     confidence: ConfidenceExplanation

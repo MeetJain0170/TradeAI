@@ -325,9 +325,9 @@ def normalize_symbol(symbol: str) -> str:
     value = symbol.strip().upper()
     if value in KNOWN_IDENTITIES:
         return value
-    if value.endswith((".BO", ".NS", ".L", ".LON", ".T", ".JP")):
-        return value
-    return f"{value}.NS"
+    if "." not in value and f"{value}.NS" in KNOWN_IDENTITIES:
+        return f"{value}.NS"
+    return value
 
 
 def _normalize_text(value: str) -> str:
@@ -353,8 +353,31 @@ def resolve_company(
     display_name = (
         company or normalized_symbol.removesuffix(".NS").removesuffix(".BO")
     ).strip()
-    nse = normalized_symbol.removesuffix(".NS").removesuffix(".BO")
-    aliases = (nse, display_name)
+    nse = normalized_symbol.split(".")[0]
+    alias_list: list[str] = [nse, display_name]
+    if company:
+        stripped = re.sub(
+            r"\b(?:Limited|Ltd\.?|Inc\.?|Corp\.?|Corporation|N\.V\.?|S\.A\.?|SE|PLC|AG|LLP|Co\.?)\b\.?",
+            "",
+            display_name,
+            flags=re.IGNORECASE,
+        )
+        stripped = re.sub(r"^The\s+", "", stripped, flags=re.IGNORECASE)
+        stripped = " ".join(stripped.replace(",", " ").split()).strip(" .-&")
+        if stripped and len(stripped) >= 3:
+            alias_list.append(stripped)
+            # Also add a tighter brand anchor (e.g. "ASML Holding" -> "ASML", "Toyota Motor" -> "Toyota")
+            no_holding = re.sub(
+                r"\b(?:Holdings?|Group|Industries|Enterprises|Services|Technologies|Systems|International)\b",
+                "",
+                stripped,
+                flags=re.IGNORECASE,
+            )
+            no_holding = " ".join(no_holding.split()).strip(" .-&")
+            if no_holding and len(no_holding) >= 4 and no_holding.lower() not in _COMMON_WORD_ALIASES:
+                alias_list.append(no_holding)
+    aliases = tuple(dict.fromkeys(a for a in alias_list if a))
+
     if normalized_symbol.endswith(".NS") or normalized_symbol.endswith(".BO"):
         region = "IN"
         country = "IN"
@@ -363,6 +386,14 @@ def resolve_company(
         region, country, exchange = "UK", "GB", "LSE"
     elif normalized_symbol.endswith((".T", ".JP")):
         region, country, exchange = "JP", "JP", "JPX"
+    elif normalized_symbol.endswith((".AS", ".DE", ".PA", ".MI", ".MC", ".SW", ".BR", ".HE", ".ST")):
+        region, country, exchange = "EU", "EU", "EURONEXT/XETRA"
+    elif normalized_symbol.endswith((".TO", ".V")):
+        region, country, exchange = "CA", "CA", "TSX"
+    elif normalized_symbol.endswith(".HK"):
+        region, country, exchange = "HK", "HK", "HKEX"
+    elif normalized_symbol.endswith(".AX"):
+        region, country, exchange = "AU", "AU", "ASX"
     elif "." not in normalized_symbol:
         region, country, exchange = "US", "US", "NASDAQ/NYSE"
     else:

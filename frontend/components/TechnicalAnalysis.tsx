@@ -31,13 +31,7 @@ function Metric({
   }[tone];
 
   return (
-    <div
-      className="rounded-lg border px-3.5 py-2.5"
-      style={{
-        backgroundColor: "var(--bg-elevated)",
-        borderColor: "var(--border-subtle)",
-      }}
-    >
+    <div className="tr-glass-tile px-3.5 py-2.5">
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-medium" style={{ color: "var(--text-secondary)" }}>
           {label}

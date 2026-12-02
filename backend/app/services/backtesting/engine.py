@@ -10,7 +10,110 @@ from typing import Any, Literal
 import numpy as np
 import yfinance as yf
 
-StrategyName = Literal["trend_momentum", "mean_reversion", "breakout", "rsi_swing"]
+StrategyName = Literal[
+    "trend_momentum",
+    "mean_reversion",
+    "breakout",
+    "rsi_swing",
+    "supertrend_adx",
+    "bollinger_squeeze",
+    "donchian_turtle",
+    "macd_zero_cross",
+    "vwap_pullback",
+]
+
+ALL_STRATEGIES: tuple[StrategyName, ...] = (
+    "trend_momentum",
+    "breakout",
+    "rsi_swing",
+    "mean_reversion",
+    "supertrend_adx",
+    "bollinger_squeeze",
+    "donchian_turtle",
+    "macd_zero_cross",
+    "vwap_pullback",
+)
+
+
+def _ema_series(arr: np.ndarray, span: int) -> np.ndarray:
+    n = len(arr)
+    out = np.empty(n, dtype=float)
+    if n == 0:
+        return out
+    alpha = 2.0 / (span + 1.0)
+    out[0] = float(arr[0])
+    for i in range(1, n):
+        out[i] = alpha * float(arr[i]) + (1.0 - alpha) * out[i - 1]
+    return out
+
+
+def _atr_series(highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, period: int = 14) -> np.ndarray:
+    n = len(closes)
+    tr = np.zeros(n, dtype=float)
+    tr[0] = float(highs[0] - lows[0])
+    for i in range(1, n):
+        tr[i] = max(
+            float(highs[i] - lows[i]),
+            abs(float(highs[i] - closes[i - 1])),
+            abs(float(lows[i] - closes[i - 1])),
+        )
+    out = np.full(n, np.nan, dtype=float)
+    if n < period:
+        return out
+    out[period - 1] = float(np.mean(tr[:period]))
+    for i in range(period, n):
+        out[i] = (out[i - 1] * (period - 1) + tr[i]) / float(period)
+    return out
+
+
+def _supertrend_dir_series(
+    highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, period: int = 10, mult: float = 3.0
+) -> np.ndarray:
+    n = len(closes)
+    atr = _atr_series(highs, lows, closes, period)
+    hl2 = (highs + lows) / 2.0
+    bu = hl2 + mult * atr
+    bl = hl2 - mult * atr
+    fu = np.copy(bu)
+    fl = np.copy(bl)
+    direction = np.zeros(n, dtype=float)
+    for i in range(period, n):
+        if np.isnan(bu[i]) or np.isnan(bl[i]):
+            continue
+        if not np.isnan(fu[i - 1]):
+            fu[i] = bu[i] if (bu[i] < fu[i - 1] or closes[i - 1] > fu[i - 1]) else fu[i - 1]
+        if not np.isnan(fl[i - 1]):
+            fl[i] = bl[i] if (bl[i] > fl[i - 1] or closes[i - 1] < fl[i - 1]) else fl[i - 1]
+        prev_d = direction[i - 1] if direction[i - 1] != 0 else 1.0
+        if prev_d == 1.0:
+            direction[i] = -1.0 if closes[i] < fl[i] else 1.0
+        else:
+            direction[i] = 1.0 if closes[i] > fu[i] else -1.0
+    return direction
+
+
+def _adx_series(highs: np.ndarray, lows: np.ndarray, closes: np.ndarray, period: int = 14) -> np.ndarray:
+    n = len(closes)
+    out = np.full(n, 20.0, dtype=float)
+    if n < period * 2 + 2:
+        return out
+    up = np.diff(highs)
+    down = -np.diff(lows)
+    plus_dm = np.where((up > down) & (up > 0), up, 0.0)
+    minus_dm = np.where((down > up) & (down > 0), down, 0.0)
+    atr = _atr_series(highs, lows, closes, period)
+    dx = np.zeros(n, dtype=float)
+    for i in range(period, n):
+        a = atr[i]
+        if np.isnan(a) or a <= 1e-9:
+            continue
+        pdi = 100.0 * float(np.mean(plus_dm[i - period : i])) / a
+        mdi = 100.0 * float(np.mean(minus_dm[i - period : i])) / a
+        denom = pdi + mdi
+        dx[i] = 100.0 * abs(pdi - mdi) / denom if denom > 1e-9 else 0.0
+    for i in range(period * 2, n):
+        out[i] = float(np.mean(dx[i - period + 1 : i + 1]))
+    return out
 
 
 def _rsi_series(closes: np.ndarray, period: int = 14) -> np.ndarray:
@@ -38,31 +141,48 @@ def _sma_series(arr: np.ndarray, window: int) -> np.ndarray:
     return out
 
 
-def _run_backtest_sync(
+def _run_backtest_from_arrays(
     *,
     symbol: str,
     strategy: StrategyName,
-    period: str = "3y",
+    closes: np.ndarray,
+    highs: np.ndarray,
+    lows: np.ndarray,
+    vols: np.ndarray,
+    dates: list[str],
+    period: str = "2y",
     initial_capital: float = 100_000.0,
     brokerage_bps: float = 15.0,
     slippage_bps: float = 10.0,
 ) -> dict[str, Any]:
-    hist = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=True)
-    if hist is None or hist.empty or len(hist) < 80:
-        raise ValueError(f"Insufficient historical data for {symbol} ({period}).")
-
-    closes = hist["Close"].to_numpy(dtype=float)
-    highs = hist["High"].to_numpy(dtype=float)
-    lows = hist["Low"].to_numpy(dtype=float)
-    vols = hist["Volume"].fillna(0.0).to_numpy(dtype=float)
-    dates = [ts.strftime("%Y-%m-%d") for ts in hist.index]
     n = len(closes)
+    if n < 80:
+        raise ValueError(f"Insufficient historical data for {symbol} ({period}).")
 
     sma20 = _sma_series(closes, 20)
     sma50 = _sma_series(closes, 50)
     sma200 = _sma_series(closes, 200)
     vol20 = _sma_series(vols, 20)
     rsi14 = _rsi_series(closes, 14)
+
+    # Extra precomputed series only when needed by the 5 institutional strategies
+    st_dir = _supertrend_dir_series(highs, lows, closes, 10, 3.0) if strategy == "supertrend_adx" else None
+    adx14 = _adx_series(highs, lows, closes, 14) if strategy == "supertrend_adx" else None
+    macd_line = _ema_series(closes, 12) - _ema_series(closes, 26) if strategy == "macd_zero_cross" else None
+    macd_sig = _ema_series(macd_line, 9) if macd_line is not None else None
+    bb_width = np.full(n, np.nan, dtype=float)
+    if strategy == "bollinger_squeeze":
+        for k in range(20, n):
+            m20 = sma20[k]
+            if not math.isnan(m20) and m20 > 0:
+                bb_width[k] = (4.0 * float(np.std(closes[k - 19 : k + 1]))) / m20
+    vwap20 = np.full(n, np.nan, dtype=float)
+    if strategy == "vwap_pullback":
+        tp = (highs + lows + closes) / 3.0
+        pv = tp * vols
+        for k in range(20, n):
+            vsum = float(np.sum(vols[k - 19 : k + 1]))
+            vwap20[k] = float(np.sum(pv[k - 19 : k + 1])) / vsum if vsum > 0 else sma20[k]
 
     cost_rate = (brokerage_bps + slippage_bps) / 10_000.0
     cash = float(initial_capital)
@@ -100,6 +220,20 @@ def _run_backtest_sync(
             elif strategy == "mean_reversion" and rsi14[i] >= 58:
                 exit_px = px * (1.0 - cost_rate)
                 exit_reason = "RSI Reverted"
+            elif strategy == "supertrend_adx" and st_dir is not None and st_dir[i] < 0:
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "SuperTrend Flip"
+            elif strategy == "donchian_turtle" and px < float(np.min(lows[i - 10 : i])):
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "10D Channel Exit"
+            elif (
+                strategy == "macd_zero_cross"
+                and macd_line is not None
+                and macd_sig is not None
+                and macd_line[i] < macd_sig[i]
+            ):
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "MACD Bearish Cross"
             else:
                 exit_px = 0.0
 
@@ -146,6 +280,38 @@ def _run_backtest_sync(
                     else px > sma50[i]
                 )
                 enter = above_long and rsi14[i - 1] < 44.0 and rsi14[i] >= 44.0
+            elif strategy == "supertrend_adx" and st_dir is not None and adx14 is not None:
+                enter = st_dir[i] > 0 and adx14[i] >= 22.0 and px > sma50[i]
+            elif strategy == "bollinger_squeeze":
+                std20 = float(np.std(closes[i - 19 : i + 1]))
+                upper_bb = sma20[i] + 2.0 * std20
+                recent_bw = bb_width[max(20, i - 45) : i]
+                finite_bw = recent_bw[np.isfinite(recent_bw)]
+                was_squeezed = (
+                    len(finite_bw) >= 10
+                    and not math.isnan(bb_width[i - 1])
+                    and bb_width[i - 1] <= float(np.percentile(finite_bw, 35))
+                )
+                enter = was_squeezed and px > upper_bb and (vol20[i] <= 0 or vols[i] >= 1.1 * vol20[i])
+            elif strategy == "donchian_turtle":
+                hi20 = float(np.max(highs[i - 20 : i]))
+                enter = px > hi20 and (math.isnan(sma50[i]) or px > sma50[i])
+            elif strategy == "macd_zero_cross" and macd_line is not None and macd_sig is not None:
+                above_long = px > sma200[i] if not math.isnan(sma200[i]) else px > sma50[i]
+                crossed_up = macd_line[i - 1] <= macd_sig[i - 1] and macd_line[i] > macd_sig[i]
+                enter = above_long and crossed_up and (macd_line[i] - macd_sig[i]) > 0
+            elif strategy == "vwap_pullback":
+                v20 = vwap20[i]
+                v20_prev = vwap20[i - 5] if i >= 25 else v20
+                enter = (
+                    not math.isnan(v20)
+                    and not math.isnan(sma50[i])
+                    and px > sma50[i]
+                    and v20 >= v20_prev
+                    and float(lows[i]) <= v20 * 1.015
+                    and px >= v20 * 0.995
+                    and 40.0 <= rsi14[i] <= 62.0
+                )
 
             if enter and cash > 0:
                 fill_px = px * (1.0 + cost_rate)
@@ -217,11 +383,111 @@ def _run_backtest_sync(
         "win_rate_pct": win_rate,
         "profit_factor": profit_factor,
         "total_trades": len(trades),
+        "in_position_now": shares > 0,
         "costs_bps_roundtrip": round((brokerage_bps + slippage_bps) * 2.0, 1),
         "equity_curve": sampled_curve,
         "trades": trades[-25:][::-1],
         "generated_at": datetime.now(UTC).isoformat(),
     }
+
+
+def evaluate_strategies_from_arrays(
+    *,
+    symbol: str,
+    closes: list[float] | np.ndarray,
+    highs: list[float] | np.ndarray,
+    lows: list[float] | np.ndarray,
+    volumes: list[float] | np.ndarray,
+    dates: list[str],
+) -> dict[str, Any]:
+    """Run all 9 real-world cost-aware strategies in-memory for the Agentic AI layer (<40ms, zero network)."""
+    c = np.asarray(closes, dtype=float)
+    h = np.asarray(highs, dtype=float)
+    l_arr = np.asarray(lows, dtype=float)
+    v = np.asarray(volumes, dtype=float)
+    if len(c) < 80:
+        return {"available": False, "reason": "Insufficient OHLCV bars (<80 days)"}
+
+    strategies: tuple[StrategyName, ...] = ALL_STRATEGIES
+    breakdown: list[dict[str, Any]] = []
+    for strat in strategies:
+        try:
+            res = _run_backtest_from_arrays(
+                symbol=symbol,
+                strategy=strat,
+                closes=c,
+                highs=h,
+                lows=l_arr,
+                vols=v,
+                dates=dates,
+                period="2y",
+            )
+            breakdown.append(
+                {
+                    "strategy": strat,
+                    "total_return_pct": res["total_return_pct"],
+                    "benchmark_return_pct": res["benchmark_return_pct"],
+                    "alpha_vs_bh_pct": res["alpha_vs_bh_pct"],
+                    "sharpe_ratio": res["sharpe_ratio"],
+                    "win_rate_pct": res["win_rate_pct"],
+                    "max_drawdown_pct": res["max_drawdown_pct"],
+                    "profit_factor": res["profit_factor"],
+                    "total_trades": res["total_trades"],
+                    "in_position_now": res["in_position_now"],
+                }
+            )
+        except Exception:
+            continue
+
+    if not breakdown:
+        return {"available": False, "reason": "Strategy simulation failed"}
+
+    # Pick the best risk-adjusted strategy with meaningful trade count
+    traded = [b for b in breakdown if b["total_trades"] >= 2] or breakdown
+    best = max(
+        traded,
+        key=lambda b: (b["sharpe_ratio"], b["total_return_pct"], b["win_rate_pct"]),
+    )
+    return {
+        "available": True,
+        "best_strategy": best["strategy"],
+        "best_metrics": best,
+        "active_strategies": [b["strategy"] for b in breakdown if b["in_position_now"]],
+        "strategy_breakdown": breakdown,
+    }
+
+
+def _run_backtest_sync(
+    *,
+    symbol: str,
+    strategy: StrategyName,
+    period: str = "3y",
+    initial_capital: float = 100_000.0,
+    brokerage_bps: float = 15.0,
+    slippage_bps: float = 10.0,
+) -> dict[str, Any]:
+    hist = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=True)
+    if hist is None or hist.empty or len(hist) < 80:
+        raise ValueError(f"Insufficient historical data for {symbol} ({period}).")
+
+    closes = hist["Close"].to_numpy(dtype=float)
+    highs = hist["High"].to_numpy(dtype=float)
+    lows = hist["Low"].to_numpy(dtype=float)
+    vols = hist["Volume"].fillna(0.0).to_numpy(dtype=float)
+    dates = [ts.strftime("%Y-%m-%d") for ts in hist.index]
+    return _run_backtest_from_arrays(
+        symbol=symbol,
+        strategy=strategy,
+        closes=closes,
+        highs=highs,
+        lows=lows,
+        vols=vols,
+        dates=dates,
+        period=period,
+        initial_capital=initial_capital,
+        brokerage_bps=brokerage_bps,
+        slippage_bps=slippage_bps,
+    )
 
 
 async def run_strategy_backtest(

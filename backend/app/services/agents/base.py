@@ -42,6 +42,7 @@ class AgentExecutionContext:
     market_snapshot: dict[str, Any] = field(default_factory=dict)
     derivatives: dict[str, Any] = field(default_factory=dict)
     fundamentals: dict[str, Any] = field(default_factory=dict)
+    macro_regime: dict[str, Any] = field(default_factory=dict)
     events: list[dict[str, Any]] = field(default_factory=list)
     forecast: dict[str, Any] = field(default_factory=dict)
     evidence: list[Evidence] = field(default_factory=list)
@@ -150,6 +151,8 @@ class BaseAgent(ABC):
             conf = max(0.0, min(1.0, float(raw.get("confidence", 0.4))))
         except (TypeError, ValueError):
             conf = 0.4
+        if direction == "UNAVAILABLE":
+            conf = 0.0
 
         # Cap LLM confidence strictly when evidence gate failed or no citations back it.
         if ctx.evidence_gate is not None and not ctx.evidence_gate.passed:

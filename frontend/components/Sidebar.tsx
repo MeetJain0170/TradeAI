@@ -3,25 +3,30 @@
 import { useEffect, useState } from "react";
 import StockSearch from "@/components/StockSearch";
 import type { PaperAccountSummary, ProfileResponse } from "@/lib/api";
-import { applyTheme, getStoredTheme, type TradeAITheme } from "@/lib/theme";
+import { getTheme, setTheme, type ThemeMode } from "@/lib/theme";
+import type { WatchlistGroup } from "@/lib/useWatchlist";
 
 export type WorkspaceTab =
   | "opportunities"
   | "decision"
   | "agents"
   | "evidence"
+  | "compare"
   | "backtest"
   | "chart"
-  | "trading";
+  | "trading"
+  | "mlops";
 
 const NAV_ITEMS: { key: WorkspaceTab; label: string; icon: string }[] = [
   { key: "opportunities", label: "Opportunities", icon: "M13 10V3L4 14h7v7l9-11h-7z" },
   { key: "decision", label: "Command Center", icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" },
   { key: "agents", label: "AI Agents", icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
   { key: "evidence", label: "Filings & Copilot", icon: "M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" },
+  { key: "compare", label: "Compare Stocks", icon: "M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" },
   { key: "backtest", label: "Backtester", icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
   { key: "chart", label: "Price Chart", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
   { key: "trading", label: "Paper Portfolio", icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
+  { key: "mlops", label: "Model Lab", icon: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" },
 ];
 
 export default function Sidebar({
@@ -30,6 +35,12 @@ export default function Sidebar({
   activeTab,
   onSelectTab,
   watchlist,
+  watchlists,
+  activeWatchlistId,
+  onSelectWatchlist,
+  onCreateWatchlist,
+  onRenameWatchlist,
+  onDeleteWatchlist,
   selectedSymbol,
   onSelectSymbol,
   onRemoveWatchlist,
@@ -44,6 +55,12 @@ export default function Sidebar({
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   watchlist: string[];
+  watchlists: WatchlistGroup[];
+  activeWatchlistId: string;
+  onSelectWatchlist: (id: string) => void;
+  onCreateWatchlist: (name: string) => void;
+  onRenameWatchlist: (id: string, name: string) => void;
+  onDeleteWatchlist: (id: string) => void;
   selectedSymbol: string;
   onSelectSymbol: (symbol: string) => void;
   onRemoveWatchlist: (symbol: string) => void;
@@ -53,54 +70,61 @@ export default function Sidebar({
   openPositionsCount: number;
   onLogout: () => void;
 }) {
-  const [theme, setTheme] = useState<TradeAITheme>("dark");
+  const [theme, setThemeState] = useState<ThemeMode>("dark");
+  const [wlMenuOpen, setWlMenuOpen] = useState(false);
+  const [wlDraftMode, setWlDraftMode] = useState<"none" | "create" | "rename">("none");
+  const [wlDraftName, setWlDraftName] = useState("");
+  const [confirmDeleteWl, setConfirmDeleteWl] = useState<WatchlistGroup | null>(null);
   const email = typeof profile?.email === "string" ? profile.email : "Trader";
+  const currentWl = watchlists.find((w) => w.id === activeWatchlistId) ?? watchlists[0];
 
   useEffect(() => {
-    setTheme(getStoredTheme());
+    setThemeState(getTheme());
   }, []);
 
-  const toggleTheme = () => {
-    const next: TradeAITheme = theme === "dark" ? "light" : "dark";
-    applyTheme(next);
+  const handleToggleTheme = () => {
+    const next: ThemeMode = theme === "dark" ? "light" : "dark";
     setTheme(next);
+    setThemeState(next);
   };
 
   return (
     <aside
-      className="flex w-full shrink-0 flex-col border-b lg:sticky lg:top-0 lg:h-screen lg:w-[224px] lg:border-b-0 lg:border-r"
+      className="flex w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:h-screen lg:w-[236px] lg:border-b-0 lg:border-r"
       style={{
-        backgroundColor: "var(--bg-surface)",
-        borderColor: "var(--border-subtle)",
+        backgroundColor: "var(--glass-bg)",
+        borderColor: "var(--glass-border)",
       }}
     >
       {/* Brand + Theme Toggle */}
       <div
         className="flex items-center justify-between border-b px-4 py-3.5"
-        style={{ borderColor: "var(--border-subtle)" }}
+        style={{ borderColor: "var(--glass-border)" }}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <div
-            className="flex h-7 w-7 items-center justify-center rounded-md text-xs font-bold"
-            style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold"
+            style={{
+              backgroundColor: "var(--accent-primary)",
+              color: "var(--accent-ink)",
+              boxShadow: "var(--accent-glow)",
+            }}
           >
             TA
           </div>
-          <span className="font-editorial text-lg font-semibold tracking-tight">
-            TradeAI
-          </span>
+          <span className="text-[17px] font-bold tracking-tight">TradeAI</span>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={toggleTheme}
+            onClick={handleToggleTheme}
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            title={theme === "dark" ? "Switch to Cream Light Mode" : "Switch to Espresso Dark Mode"}
-            className="flex h-7 w-7 items-center justify-center rounded-md border transition"
+            title={theme === "dark" ? "Switch to Frosted Quartz Light" : "Switch to Obsidian Dark"}
+            className="tr-press flex h-7 w-7 items-center justify-center rounded-lg border"
             style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-subtle)",
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
               color: "var(--text-secondary)",
             }}
           >
@@ -120,10 +144,10 @@ export default function Sidebar({
             style={{
               backgroundColor:
                 health === "online"
-                  ? "var(--positive)"
+                  ? "var(--bullish)"
                   : health === "offline"
-                    ? "var(--negative)"
-                    : "var(--caution)",
+                    ? "var(--bearish)"
+                    : "var(--cautious)",
             }}
           />
         </div>
@@ -132,13 +156,13 @@ export default function Sidebar({
       {/* Stock Search */}
       <div
         className="border-b px-3 py-2.5"
-        style={{ borderColor: "var(--border-subtle)" }}
+        style={{ borderColor: "var(--glass-border)" }}
       >
         <StockSearch onSelect={onSelectSymbol} />
       </div>
 
       {/* Navigation */}
-      <nav className="space-y-0.5 px-2.5 py-2.5" aria-label="Workspace navigation">
+      <nav className="space-y-1 px-2.5 py-3" aria-label="Workspace navigation">
         {NAV_ITEMS.map((item) => {
           const active = activeTab === item.key;
           const badge =
@@ -154,16 +178,17 @@ export default function Sidebar({
               key={item.key}
               type="button"
               onClick={() => onSelectTab(item.key)}
-              className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium transition"
+              className="tr-press flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[13px] font-medium"
               style={{
                 backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                borderColor: active ? "var(--accent-primary)" : "transparent",
                 color: active ? "var(--text-primary)" : "var(--text-secondary)",
               }}
             >
               <span className="flex items-center gap-2.5">
                 <svg
                   className="h-4 w-4 shrink-0"
-                  style={{ color: active ? "var(--accent)" : "var(--text-muted)" }}
+                  style={{ color: active ? "var(--accent-primary)" : "var(--text-muted)" }}
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -175,10 +200,10 @@ export default function Sidebar({
               </span>
               {badge && (
                 <span
-                  className="rounded px-1.5 py-0.5 font-mono text-[11px] font-medium"
+                  className="rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tr-tabular"
                   style={{
-                    backgroundColor: "var(--bg-elevated)",
-                    color: active ? "var(--accent)" : "var(--text-secondary)",
+                    backgroundColor: "var(--glass-tile)",
+                    color: active ? "var(--accent-primary)" : "var(--text-secondary)",
                   }}
                 >
                   {badge}
@@ -189,26 +214,192 @@ export default function Sidebar({
         })}
       </nav>
 
-      {/* Watchlist */}
+      {/* Multiple Named Watchlists */}
       <div
         className="flex-1 overflow-y-auto border-t px-3 py-3"
-        style={{ borderColor: "var(--border-subtle)" }}
+        style={{ borderColor: "var(--glass-border)" }}
       >
-        <div
-          className="px-2 pb-1.5 text-xs font-medium"
-          style={{ color: "var(--text-muted)" }}
-        >
-          Watchlist ({watchlist.length})
+        {/* Custom Glass Watchlist Dropdown */}
+        <div className="relative pb-2">
+          <button
+            type="button"
+            onClick={() => setWlMenuOpen((o) => !o)}
+            className="tr-input tr-press flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-xs font-semibold"
+          >
+            <span className="truncate">
+              {currentWl?.name ?? "Watchlist"} ({currentWl?.symbols.length ?? 0})
+            </span>
+            <svg
+              className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${wlMenuOpen ? "rotate-180" : ""}`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+
+          {wlMenuOpen && (
+            <div
+              className="tr-fade-in absolute left-0 right-0 z-[70] mt-1.5 overflow-hidden rounded-xl border p-1"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "var(--glass-shadow)",
+              }}
+            >
+              {watchlists.map((w) => {
+                const active = w.id === activeWatchlistId;
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectWatchlist(w.id);
+                      setWlMenuOpen(false);
+                    }}
+                    className="tr-press flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium"
+                    style={{
+                      backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                      color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                    }}
+                  >
+                    <span className="truncate">{w.name}</span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {w.symbols.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
+
+        {/* Proper Labeled Action Buttons */}
+        <div className="grid grid-cols-3 gap-1 pb-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setWlDraftName("");
+              setWlDraftMode((m) => (m === "create" ? "none" : "create"));
+            }}
+            className="tr-btn-secondary py-1 text-[11px]"
+            style={{ color: "var(--accent-primary)" }}
+          >
+            + New
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setWlDraftName(currentWl?.name ?? "");
+              setWlDraftMode((m) => (m === "rename" ? "none" : "rename"));
+            }}
+            className="tr-btn-secondary py-1 text-[11px]"
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            disabled={watchlists.length <= 1}
+            onClick={() => {
+              if (currentWl && watchlists.length > 1) {
+                setConfirmDeleteWl(currentWl);
+              }
+            }}
+            className="tr-btn-secondary py-1 text-[11px] disabled:opacity-35"
+            style={{ color: "var(--negative-ink)" }}
+          >
+            Delete
+          </button>
+        </div>
+
+        {/* Delete Confirmation Popup Modal */}
+        {confirmDeleteWl && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
+            onClick={() => setConfirmDeleteWl(null)}
+          >
+            <div
+              className="tr-fade-in w-full max-w-sm rounded-2xl border p-5"
+              style={{
+                backgroundColor: "var(--bg-canvas)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "var(--glass-shadow)",
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-[16px] font-semibold">
+                Delete &ldquo;{confirmDeleteWl.name}&rdquo;?
+              </h3>
+              <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                This will permanently remove this watchlist and its {confirmDeleteWl.symbols.length} saved ticker(s).
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteWl(null)}
+                  className="tr-btn-secondary px-3.5 py-1.5 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteWatchlist(confirmDeleteWl.id);
+                    setConfirmDeleteWl(null);
+                  }}
+                  className="tr-press rounded-xl px-3.5 py-1.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: "var(--bearish)",
+                    color: "#ffffff",
+                  }}
+                >
+                  Yes, Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {wlDraftMode !== "none" && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!wlDraftName.trim()) return;
+              if (wlDraftMode === "create") {
+                onCreateWatchlist(wlDraftName);
+              } else {
+                onRenameWatchlist(activeWatchlistId, wlDraftName);
+              }
+              setWlDraftMode("none");
+              setWlDraftName("");
+            }}
+            className="mb-2 flex gap-1"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={wlDraftName}
+              onChange={(e) => setWlDraftName(e.target.value)}
+              placeholder={wlDraftMode === "create" ? "Watchlist name…" : "New name…"}
+              className="tr-input min-w-0 flex-1 px-2 py-1 text-xs"
+            />
+            <button type="submit" className="tr-btn-primary px-2 py-1 text-[11px]">
+              Save
+            </button>
+          </form>
+        )}
         <div className="space-y-0.5">
           {watchlist.map((sym) => {
             const active = sym === selectedSymbol;
             return (
               <div
                 key={sym}
-                className="group flex items-center justify-between rounded-md px-2 py-1.5 text-xs transition"
+                className="group flex items-center justify-between rounded-lg px-2 py-1.5 text-[13px] transition"
                 style={{
-                  backgroundColor: active ? "var(--bg-elevated)" : "transparent",
+                  backgroundColor: active ? "var(--glass-tile)" : "transparent",
                   color: active ? "var(--text-primary)" : "var(--text-secondary)",
                   fontWeight: active ? 600 : 400,
                 }}
@@ -216,12 +407,12 @@ export default function Sidebar({
                 <button
                   type="button"
                   onClick={() => onSelectSymbol(sym)}
-                  className="flex flex-1 items-center gap-2 text-left"
+                  className="tr-press flex flex-1 items-center gap-2 text-left"
                 >
                   <span
                     className="h-1.5 w-1.5 rounded-full"
                     style={{
-                      backgroundColor: active ? "var(--accent)" : "var(--border-strong)",
+                      backgroundColor: active ? "var(--accent-primary)" : "var(--border-strong)",
                     }}
                   />
                   <span className="truncate font-mono text-xs">{sym}</span>
@@ -243,23 +434,23 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Paper Equity + Sign out */}
+      {/* Paper Equity + Sign out with pb-16 safe area */}
       <div
-        className="border-t px-3.5 py-3 space-y-2.5"
-        style={{ borderColor: "var(--border-subtle)" }}
+        className="border-t px-3.5 pt-3 pb-16 lg:pb-16 space-y-2.5"
+        style={{ borderColor: "var(--glass-border)" }}
       >
         <button
           type="button"
           onClick={() => onSelectTab("trading")}
-          className="w-full text-left transition hover:opacity-90"
+          className="tr-glass-tile tr-press w-full p-2.5 text-left"
         >
           <div
-            className="flex items-center justify-between text-xs"
+            className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em]"
             style={{ color: "var(--text-secondary)" }}
           >
             <span>Paper Equity</span>
             <span
-              className="font-mono font-medium tr-tabular"
+              className="font-mono font-semibold tr-tabular"
               style={{
                 color:
                   (paperAccount?.total_pnl ?? 0) >= 0
@@ -272,7 +463,7 @@ export default function Sidebar({
                 : "0.0%"}
             </span>
           </div>
-          <div className="mt-0.5 font-mono text-sm font-semibold tr-tabular">
+          <div className="mt-1 font-mono text-[15px] font-semibold tr-tabular">
             {paperAccount
               ? `₹${paperAccount.total_equity.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
               : "₹10,00,000"}
@@ -280,14 +471,14 @@ export default function Sidebar({
         </button>
 
         <div
-          className="flex items-center justify-between border-t pt-2 text-xs"
-          style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+          className="flex items-center justify-between px-1 pt-1 text-xs"
+          style={{ color: "var(--text-secondary)" }}
         >
-          <span className="truncate max-w-[125px]">{email}</span>
+          <span className="truncate max-w-[130px]">{email}</span>
           <button
             type="button"
             onClick={onLogout}
-            className="font-medium hover:underline"
+            className="tr-press font-medium hover:underline"
             style={{ color: "var(--text-secondary)" }}
           >
             Sign out

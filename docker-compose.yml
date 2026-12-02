@@ -7,6 +7,7 @@ services:
       - "8000:8000"
     volumes:
       - hf_cache:/root/.cache/huggingface
+      - ./backend/data:/app/data
     env_file:
       - path: .env
         required: false
@@ -17,7 +18,8 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       VECTOR_DB_URL: http://qdrant:6333
       OLLAMA_BASE_URL: http://ollama:11434
-      OLLAMA_MODEL: qwen3:8b
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      TRADEAI_DATA_DIR: /app/data
       AUTOMATION_API_KEY: ${AUTOMATION_API_KEY:-change-me-automation-key-at-least-32-chars}
       N8N_BASE_URL: http://n8n:5678
       N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}
@@ -91,6 +93,10 @@ services:
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_NUM_PARALLEL=2
     deploy:
       resources:
         reservations:
@@ -119,9 +125,63 @@ services:
     depends_on:
       - api
 
+  mlflow:
+    image: tradeai-api:latest
+    container_name: tradeai-mlflow
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./backend/data:/app/data
+    command:
+      - /app/.venv/bin/mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --backend-store-uri
+      - sqlite:////app/data/mlruns/mlflow.db
+      - --default-artifact-root
+      - /app/data/mlruns/artifacts
+    depends_on:
+      - api
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: tradeai-prometheus
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./docker/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: tradeai-grafana
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: tradeai
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docker/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+
 volumes:
   postgres_data:
   qdrant_data:
   ollama_data:
   hf_cache:
   n8n_data:
+  grafana_data:

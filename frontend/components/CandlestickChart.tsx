@@ -6,6 +6,7 @@ import {
   fetchIndicators,
   type HistoryResponse,
   type IndicatorsResponse,
+  type MultiAgentAnalysisResponse,
 } from "@/lib/api";
 import TechnicalAnalysis from "@/components/TechnicalAnalysis";
 import {
@@ -35,6 +36,7 @@ type ChartProps = {
   period: string;
   onPeriodChange: (period: string) => void;
   currentPrice: number | null;
+  agentResult?: MultiAgentAnalysisResponse | null;
 };
 
 function toChartTime(ts: string, intraday: boolean): Time {
@@ -67,17 +69,36 @@ export default function CandlestickChart({
   period,
   onPeriodChange,
   currentPrice,
+  agentResult,
 }: ChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const overlaySeriesRef = useRef<Record<string, ISeriesApi<"Line">[]>>({});
+  const priceLinesRef = useRef<ReturnType<ISeriesApi<"Candlestick">["createPriceLine"]>[]>([]);
 
   const oscContainersRef = useRef<Record<string, HTMLDivElement | null>>({});
   const oscChartsRef = useRef<Record<string, IChartApi>>({});
 
   const [selectedIndicators, setSelectedIndicators] = useState<IndicatorId[]>(["ema20"]);
+  const [aiSynced, setAiSynced] = useState(false);
+
+  // Auto-apply only the indicators selected by ChartPatternAgent when AI analysis completes
+  useEffect(() => {
+    const recIds = agentResult?.chart_annotations?.recommended_indicators;
+    if (!recIds?.length) {
+      setAiSynced(false);
+      return;
+    }
+    const valid = recIds.filter((id): id is IndicatorId =>
+      INDICATORS.some((ind) => ind.id === id),
+    );
+    if (valid.length > 0) {
+      setSelectedIndicators(valid);
+      setAiSynced(true);
+    }
+  }, [agentResult?.run_id, agentResult?.chart_annotations?.recommended_indicators]);
   const [indicatorMenuOpen, setIndicatorMenuOpen] = useState(false);
   const [indicatorsData, setIndicatorsData] = useState<IndicatorsResponse | null>(null);
   const [indicatorsLoading, setIndicatorsLoading] = useState(false);
@@ -162,8 +183,8 @@ export default function CandlestickChart({
       });
 
       const isLight = document.documentElement.getAttribute("data-theme") === "light";
-      const upHex = isLight ? "#266b43" : "#52a472";
-      const downHex = isLight ? "#a83232" : "#cf5656";
+      const upHex = isLight ? "#059669" : "#10b981";
+      const downHex = isLight ? "#e11d48" : "#f43f5e";
 
       const candleSeries = chart.addCandlestickSeries({
         upColor: upHex,
@@ -215,8 +236,8 @@ export default function CandlestickChart({
     if (!chart || !candleSeries || !volumeSeries || !history?.bars.length) return;
 
     const isLight = document.documentElement.getAttribute("data-theme") === "light";
-    const upVol = isLight ? "rgba(38, 107, 67, 0.28)" : "rgba(82, 164, 114, 0.28)";
-    const downVol = isLight ? "rgba(168, 50, 50, 0.28)" : "rgba(207, 86, 86, 0.28)";
+    const upVol = isLight ? "rgba(5, 150, 105, 0.25)" : "rgba(16, 185, 129, 0.25)";
+    const downVol = isLight ? "rgba(225, 29, 72, 0.25)" : "rgba(244, 63, 94, 0.25)";
 
     const seen = new Set<string>();
     const candles: { time: Time; open: number; high: number; low: number; close: number }[] = [];
@@ -242,6 +263,38 @@ export default function CandlestickChart({
 
     candleSeries.setData(candles);
     volumeSeries.setData(volumes);
+
+    // Draw AI Stop-Loss & Target price lines if available
+    for (const pl of priceLinesRef.current) {
+      try {
+        candleSeries.removePriceLine(pl);
+      } catch {
+        /* ignore */
+      }
+    }
+    priceLinesRef.current = [];
+    const ann = agentResult?.chart_annotations;
+    if (ann && candles.length > 0) {
+      const levels: { price: number | null; title: string; color: string }[] = [
+        { price: ann.stop_loss, title: "SL", color: isLight ? "#e11d48" : "#f43f5e" },
+        { price: ann.target_1, title: "T1", color: isLight ? "#059669" : "#10b981" },
+        { price: ann.target_2, title: "T2", color: isLight ? "#0284c7" : "#00e5ff" },
+      ];
+      for (const lv of levels) {
+        if (lv.price != null && Number.isFinite(lv.price)) {
+          priceLinesRef.current.push(
+            candleSeries.createPriceLine({
+              price: lv.price,
+              color: lv.color,
+              lineWidth: 1,
+              lineStyle: 2,
+              axisLabelVisible: true,
+              title: lv.title,
+            }),
+          );
+        }
+      }
+    }
 
     // Clear previous overlay series
     for (const list of Object.values(overlaySeriesRef.current)) {
@@ -278,7 +331,7 @@ export default function CandlestickChart({
     }
 
     chart.timeScale().fitContent();
-  }, [history, indicatorsData, selectedIndicators, isIntraday, themeTick]);
+  }, [history, indicatorsData, selectedIndicators, isIntraday, themeTick, agentResult]);
 
   const selectedOscillators = useMemo(
     () => INDICATORS.filter((ind) => !ind.overlay && selectedIndicators.includes(ind.id)),
@@ -373,7 +426,7 @@ export default function CandlestickChart({
       <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="font-editorial text-xl font-semibold">
+            <h2 className="tr-section-title">
               Price Chart · {symbol}
             </h2>
             {latestBar?.provider && (
@@ -400,10 +453,10 @@ export default function CandlestickChart({
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex flex-wrap rounded-lg border p-0.5"
+            className="inline-flex flex-wrap rounded-xl border p-0.5"
             style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-subtle)",
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
             }}
           >
             {PERIODS.map((p) => (
@@ -411,10 +464,10 @@ export default function CandlestickChart({
                 key={p.value}
                 type="button"
                 onClick={() => onPeriodChange(p.value)}
-                className="rounded-md px-2.5 py-1 text-xs font-medium transition"
+                className="tr-press rounded-lg px-2.5 py-1 text-xs font-semibold"
                 style={{
-                  backgroundColor: period === p.value ? "var(--bg-surface)" : "transparent",
-                  color: period === p.value ? "var(--text-primary)" : "var(--text-secondary)",
+                  backgroundColor: period === p.value ? "var(--accent-soft)" : "transparent",
+                  color: period === p.value ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
               >
                 {p.label}
@@ -542,6 +595,52 @@ export default function CandlestickChart({
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* AI Chartist Reading Banner (when analyzed) */}
+      {agentResult?.chart_annotations && (
+        <div
+          className="tr-glass-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent-primary)",
+                }}
+              >
+                AI Chartist · {agentResult.chart_annotations.trend_verdict}
+              </span>
+              {aiSynced && (
+                <span className="text-xs font-medium" style={{ color: "var(--positive-ink)" }}>
+                  Auto-selected {selectedIndicators.length} signal indicator(s) + SL/Target lines
+                </span>
+              )}
+            </div>
+            <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>
+              {agentResult.chart_annotations.summary}
+            </p>
+          </div>
+          {agentResult.chart_annotations.detected_patterns.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {agentResult.chart_annotations.detected_patterns.map((pat) => (
+                <span
+                  key={pat}
+                  className="rounded-md border px-2 py-0.5 text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--glass-bg)",
+                    borderColor: "var(--glass-border)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {pat}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

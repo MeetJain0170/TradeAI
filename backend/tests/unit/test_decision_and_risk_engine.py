@@ -87,7 +87,7 @@ def test_risk_engine_vetoes_optimistic_agents_when_evidence_gate_fails() -> None
         evidence_gate=failed_gate,
     )
     assert risk.approved is False
-    assert risk.decision_after_risk == "NO_TRADE"
+    assert risk.decision_after_risk == "NO-TRADE"
     assert "EVIDENCE_GATE_FAILED" in risk.violated_rules
     assert risk.recommended_position_pct == 0.0
 
@@ -125,5 +125,5 @@ def test_risk_engine_enforces_position_limit_and_missing_price() -> None:
         evidence_gate=gate,
     )
     assert no_price.approved is False
-    assert no_price.decision_after_risk == "NO_TRADE"
+    assert no_price.decision_after_risk == "NO-TRADE"
     assert "MISSING_MARKET_PRICE" in no_price.violated_rules

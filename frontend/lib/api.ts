@@ -1438,7 +1438,7 @@ export type AgentReport = {
 };
 
 export type DecisionEngineOutput = {
-  action: "BUY" | "SELL" | "HOLD" | "NO_TRADE";
+  action: "BUY" | "SELL" | "HOLD" | "NO-TRADE";
   signal: AgentDirection;
   score: number;
   confidence: number;
@@ -1446,11 +1446,16 @@ export type DecisionEngineOutput = {
   component_scores: Record<string, number>;
   rationale: string[];
   conflicts: string[];
+  three_way_reasoning?: {
+    buy?: string;
+    sell?: string;
+    hold?: string;
+  };
 };
 
 export type RiskEngineOutput = {
   approved: boolean;
-  decision_after_risk: "BUY" | "SELL" | "HOLD" | "NO_TRADE";
+  decision_after_risk: "BUY" | "SELL" | "HOLD" | "NO-TRADE";
   risk_score: number;
   recommended_position_pct: number;
   entry_price: number | null;
@@ -1484,7 +1489,7 @@ export type ConvictionPillar = {
 
 export type ConvictionSummary = {
   score_0_100: number;
-  grade: "A+" | "A" | "B" | "C" | "NO_TRADE";
+  grade: "A+" | "A" | "B" | "C" | "NO-TRADE";
   aligned_count: number;
   total_pillars: number;
   headline: string;
@@ -1499,6 +1504,7 @@ export type MultiAgentAnalyzeRequest = {
   enabled_agents?: string[];
   portfolio_equity?: number;
   existing_position_pct?: number;
+  force_refresh?: boolean;
 };
 
 export type TradeHorizon = "intraday" | "swing" | "positional" | "long_term";
@@ -1531,6 +1537,7 @@ export type HorizonRecommendation = {
   risk_reward_ratio: number | null;
   max_position_pct: number;
   valid_until: string;
+  pricing_basis?: string;
   downgrade_reason: string | null;
   score: number;
   confidence: ConfidenceExplanation;
@@ -1550,6 +1557,19 @@ export type TradePlan = {
   generated_at: string;
 };
 
+export type ChartAnnotations = {
+  recommended_indicators: string[];
+  detected_patterns: string[];
+  trend_verdict: string;
+  summary: string;
+  support_levels: number[];
+  resistance_levels: number[];
+  entry_zone: number[];
+  stop_loss: number | null;
+  target_1: number | null;
+  target_2: number | null;
+};
+
 export type MultiAgentAnalysisResponse = {
   run_id: string;
   symbol: string;
@@ -1564,7 +1584,20 @@ export type MultiAgentAnalysisResponse = {
   decision: DecisionEngineOutput;
   risk_validation: RiskEngineOutput;
   trade_plan?: TradePlan | null;
+  chart_annotations?: ChartAnnotations | null;
   plain_english_summary?: string | null;
+  company_overview?: string | null;
+  ml_prediction?: {
+    model_version?: string | null;
+    alpha_score_0_100?: number | null;
+    calibrated_win_prob?: number | null;
+    raw_win_prob?: number | null;
+    challenger_version?: string | null;
+    challenger_win_prob?: number | null;
+    oos_brier_score?: number | null;
+    oos_roc_auc?: number | null;
+    top_drivers?: string[];
+  } | null;
   conviction?: ConvictionSummary | null;
   rag_trace?: RAGPipelineTrace | null;
   evidence?: RAGEvidence[];
@@ -1821,6 +1854,8 @@ export type MarketRegimeResponse = {
 
 export type OpportunityItem = {
   symbol: string;
+  name?: string;
+  sector?: string;
   market: "IN" | "US";
   currency: string;
   price: number;
@@ -1896,19 +1931,40 @@ export type PortfolioRiskStatus = {
   }[];
 };
 
-export async function fetchMarketRegime(): Promise<MarketRegimeResponse> {
-  return apiFetch<MarketRegimeResponse>("/api/v1/intelligence/regime");
+export async function fetchMarketRegime(force = false): Promise<MarketRegimeResponse> {
+  const qs = force ? "?force=true" : "";
+  return apiFetch<MarketRegimeResponse>(`/api/v1/intelligence/regime${qs}`);
 }
 
 export async function fetchOpportunities(
   market: "ALL" | "IN" | "US" = "ALL",
+  force = false,
 ): Promise<{ market: string; count: number; opportunities: OpportunityItem[] }> {
-  return apiFetch(`/api/v1/intelligence/opportunities?market=${market}`);
+  const qs = force ? `&force=true` : "";
+  return apiFetch(`/api/v1/intelligence/opportunities?market=${market}${qs}`);
+}
+
+export async function scanCustomSymbols(
+  symbols: string[],
+): Promise<{ market: string; count: number; opportunities: OpportunityItem[] }> {
+  return apiFetch("/api/v1/intelligence/scan-symbols", {
+    method: "POST",
+    body: JSON.stringify({ symbols }),
+  });
 }
 
 export async function runStrategyBacktest(payload: {
   symbol: string;
-  strategy: "trend_momentum" | "mean_reversion" | "breakout" | "rsi_swing";
+  strategy:
+    | "trend_momentum"
+    | "mean_reversion"
+    | "breakout"
+    | "rsi_swing"
+    | "supertrend_adx"
+    | "bollinger_squeeze"
+    | "donchian_turtle"
+    | "macd_zero_cross"
+    | "vwap_pullback";
   period: "1y" | "2y" | "3y";
   initial_capital?: number;
   brokerage_bps?: number;
@@ -1950,4 +2006,232 @@ export async function triggerEmergencyKillSwitch(): Promise<{
   realized_pnl_booked: number;
 }> {
   return apiFetch("/api/v1/trading/kill-switch", { method: "POST" });
+}
+
+export type CompareStockItem = {
+  symbol: string;
+  name: string;
+  currency: string;
+  sector: string;
+  industry: string;
+  price: number | null;
+  day_change_pct: number | null;
+  ret_20d_pct: number | null;
+  ret_60d_pct: number | null;
+  ret_1y_pct: number | null;
+  rsi14: number | null;
+  above_sma50: boolean;
+  above_sma200: boolean;
+  trend: "BULLISH" | "BEARISH" | "MIXED";
+  market_cap: number | null;
+  pe: number | null;
+  pb: number | null;
+  roe_pct: number | null;
+  roce_pct: number | null;
+  revenue_growth_pct: number | null;
+  operating_margin_pct: number | null;
+  debt_to_equity: number | null;
+  free_cash_flow: number | null;
+  dividend_yield_pct: number | null;
+  composite_score: number;
+  grade: "A+" | "A" | "B" | "C";
+  overview: string;
+};
+
+export type CompareStocksResponse = {
+  items: CompareStockItem[];
+  winners: {
+    overall?: string | null;
+    momentum?: string | null;
+    growth?: string | null;
+    profitability?: string | null;
+    value?: string | null;
+  };
+  generated_at: string;
+};
+
+export async function compareStocks(symbols: string[]): Promise<CompareStocksResponse> {
+  return apiFetch<CompareStocksResponse>("/api/v1/intelligence/compare", {
+    method: "POST",
+    body: JSON.stringify({ symbols }),
+  });
+}
+
+export type WatchlistAlertItem = {
+  symbol: string;
+  type: string;
+  severity: "HIGH" | "MEDIUM" | "INFO";
+  severity_tier?: "RED" | "ORANGE" | "YELLOW";
+  direction: "BULLISH" | "BEARISH" | "CAUTION" | "INFO";
+  category?: string;
+  title: string;
+  detail: string;
+  recommended_action?: string;
+  source?: string;
+};
+
+export async function fetchWatchlistAlerts(
+  symbols: string[],
+  force = false,
+): Promise<{
+  count: number;
+  mode?: string;
+  summary?: string;
+  tier_counts?: { RED: number; ORANGE: number; YELLOW: number };
+  alerts: WatchlistAlertItem[];
+  generated_at: string;
+}> {
+  return apiFetch("/api/v1/intelligence/alerts", {
+    method: "POST",
+    body: JSON.stringify({ symbols, force }),
+  });
+}
+
+export type PortfolioXRayResponse = {
+  positions_count: number;
+  invested_total: number;
+  cash_pct: number;
+  diversification_score: number;
+  health_grade: "A" | "B" | "C" | "D";
+  sector_exposure: { sector: string; market_value: number; weight_pct: number }[];
+  currency_exposure: { currency: string; market_value: number; weight_pct: number }[];
+  position_weights: {
+    symbol: string;
+    sector: string;
+    currency: string;
+    market_value: number;
+    weight_invested_pct: number;
+    weight_equity_pct: number;
+  }[];
+  alerts: { severity: string; symbol: string; title: string; detail: string }[];
+};
+
+export async function fetchPortfolioXRay(): Promise<PortfolioXRayResponse> {
+  return apiFetch<PortfolioXRayResponse>("/api/v1/trading/xray");
+}
+
+export type MLModelMetrics = {
+  version: string;
+  role: string;
+  trained_at: string;
+  elapsed_sec: number;
+  symbols_count: number;
+  rows_train: number;
+  rows_val: number;
+  rows_test: number;
+  split?: Record<string, string>;
+  mlflow_run_id?: string | null;
+  alpha_ranker: {
+    oos_rank_ic: number;
+    oos_ic_ir: number;
+    oos_top_bottom_decile_spread_pct: number;
+    feature_importance: { feature: string; importance_pct: number }[];
+  };
+  meta_labeler: {
+    oos_brier_raw: number | null;
+    oos_brier_calibrated: number | null;
+    oos_ece: number | null;
+    oos_roc_auc: number;
+    oos_base_hit_rate_pct: number;
+    oos_top20_hit_rate_pct: number;
+    calibration_bins: {
+      bin_low: number;
+      bin_high: number;
+      mean_predicted: number;
+      actual_win_rate: number;
+      count: number;
+    }[];
+    feature_importance: { feature: string; importance_pct: number }[];
+  };
+};
+
+export type MLOpsOverviewResponse = {
+  lakehouse: {
+    available: boolean;
+    rows: number;
+    symbols: number;
+    date_min?: string | null;
+    date_max?: string | null;
+    size_mb?: number;
+  };
+  registry: {
+    ready: boolean;
+    champion_version: string | null;
+    challenger_version: string | null;
+    champion: MLModelMetrics | null;
+    challenger: MLModelMetrics | null;
+    versions: MLModelMetrics[];
+  };
+  ledger: {
+    total_logged: number;
+    graded_count: number;
+    pending_count: number;
+    live_hit_rate_pct: number | null;
+    live_brier_score: number | null;
+    drift: {
+      sample_size: number;
+      max_psi: number;
+      mean_psi: number;
+      status: string;
+      features: {
+        feature: string;
+        psi: number;
+        status: string;
+        train_mean?: number;
+        live_mean?: number;
+      }[];
+    };
+    recent_predictions: {
+      id: string;
+      symbol: string;
+      horizon: string;
+      model_version: string;
+      challenger_version: string | null;
+      predicted_action: string;
+      predicted_win_prob: number | null;
+      challenger_win_prob: number | null;
+      alpha_score: number | null;
+      entry_price: number;
+      stop_loss: number | null;
+      target_1: number | null;
+      actual_outcome: string;
+      realized_return_pct: number | null;
+      created_at: string;
+      graded_at: string | null;
+    }[];
+  };
+  lora_eval?: {
+    base_model: string;
+    finetuned_model: string;
+    eval_samples: number;
+    base_json_valid_pct: number;
+    finetuned_json_valid_pct: number;
+    base_citation_faithfulness_pct: number;
+    finetuned_citation_faithfulness_pct: number;
+    base_avg_latency_sec: number;
+    finetuned_avg_latency_sec: number;
+    evaluated_at: string;
+  } | null;
+};
+
+export async function fetchMLOpsOverview(): Promise<MLOpsOverviewResponse> {
+  return apiFetch<MLOpsOverviewResponse>("/api/v1/mlops/overview");
+}
+
+export async function triggerMLGradeOutcomes(): Promise<Record<string, unknown>> {
+  return apiFetch("/api/v1/mlops/grade-outcomes", { method: "POST" });
+}
+
+export async function triggerMLRetrain(role: "champion" | "challenger" = "challenger"): Promise<MLModelMetrics> {
+  return apiFetch<MLModelMetrics>("/api/v1/mlops/retrain", {
+    method: "POST",
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function triggerMLPromote(version?: string): Promise<Record<string, unknown>> {
+  return apiFetch("/api/v1/mlops/promote", {
+    method: "POST",
+    body: JSON.stringify({ version: version ?? null }),
+  });
 }

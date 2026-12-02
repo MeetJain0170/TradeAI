@@ -47,6 +47,27 @@ FEATURE_DEFINITIONS: tuple[FeatureDefinition, ...] = (
         "ICHIMOKU_SPAN_B", "trend", "Ichimoku leading span B", 52, "price"
     ),
     FeatureDefinition(
+        "SUPERTREND", "trend", "SuperTrend (10, 3.0x ATR) trailing trend line", 14, "price"
+    ),
+    FeatureDefinition(
+        "SUPERTREND_DIR", "trend", "SuperTrend regime (+1 bullish / -1 bearish)", 14, "signal"
+    ),
+    FeatureDefinition(
+        "DONCHIAN_UPPER", "volatility", "20-period Donchian upper breakout channel", 20, "price"
+    ),
+    FeatureDefinition(
+        "DONCHIAN_MID", "volatility", "20-period Donchian midline", 20, "price"
+    ),
+    FeatureDefinition(
+        "DONCHIAN_LOWER", "volatility", "20-period Donchian lower channel", 20, "price"
+    ),
+    FeatureDefinition(
+        "KELTNER_UPPER", "volatility", "20-period Keltner upper channel (2.0x ATR)", 20, "price"
+    ),
+    FeatureDefinition(
+        "KELTNER_LOWER", "volatility", "20-period Keltner lower channel (2.0x ATR)", 20, "price"
+    ),
+    FeatureDefinition(
         "RSI14", "momentum", "14-period relative strength index", 14, "index"
     ),
     FeatureDefinition("STOCH_K", "momentum", "Stochastic oscillator K", 14, "index"),

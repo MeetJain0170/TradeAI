@@ -118,7 +118,7 @@ async def test_langgraph_runner_produces_complete_decision_and_risk_gate() -> No
 
     res_blocked = await runner.run(req, preloaded_context=_build_preloaded_context(evidence_passed=False))
     assert res_blocked.decision.confidence <= 0.35
-    assert res_blocked.risk_validation.decision_after_risk in ("HOLD", "NO_TRADE")
+    assert res_blocked.risk_validation.decision_after_risk in ("HOLD", "NO-TRADE")
 
 
 def test_agents_router_analyze_and_runs_with_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

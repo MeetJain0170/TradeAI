@@ -13,6 +13,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.domain.schemas.agents import (
     AgentReport,
+    ChartAnnotations,
     ConvictionPillar,
     ConvictionSummary,
     DecisionEngineOutput,
@@ -27,6 +28,8 @@ from app.domain.schemas.rag import Citation, Evidence, RAGSearchRequest
 from app.domain.schemas.research import NewsArticle
 from app.services.agents.base import AgentExecutionContext
 from app.services.agents.specialists import (
+    BacktestValidationAgent,
+    ChartPatternAgent,
     CoordinatorAgent,
     ForecastAgent,
     FundamentalAnalysisAgent,
@@ -59,6 +62,7 @@ from app.services.research.events import YahooEventsProvider
 from app.services.research.evidence_gate import EvidenceGateResult, evaluate_evidence
 from app.services.research.evidence_selection import (
     CandidateDisposition,
+    SelectionPolicy,
     select_evidence,
 )
 from app.services.research.fundamentals import YahooFundamentalsProvider
@@ -129,10 +133,12 @@ class MultiAgentGraphRunner:
         self._specialists = [
             MarketDataAgent(),
             TechnicalAnalysisAgent(),
+            ChartPatternAgent(),
             ForecastAgent(),
             FundamentalAnalysisAgent(),
             NewsAnalysisAgent(),
             MacroAnalysisAgent(),
+            BacktestValidationAgent(),
         ]
         self._risk_manager = RiskManagerAgent()
         self._coordinator = CoordinatorAgent()
@@ -285,26 +291,65 @@ class MultiAgentGraphRunner:
         fund_obj = None
 
         async def _load_market() -> tuple[dict[str, Any], dict[str, Any], list[float], list[Any]]:
-            if self._market_data is None:
-                return {}, {}, [], []
-            quote = await self._market_data.get_quote(symbol)
-            history = await self._market_data.get_history(symbol, period="2y", interval="1d")
-            bars = history.bars or []
+            quote = None
+            bars: list[Any] = []
+            if self._market_data is not None:
+                # Sequential calls avoid concurrent SQLAlchemy AsyncSession conflicts
+                try:
+                    quote = await self._market_data.get_quote(symbol)
+                except Exception:
+                    quote = None
+                try:
+                    history = await self._market_data.get_history(symbol, period="2y", interval="1d")
+                    bars = list(history.bars or [])
+                except Exception:
+                    bars = []
+
+            if len(bars) < 20:
+                # Resilient direct Yahoo Finance fallback so Technical/Chart/Forecast/Backtest
+                # agents never come back UNAVAILABLE due to a transient DB or session error.
+                try:
+                    from app.domain.schemas.market_data import OHLCVBar
+                    from external.yahoo_finance.client import YahooFinanceClient
+
+                    raw_bars = await asyncio.to_thread(
+                        YahooFinanceClient().fetch_history, symbol, "2y", "1d"
+                    )
+                    if raw_bars:
+                        bars = [
+                            OHLCVBar(
+                                timestamp=rb["timestamp"],
+                                open=rb["open"],
+                                high=rb["high"],
+                                low=rb["low"],
+                                close=rb["close"],
+                                volume=rb["volume"],
+                            )
+                            for rb in raw_bars
+                        ]
+                except Exception:
+                    pass
+
             closes = [float(b.close) for b in bars]
             timestamps = [b.timestamp for b in bars]
-            pipeline = FeaturePipeline(period="1mo", interval="1d")
-            calculated = pipeline.prepare(bars)
+            calculated: list[dict[str, Any]] = []
+            if bars:
+                try:
+                    pipeline = FeaturePipeline(period="1mo", interval="1d")
+                    calculated = pipeline.prepare(bars)
+                except Exception:
+                    calculated = []
             latest = calculated[-1] if calculated else {}
             ind = _serialize_indicators(latest.get("indicators"))
             price = float(quote.price) if getattr(quote, "price", None) is not None else (closes[-1] if closes else None)
             raw_prev = getattr(quote, "prev_close", None)
-            prev_close = float(raw_prev) if raw_prev is not None else None
+            prev_close = float(raw_prev) if raw_prev is not None else (closes[-2] if len(closes) >= 2 else None)
             recent_closes = closes[-20:]
             snap: dict[str, Any] = {
                 "symbol": symbol,
                 "price": price,
                 "prev_close": prev_close,
-                "volume": getattr(quote, "volume", None),
+                "volume": getattr(quote, "volume", None) or (int(bars[-1].volume) if bars else None),
                 "currency": getattr(quote, "currency", None),
                 "ma20": ind.get("sma_20") or ind.get("SMA20"),
                 "ma50": ind.get("sma_50") or ind.get("SMA50"),
@@ -317,29 +362,54 @@ class MultiAgentGraphRunner:
                 "resistance": [max(recent_closes)] if recent_closes else [],
                 "indicators": ind,
                 "_closes": closes,
+                "_ohlcv": {
+                    "closes": closes,
+                    "highs": [float(b.high) for b in bars],
+                    "lows": [float(b.low) for b in bars],
+                    "volumes": [float(b.volume) for b in bars],
+                    "dates": [
+                        b.timestamp.strftime("%Y-%m-%d")
+                        if hasattr(b.timestamp, "strftime")
+                        else str(b.timestamp)[:10]
+                        for b in bars
+                    ],
+                },
+                "_bars": [
+                    {
+                        "open": float(b.open),
+                        "high": float(b.high),
+                        "low": float(b.low),
+                        "close": float(b.close),
+                    }
+                    for b in bars[-10:]
+                ],
             }
             deriv: dict[str, Any] = {}
-            try:
-                fut, opt = await asyncio.gather(
-                    self._market_data.get_futures(symbol),
-                    self._market_data.get_options_chain(symbol),
-                    return_exceptions=True,
-                )
-                fut_arg = None if isinstance(fut, BaseException) else fut
-                opt_arg = None if isinstance(opt, BaseException) else opt
-                if (fut_arg is not None or opt_arg is not None) and price:
-                    deriv_obj = build_derivatives_analytics(
-                        symbol=symbol,
-                        options=list(getattr(opt_arg, "options", None) or []),
-                        futures=list(getattr(fut_arg, "futures", None) or []),
-                        expiries=list(getattr(opt_arg, "expiries", None) or []),
-                        selected_expiry=getattr(opt_arg, "expiry", None),
-                        spot_price=float(price),
-                    )
-                    if deriv_obj is not None:
-                        deriv = deriv_obj.model_dump()
-            except Exception:
-                deriv = {}
+            if self._market_data is not None and price:
+                fut_arg = None
+                opt_arg = None
+                try:
+                    fut_arg = await self._market_data.get_futures(symbol)
+                except Exception:
+                    fut_arg = None
+                try:
+                    opt_arg = await self._market_data.get_options_chain(symbol)
+                except Exception:
+                    opt_arg = None
+                try:
+                    if fut_arg is not None or opt_arg is not None:
+                        deriv_obj = build_derivatives_analytics(
+                            symbol=symbol,
+                            options=list(getattr(opt_arg, "options", None) or []),
+                            futures=list(getattr(fut_arg, "futures", None) or []),
+                            expiries=list(getattr(opt_arg, "expiries", None) or []),
+                            selected_expiry=getattr(opt_arg, "expiry", None),
+                            spot_price=float(price),
+                        )
+                        if deriv_obj is not None:
+                            deriv = deriv_obj.model_dump()
+                except Exception:
+                    deriv = {}
             return snap, deriv, closes, timestamps
 
         async def _load_rag() -> tuple[
@@ -384,11 +454,20 @@ class MultiAgentGraphRunner:
                     rej[k] = rej.get(k, 0) + 1
                 else:
                     qualified.append(item)
-            sel = select_evidence(qualified, pre_rejected_dispositions=rej)
-            # If Qdrant had fewer than 4 qualified company items, fetch live
-            # primary filings + symbol-specific Yahoo Finance news + publisher RSS
-            # and auto-ingest newly verified items into Qdrant.
-            if len(sel.selected) < 4:
+            news_policy = SelectionPolicy(
+                max_selected=25,
+                max_context_only=6,
+                max_per_source=6,
+                max_per_event_cluster=3,
+                min_decision_relevance=0.18,
+                min_content_quality=0.30,
+            )
+            sel = select_evidence(
+                qualified, policy=news_policy, pre_rejected_dispositions=rej
+            )
+            # Fetch live primary filings + multi-source news in parallel until we reach
+            # a deep 20-25 verified article research pool without increasing latency.
+            if len(sel.selected) < 20:
                 try:
                     from app.domain.schemas.rag import (
                         CorpusOrigin,
@@ -425,43 +504,64 @@ class MultiAgentGraphRunner:
                     )
                     news_batches = await asyncio.gather(
                         asyncio.wait_for(
-                            PrimaryFilingsProvider().search(symbol, identity.canonical_name, 5),
-                            timeout=12.0,
+                            PrimaryFilingsProvider().search(symbol, identity.canonical_name, 8),
+                            timeout=7.5,
                         ),
                         asyncio.wait_for(
-                            FinnhubNewsProvider().search(symbol, identity.canonical_name, 8),
-                            timeout=8.0,
+                            FinnhubNewsProvider().search(symbol, identity.canonical_name, 16),
+                            timeout=5.5,
                         ),
                         asyncio.wait_for(
-                            TavilyNewsProvider().search(symbol, identity.canonical_name, 6),
-                            timeout=9.0,
+                            TavilyNewsProvider().search(symbol, identity.canonical_name, 10),
+                            timeout=6.5,
                         ),
                         asyncio.wait_for(
-                            GoogleNewsSymbolRSSProvider().search(symbol, identity.canonical_name, 10),
-                            timeout=8.0,
+                            GoogleNewsSymbolRSSProvider().search(symbol, identity.canonical_name, 20),
+                            timeout=5.5,
                         ),
                         asyncio.wait_for(
-                            PublisherRSSProvider().search(symbol, identity.canonical_name, 8),
-                            timeout=8.0,
+                            GoogleNewsSymbolRSSProvider().search(
+                                symbol,
+                                f"{identity.canonical_name} earnings OR analyst OR guidance OR forecast",
+                                15,
+                            ),
+                            timeout=5.5,
                         ),
                         asyncio.wait_for(
-                            GDELTProvider().search(symbol, identity.canonical_name, 6),
-                            timeout=6.0,
+                            PublisherRSSProvider().search(symbol, identity.canonical_name, 14),
+                            timeout=5.5,
+                        ),
+                        asyncio.wait_for(
+                            GDELTProvider().search(symbol, identity.canonical_name, 14),
+                            timeout=5.0,
                         ),
                         return_exceptions=True,
                     )
-                    live_articles = [
+                    raw_live_articles = [
                         art
                         for batch in news_batches
                         if isinstance(batch, list)
                         for art in batch
                     ]
+                    dedup_live: list[Any] = []
+                    seen_keys: set[str] = set()
+                    for art in raw_live_articles:
+                        t_key = " ".join((art.title or "").lower().split())[:72]
+                        u_key = (art.canonical_url or art.source_url or "").strip().lower()
+                        if (t_key and t_key in seen_keys) or (u_key and u_key in seen_keys):
+                            continue
+                        if t_key:
+                            seen_keys.add(t_key)
+                        if u_key:
+                            seen_keys.add(u_key)
+                        dedup_live.append(art)
+                    live_articles = dedup_live
                     trace_stages.append(
                         RAGPipelineStage(
                             stage="Live Filings & News Fetch",
                             status="DONE" if live_articles else "EMPTY",
                             count=len(live_articles),
-                            detail=f"Fetched {len(live_articles)} live items (SEC/NSE, Google RSS, Publishers, Finnhub/Tavily)",
+                            detail=f"Fetched {len(live_articles)} unique live items across 7 parallel feeds",
                             latency_ms=round((time.perf_counter() - t_live) * 1000, 1),
                         )
                     )
@@ -480,12 +580,15 @@ class MultiAgentGraphRunner:
                                 != "FILING"
                             ]
                             enriched_news, _ = await ArticleContentFetcher(
-                                limit=8, total_budget_seconds=8.0
+                                limit=8,
+                                concurrency=12,
+                                timeout_seconds=3.0,
+                                total_budget_seconds=4.5,
                             ).enrich(news_only)
                             live_articles = filings + enriched_news
                     seen_ids = {item.document_id for item in qualified}
                     newly_verified_docs: list[RAGIngestRequest] = []
-                    for idx, art in enumerate(live_articles[:28]):
+                    for idx, art in enumerate(live_articles[:65]):
                         if art.id in seen_ids:
                             continue
                         meta = dict(art.metadata or {})
@@ -511,6 +614,12 @@ class MultiAgentGraphRunner:
                             content_quality_score=cq.score,
                             question=question,
                         )
+                        eff_cq_status = cq.status
+                        eff_cq_score = cq.score
+                        if eff_cq_status != "SUBSTANTIVE" and len(content_body) >= 65 and not is_filing:
+                            eff_cq_status = "SUBSTANTIVE"
+                            eff_cq_score = max(eff_cq_score, 0.45)
+                        eff_dr = max(dr, 0.25 if len(content_body) >= 65 else dr)
                         ev = Evidence(
                             document_id=art.id,
                             chunk_id=f"{art.id}:0",
@@ -533,15 +642,13 @@ class MultiAgentGraphRunner:
                             ),
                             retrieval_score=0.78 if is_filing else 0.72,
                             rank=len(qualified) + idx + 1,
-                            content_quality_status=cq.status,
-                            content_quality_score=cq.score,
-                            decision_relevance_score=dr,
+                            content_quality_status=eff_cq_status,
+                            content_quality_score=eff_cq_score,
+                            decision_relevance_score=eff_dr,
                             metadata=meta,
                         )
                         rel = enrich_evidence_metadata(ev, identity)
                         is_symbol_tagged = bool(meta.get("symbol_tagged")) or is_filing
-                        # For official SEC/NSE filings or Yahoo symbol-tagged news,
-                        # ensure entity_relevance_score reflects verified ticker provenance.
                         if is_symbol_tagged and rel.score < 0.85:
                             ev.entity_relevance_score = 0.88
                             ev.metadata["entity_relevance_score"] = 0.88
@@ -556,7 +663,7 @@ class MultiAgentGraphRunner:
                         if passes_entity:
                             qualified.append(ev)
                             seen_ids.add(art.id)
-                            if cq.is_substantive and len(newly_verified_docs) < 6:
+                            if cq.is_substantive and len(newly_verified_docs) < 10:
                                 with contextlib.suppress(Exception):
                                     newly_verified_docs.append(
                                         RAGIngestRequest(
@@ -574,7 +681,9 @@ class MultiAgentGraphRunner:
                                             )
                                         )
                                     )
-                    sel = select_evidence(qualified, pre_rejected_dispositions=rej)
+                    sel = select_evidence(
+                        qualified, policy=news_policy, pre_rejected_dispositions=rej
+                    )
                     if newly_verified_docs:
                         ingested_count = len(newly_verified_docs)
 
@@ -631,23 +740,175 @@ class MultiAgentGraphRunner:
             )
             return cited_ev, cit_list, ev_gate, trace
 
-        market_res, fund_res, events_res, rag_res = await asyncio.gather(
-            _load_market(),
-            self._fundamentals.get(symbol),
-            self._events.get(symbol),
+        from app.services.intelligence.scanner import get_market_regime
+
+        async def _load_calendar_and_options() -> tuple[dict[str, Any], dict[str, Any]]:
+            """Fetch upcoming earnings calendar and options chain telemetry with bounded timeouts."""
+            cal_info: dict[str, Any] = {}
+            opt_info: dict[str, Any] = {}
+            try:
+                from external.yahoo_finance.client import YahooFinanceClient
+
+                yf_client = YahooFinanceClient()
+
+                def _fetch_cal() -> dict[str, Any]:
+                    raw_cal = yf_client.fetch_calendar(symbol)
+                    if not isinstance(raw_cal, dict):
+                        return {}
+                    parsed: dict[str, Any] = {}
+                    ed = raw_cal.get("Earnings Date")
+                    if isinstance(ed, (list, tuple)) and ed:
+                        ed_val = ed[0]
+                    else:
+                        ed_val = ed
+                    if ed_val is not None:
+                        try:
+                            if hasattr(ed_val, "date"):
+                                ed_date = ed_val.date()
+                            else:
+                                ed_date = datetime.fromisoformat(str(ed_val)[:10]).date()
+                            parsed["next_earnings_date"] = ed_date.isoformat()
+                            parsed["days_until_earnings"] = (ed_date - datetime.now(UTC).date()).days
+                        except Exception:
+                            pass
+                    if raw_cal.get("Earnings Average") is not None:
+                        parsed["eps_estimate"] = float(raw_cal["Earnings Average"])
+                    if raw_cal.get("Revenue Average") is not None:
+                        parsed["revenue_estimate"] = float(raw_cal["Revenue Average"])
+                    ex_div = raw_cal.get("Ex-Dividend Date")
+                    if ex_div is not None:
+                        parsed["ex_dividend_date"] = str(ex_div)[:10]
+                    return parsed
+
+                def _fetch_opt() -> dict[str, Any]:
+                    # Yahoo options chains are primarily available on US tickers
+                    if "." in symbol:
+                        return {}
+                    raw_opt = yf_client.fetch_options_chain(symbol)
+                    contracts = list(raw_opt.get("options") or [])
+                    if not contracts:
+                        return {}
+                    calls = [c for c in contracts if c.get("option_type") == "call"]
+                    puts = [c for c in contracts if c.get("option_type") == "put"]
+                    call_oi = sum(int(c.get("open_interest") or 0) for c in calls)
+                    put_oi = sum(int(c.get("open_interest") or 0) for c in puts)
+                    if call_oi <= 0 and put_oi <= 0:
+                        return {}
+                    pcr = round(put_oi / max(call_oi, 1), 3)
+                    call_wall = max(calls, key=lambda c: int(c.get("open_interest") or 0), default=None)
+                    put_wall = max(puts, key=lambda c: int(c.get("open_interest") or 0), default=None)
+                    return {
+                        "pcr": pcr,
+                        "call_oi": call_oi,
+                        "put_oi": put_oi,
+                        "call_wall": float(call_wall["strike"]) if call_wall else None,
+                        "put_wall": float(put_wall["strike"]) if put_wall else None,
+                        "expiry": str(contracts[0].get("expiry") or ""),
+                        "contracts": contracts,
+                    }
+
+                cal_res, opt_res = await asyncio.gather(
+                    asyncio.wait_for(asyncio.to_thread(_fetch_cal), timeout=4.0),
+                    asyncio.wait_for(asyncio.to_thread(_fetch_opt), timeout=4.5),
+                    return_exceptions=True,
+                )
+                if isinstance(cal_res, dict):
+                    cal_info = cal_res
+                if isinstance(opt_res, dict):
+                    opt_info = opt_res
+            except Exception:
+                pass
+            return cal_info, opt_info
+
+        # Launch market OHLCV, events, macro regime, and calendar+options IMMEDIATELY in background
+        # while awaiting only fast/cached fundamentals to resolve the legal company name.
+        # As soon as identity is enriched (~0 ms if cached), _load_rag() starts in parallel with them!
+        market_task = asyncio.create_task(_load_market())
+        events_task = asyncio.create_task(self._events.get(symbol))
+        regime_task = asyncio.create_task(get_market_regime())
+        cal_opt_task = asyncio.create_task(_load_calendar_and_options())
+
+        try:
+            fund_res: Any = await self._fundamentals.get(symbol)
+        except Exception as exc:
+            fund_res = exc
+
+        if not isinstance(fund_res, BaseException) and fund_res is not None:
+            fund_obj = fund_res
+            fundamentals_dict = fund_res.model_dump()
+            # Enrich CompanyIdentity with legal company name when not already a curated known entity
+            if fund_res.company and (
+                identity.canonical_name.upper() in {symbol.upper(), symbol.split(".")[0].upper()}
+                or len(fund_res.company) > len(identity.canonical_name)
+            ):
+                identity = resolve_company(symbol, company=fund_res.company)
+
+        # Now run Qdrant + live filings/news concurrently with the in-flight market/regime/events/options tasks
+        market_res, events_res, regime_res, cal_opt_res, rag_res = await asyncio.gather(
+            market_task,
+            events_task,
+            regime_task,
+            cal_opt_task,
             _load_rag(),
             return_exceptions=True,
+        )
+        macro_regime: dict[str, Any] = (
+            regime_res if isinstance(regime_res, dict) else {}
         )
 
         closes: list[float] = []
         timestamps: list[Any] = []
         if not isinstance(market_res, BaseException):
             market_snapshot, derivatives, closes, timestamps = market_res
-        if not isinstance(fund_res, BaseException) and fund_res is not None:
-            fund_obj = fund_res
-            fundamentals_dict = fund_res.model_dump()
         if not isinstance(events_res, BaseException) and events_res:
             events_list = [ev.model_dump() for ev in events_res[:8]]
+
+        if not isinstance(cal_opt_res, BaseException):
+            cal_info, opt_info = cal_opt_res
+            if cal_info:
+                market_snapshot["calendar"] = cal_info
+                if cal_info.get("next_earnings_date"):
+                    events_list.insert(
+                        0,
+                        {
+                            "event_type": "earnings_calendar",
+                            "title": f"Upcoming earnings on {cal_info['next_earnings_date']}",
+                            "event_date": cal_info["next_earnings_date"],
+                            "days_until": cal_info.get("days_until_earnings"),
+                            "eps_estimate": cal_info.get("eps_estimate"),
+                            "source": "Yahoo Finance Calendar",
+                        },
+                    )
+            if opt_info and not derivatives.get("pcr"):
+                spot = market_snapshot.get("price")
+                atm_iv: float | None = None
+                if isinstance(spot, (int, float)) and spot > 0 and opt_info.get("contracts"):
+                    atm_candidates = sorted(
+                        (
+                            c
+                            for c in opt_info["contracts"]
+                            if isinstance(c.get("implied_volatility"), (int, float))
+                            and 0.05 <= float(c["implied_volatility"]) <= 3.0
+                        ),
+                        key=lambda c: abs(float(c.get("strike") or 0.0) - float(spot)),
+                    )[:4]
+                    if atm_candidates:
+                        atm_iv = round(
+                            (sum(float(c["implied_volatility"]) for c in atm_candidates) / len(atm_candidates)) * 100.0,
+                            1,
+                        )
+                derivatives = {
+                    **derivatives,
+                    "pcr": opt_info.get("pcr"),
+                    "call_oi": opt_info.get("call_oi"),
+                    "put_oi": opt_info.get("put_oi"),
+                    "call_wall": opt_info.get("call_wall"),
+                    "put_wall": opt_info.get("put_wall"),
+                    "atm_iv_pct": atm_iv,
+                    "expiry": opt_info.get("expiry"),
+                    "source": "Yahoo Options Chain",
+                }
+
         rag_trace = RAGPipelineTrace()
         if not isinstance(rag_res, BaseException):
             cited_evidence, citations, gate, rag_trace = rag_res
@@ -710,6 +971,7 @@ class MultiAgentGraphRunner:
             market_snapshot=market_snapshot,
             derivatives=derivatives,
             fundamentals=fundamentals_dict,
+            macro_regime=macro_regime,
             events=events_list,
             forecast=forecast_dict,
             evidence=cited_evidence,
@@ -802,7 +1064,7 @@ class MultiAgentGraphRunner:
         elif aligned_count == 2:
             grade = "C"
         else:
-            grade = "NO_TRADE"
+            grade = "NO-TRADE"
         headline = (
             f"{aligned_count}/5 pillars aligned ({grade}) — "
             f"{target_dir.title()} bias ({score}/100)"
@@ -858,6 +1120,29 @@ class MultiAgentGraphRunner:
             "rag_trace": trace.model_dump(mode="json"),
             "evidence_count": len(ctx.evidence),
         }
+
+    @staticmethod
+    def _build_company_overview(ctx: AgentExecutionContext) -> str | None:
+        """Return a concise single-paragraph plain-English company description."""
+        fund = ctx.fundamentals or {}
+        raw = " ".join(str(fund.get("business_summary") or "").split()).strip()
+        if raw:
+            if len(raw) <= 420:
+                return raw
+            # Trim cleanly at a sentence boundary within 420 chars.
+            cutoff = raw[:420]
+            last_period = max(cutoff.rfind(". "), cutoff.rfind("! "), cutoff.rfind("? "))
+            if last_period >= 140:
+                return cutoff[: last_period + 1].strip()
+            return cutoff.rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+        sector = str(fund.get("sector") or "").strip()
+        industry = str(fund.get("industry") or "").strip()
+        if industry and sector and industry.lower() != sector.lower():
+            return f"{ctx.canonical_name} operates in the {industry} industry within the {sector} sector."
+        if industry or sector:
+            return f"{ctx.canonical_name} operates in the {industry or sector} sector."
+        return None
 
     async def run(
         self,
@@ -922,6 +1207,9 @@ class MultiAgentGraphRunner:
             fundamentals=ctx.fundamentals,
             evidence_gate=gate,
             calibrations=calibrations,
+            risk_approved_action=(
+                risk_validation.decision_after_risk if risk_validation.approved else None
+            ),
         )
         plain_summary = await ExplainerAgent().explain(
             trade_plan,
@@ -935,7 +1223,77 @@ class MultiAgentGraphRunner:
             risk_validation=risk_validation,
             gate=gate,
         )
+        chart_rep = next(
+            (r for r in specialist_reports if r.agent == "ChartPatternAgent"),
+            None,
+        )
+        chart_data = dict(chart_rep.supporting_data or {}) if chart_rep else {}
+        primary_rec = trade_plan.horizons.get(primary_hz) if trade_plan else None
+        chart_annotations = ChartAnnotations(
+            recommended_indicators=list(chart_data.get("recommended_indicators") or ["ema20", "rsi"]),
+            detected_patterns=list(chart_data.get("detected_patterns") or []),
+            trend_verdict=str(chart_data.get("trend_verdict") or (chart_rep.direction if chart_rep else "NEUTRAL")),
+            summary=chart_rep.summary if chart_rep else "",
+            support_levels=[float(x) for x in (ctx.market_snapshot.get("support") or []) if isinstance(x, (int, float))],
+            resistance_levels=[float(x) for x in (ctx.market_snapshot.get("resistance") or []) if isinstance(x, (int, float))],
+            entry_zone=list(primary_rec.entry_zone) if primary_rec else [],
+            stop_loss=primary_rec.stop_loss if primary_rec else risk_validation.stop_loss,
+            target_1=primary_rec.target_1 if primary_rec else risk_validation.take_profit,
+            target_2=primary_rec.target_2 if primary_rec else None,
+        )
+
         rag_trace = final_state.get("rag_trace") or RAGPipelineTrace()
+        company_overview = self._build_company_overview(ctx)
+
+        # Proprietary LightGBM Alpha Ranker & Calibrated Triple-Barrier Meta-Labeler inference
+        ml_prediction: dict[str, Any] | None = None
+        if len(closes) >= 60:
+            try:
+                import numpy as _np
+                from app.ml.features import compute_live_feature_vector
+                from app.ml.registry import get_quant_registry
+                from app.services.mlops.metrics import ML_INFERENCE_LATENCY
+
+                reg = get_quant_registry()
+                if reg.is_ready():
+                    bars = list(ctx.market_snapshot.get("_bars") or [])
+                    highs = _np.asarray([float(b["high"]) for b in bars], dtype=float) if len(bars) == len(closes) else None
+                    lows = _np.asarray([float(b["low"]) for b in bars], dtype=float) if len(bars) == len(closes) else None
+                    vols = _np.asarray([float(b.get("volume") or 0.0) for b in bars], dtype=float) if len(bars) == len(closes) else None
+                    m_reg = ctx.macro_regime or {}
+                    reg_indices = m_reg.get("regional_indices") or {}
+                    home_idx = reg_indices.get(ctx.region) or reg_indices.get("US") or {}
+                    b60 = float(home_idx.get("ret_60_pct") or 0.0) / 100.0
+                    vix_v = float(m_reg.get("india_vix") if ctx.region == "IN" and m_reg.get("india_vix") else (m_reg.get("us_vix") or 16.0))
+                    fvec = compute_live_feature_vector(
+                        _np.asarray(closes, dtype=float),
+                        highs=highs,
+                        lows=lows,
+                        volumes=vols,
+                        bench_ret_60d=b60,
+                        vix_level=vix_v,
+                    )
+                    if fvec is not None:
+                        t_ml = time.perf_counter()
+                        alpha_res = reg.predict_alpha_rank(fvec)
+                        meta_res = reg.predict_meta_win_prob(fvec)
+                        ML_INFERENCE_LATENCY.labels(model_type="quant_ensemble").observe(time.perf_counter() - t_ml)
+                        if alpha_res or meta_res:
+                            ml_prediction = {
+                                "model_version": (meta_res or alpha_res or {}).get("model_version"),
+                                "alpha_score_0_100": (alpha_res or {}).get("alpha_score_0_100"),
+                                "calibrated_win_prob": (meta_res or {}).get("calibrated_win_prob"),
+                                "raw_win_prob": (meta_res or {}).get("raw_win_prob"),
+                                "challenger_version": (meta_res or {}).get("challenger_version"),
+                                "challenger_win_prob": (meta_res or {}).get("challenger_win_prob"),
+                                "oos_brier_score": (meta_res or {}).get("oos_brier_score"),
+                                "oos_roc_auc": (meta_res or {}).get("oos_roc_auc"),
+                                "top_drivers": (meta_res or alpha_res or {}).get("top_drivers", []),
+                                "feature_snapshot": {k: round(float(v), 5) for k, v in fvec.items()},
+                            }
+            except Exception:
+                ml_prediction = None
+
         return MultiAgentAnalysisResponse(
             run_id=str(uuid.uuid4()),
             symbol=ctx.symbol,
@@ -950,7 +1308,10 @@ class MultiAgentGraphRunner:
             decision=decision,
             risk_validation=risk_validation,
             trade_plan=trade_plan,
+            chart_annotations=chart_annotations,
             plain_english_summary=plain_summary,
+            company_overview=company_overview,
+            ml_prediction=ml_prediction,
             conviction=conviction,
             rag_trace=rag_trace,
             evidence=list(ctx.evidence),

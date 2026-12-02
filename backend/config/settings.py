@@ -150,6 +150,10 @@ class Settings(BaseSettings):
         default=None,
         description="Optional Tavily API key for full-text financial news search (US & India).",
     )
+    FMP_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Optional Financial Modeling Prep API key for secondary global fundamentals & company profiles.",
+    )
 
     # ------------------------------------------------------------------ #
     # Local RAG / AI (Phase 6)                                           #
@@ -279,7 +283,7 @@ class Settings(BaseSettings):
     # LLM context budget (Phase 6)
     # ------------------------------------------------------------------
     RAG_LLM_CONTEXT_BUDGET_TOKENS: int = Field(
-        default=6_000,
+        default=2_600,
         gt=512,
         le=32_768,
         description=(
@@ -288,19 +292,19 @@ class Settings(BaseSettings):
         ),
     )
     RAG_LLM_OUTPUT_RESERVE_TOKENS: int = Field(
-        default=1_500,
+        default=1_024,
         gt=0,
         le=16_384,
         description="Tokens reserved for the model's JSON response.",
     )
     RAG_LLM_MAX_NUM_CTX: int = Field(
-        default=16_384,
+        default=4_096,
         gt=1_024,
         le=65_536,
-        description="Upper clamp for the Ollama context window.",
+        description="Upper clamp for the Ollama context window (sized for 8 GB GPU offload).",
     )
     RAG_PROMPT_EXCERPT_CHARS: int = Field(
-        default=600,
+        default=500,
         gt=0,
         le=8_000,
         description="Characters of each evidence excerpt in the LLM prompt.",
@@ -323,12 +327,12 @@ class Settings(BaseSettings):
     OLLAMA_TIMEOUT_SECONDS: float = Field(default=180.0, gt=1, le=600)
     OLLAMA_TEMPERATURE: float = Field(default=0.1, ge=0, le=2)
     OLLAMA_CONTEXT_LENGTH: int = Field(
-        default=8_192,
+        default=4_096,
         gt=512,
         le=65_536,
         description=(
             "Requested Ollama num_ctx. Must cover the Phase 6 prompt budget "
-            "plus the response reserve; the provider widens it if needed."
+            "plus the response reserve while fitting cleanly in local GPU VRAM."
         ),
     )
     RESEARCH_NEWS_LIMIT: int = Field(default=12, gt=1, le=50)

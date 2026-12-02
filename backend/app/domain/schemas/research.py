@@ -33,6 +33,7 @@ class NewsArticle(BaseModel):
 class FundamentalsSnapshot(BaseModel):
     symbol: str
     company: str | None = None
+    currency: str | None = None
     market_cap: float | None = None
     revenue: float | None = None
     revenue_growth: float | None = None
@@ -63,6 +64,7 @@ class FundamentalsSnapshot(BaseModel):
     week_52_low: float | None = None
     sector: str | None = None
     industry: str | None = None
+    business_summary: str | None = None
     is_financial_institution: bool = False
 
     # Banking / NBFC metrics. None means the provider did not expose the metric.
@@ -192,6 +194,7 @@ class FundamentalResearch(BaseModel):
     financial_health: str | None = None
     sector: str | None = None
     industry: str | None = None
+    business_summary: str | None = None
     is_financial_institution: bool = False
     metrics: dict[str, float | None] = Field(default_factory=dict)
     trends: dict[str, dict[str, Any]] = Field(default_factory=dict)

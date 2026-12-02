@@ -1,11 +1,32 @@
 "use client";
 
 import type { ForecastHorizon, QuoteResponse } from "@/lib/api";
+import { currencySymbolFor, exchangeLabelFor } from "@/lib/currency";
 
-const HORIZONS: { key: ForecastHorizon; label: string }[] = [
-  { key: "short", label: "Short" },
-  { key: "medium", label: "Medium" },
-  { key: "long", label: "Long" },
+const HORIZONS: {
+  key: ForecastHorizon;
+  label: string;
+  shortHint: string;
+  tooltip: string;
+}[] = [
+  {
+    key: "short",
+    label: "Short",
+    shortHint: "~2 weeks",
+    tooltip: "Short · ~2 weeks (10 trading days) — Swing trades, momentum & near-term catalysts",
+  },
+  {
+    key: "medium",
+    label: "Medium",
+    shortHint: "~1.5 months",
+    tooltip: "Medium · ~1.5 months (30 trading days) — Positional trades balancing trend & news",
+  },
+  {
+    key: "long",
+    label: "Long",
+    shortHint: "~4.5 months",
+    tooltip: "Long · ~4.5 months (90 trading days) — Multi-month investing, fundamentals & filings",
+  },
 ];
 
 export default function CommandHeader({
@@ -25,6 +46,9 @@ export default function CommandHeader({
   stageText,
   onRunDeepAnalysis,
   onOpenPaperTrade,
+  canExportTearsheet = false,
+  onExportMarkdown,
+  onPrintTearsheet,
 }: {
   symbol: string;
   canonicalName: string | null;
@@ -42,6 +66,9 @@ export default function CommandHeader({
   stageText: string;
   onRunDeepAnalysis: () => void;
   onOpenPaperTrade: () => void;
+  canExportTearsheet?: boolean;
+  onExportMarkdown?: () => void;
+  onPrintTearsheet?: () => void;
 }) {
   const price = quote ? Number(quote.price) : null;
   const prevClose = quote?.prev_close ? Number(quote.prev_close) : null;
@@ -49,34 +76,34 @@ export default function CommandHeader({
   const changePct =
     change != null && prevClose && prevClose > 0 ? (change / prevClose) * 100 : null;
   const positive = (change ?? 0) >= 0;
-  const isIndia = symbol.toUpperCase().endsWith(".NS") || symbol.toUpperCase().endsWith(".BO");
-  const cur = isIndia ? "₹" : "$";
+  const cur = currencySymbolFor(symbol, quote?.currency);
+  const exchangeLabel = exchangeLabelFor(symbol);
   const displayName = canonicalName || quote?.name || symbol;
 
   return (
     <header className="tr-surface px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-editorial text-2xl font-semibold tracking-tight">
+            <h1 className="text-2xl font-bold tracking-tight">
               {displayName}
             </h1>
             <span
-              className="rounded px-2 py-0.5 font-mono text-xs font-medium"
-              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent)" }}
+              className="rounded-md px-2 py-0.5 font-mono text-xs font-semibold"
+              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-primary)" }}
             >
               {symbol}
             </span>
-            <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-              {isIndia ? "NSE" : "US Equity"}
+            <span className="tr-micro-label">
+              {exchangeLabel}
             </span>
             <button
               type="button"
               onClick={onToggleWatchlist}
-              className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition"
+              className="tr-press inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium"
               style={{
-                backgroundColor: isInWatchlist ? "var(--caution-soft)" : "var(--bg-elevated)",
-                borderColor: "var(--border-subtle)",
+                backgroundColor: isInWatchlist ? "var(--caution-soft)" : "var(--glass-tile)",
+                borderColor: "var(--glass-border)",
                 color: isInWatchlist ? "var(--caution-ink)" : "var(--text-secondary)",
               }}
             >
@@ -98,7 +125,7 @@ export default function CommandHeader({
           </div>
 
           <div className="flex flex-wrap items-baseline gap-2.5">
-            <span className="font-mono text-2xl font-semibold tracking-tight tr-tabular">
+            <span className="font-mono text-[28px] leading-none font-semibold tracking-tight tr-tabular">
               {price != null
                 ? `${cur}${price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                 : quoteLoading
@@ -107,7 +134,7 @@ export default function CommandHeader({
             </span>
             {change != null && changePct != null && (
               <span
-                className="rounded px-2 py-0.5 font-mono text-xs font-medium tr-tabular"
+                className="rounded-md px-2 py-0.5 font-mono text-xs font-semibold tr-tabular"
                 style={{
                   backgroundColor: positive ? "var(--positive-soft)" : "var(--negative-soft)",
                   color: positive ? "var(--positive-ink)" : "var(--negative-ink)",
@@ -122,7 +149,7 @@ export default function CommandHeader({
               type="button"
               onClick={onRefreshQuote}
               disabled={quoteLoading}
-              className="inline-flex items-center gap-1 text-xs font-medium transition disabled:opacity-40"
+              className="tr-press inline-flex items-center gap-1 text-xs font-medium disabled:opacity-40"
               style={{ color: "var(--text-secondary)" }}
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
@@ -135,30 +162,49 @@ export default function CommandHeader({
 
         <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex rounded-lg border p-0.5"
-            style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-subtle)" }}
+            className="inline-flex rounded-xl border p-0.5"
+            style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
           >
             {HORIZONS.map((h) => (
-              <button
-                key={h.key}
-                type="button"
-                onClick={() => onHorizonChange(h.key)}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium transition"
-                style={{
-                  backgroundColor: horizon === h.key ? "var(--bg-surface)" : "transparent",
-                  color: horizon === h.key ? "var(--text-primary)" : "var(--text-secondary)",
-                }}
-              >
-                {h.label}
-              </button>
+              <div key={h.key} className="group relative">
+                <button
+                  type="button"
+                  title={h.tooltip}
+                  aria-label={h.tooltip}
+                  onClick={() => onHorizonChange(h.key)}
+                  className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
+                  style={{
+                    backgroundColor: horizon === h.key ? "var(--accent-soft)" : "transparent",
+                    color: horizon === h.key ? "var(--accent-primary)" : "var(--text-secondary)",
+                  }}
+                >
+                  {h.label}
+                </button>
+                <div
+                  role="tooltip"
+                  className="pointer-events-none absolute left-1/2 top-full z-[70] mt-2 w-52 -translate-x-1/2 rounded-lg border px-2.5 py-1.5 text-center text-[11px] leading-snug opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100"
+                  style={{
+                    backgroundColor: "var(--bg-canvas)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  <div className="font-semibold" style={{ color: "var(--accent-primary)" }}>
+                    {h.label} ({h.shortHint})
+                  </div>
+                  <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-secondary)" }}>
+                    {h.tooltip.split(" — ")[1]}
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
 
           <label
-            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium"
+            className="tr-press inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium"
             style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-subtle)",
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
               color: "var(--text-secondary)",
             }}
           >
@@ -167,10 +213,31 @@ export default function CommandHeader({
               checked={useLlm}
               onChange={(e) => onUseLlmChange(e.target.checked)}
               className="h-3.5 w-3.5"
-              style={{ accentColor: "var(--accent)" }}
+              style={{ accentColor: "var(--accent-primary)" }}
             />
             <span>Qwen3 AI</span>
           </label>
+
+          {canExportTearsheet && onExportMarkdown && onPrintTearsheet && (
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onExportMarkdown}
+                className="tr-btn-secondary px-2.5 py-2 text-xs"
+                title="Download Institutional Research Tearsheet (.md)"
+              >
+                Export .md
+              </button>
+              <button
+                type="button"
+                onClick={onPrintTearsheet}
+                className="tr-btn-secondary px-2.5 py-2 text-xs"
+                title="Print / Save Institutional Tearsheet as PDF"
+              >
+                PDF
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -194,7 +261,7 @@ export default function CommandHeader({
       {analyzing && (
         <div
           className="mt-3.5 space-y-1.5 border-t pt-3"
-          style={{ borderColor: "var(--border-subtle)" }}
+          style={{ borderColor: "var(--glass-border)" }}
         >
           <div
             className="flex items-center justify-between text-xs"
@@ -205,13 +272,14 @@ export default function CommandHeader({
           </div>
           <div
             className="h-1.5 w-full overflow-hidden rounded-full"
-            style={{ backgroundColor: "var(--bg-elevated)" }}
+            style={{ backgroundColor: "var(--glass-tile)" }}
           >
             <div
               className="h-full rounded-full transition-all duration-500"
               style={{
                 width: `${Math.max(10, progressPct)}%`,
-                backgroundColor: "var(--accent)",
+                backgroundColor: "var(--accent-primary)",
+                boxShadow: "var(--accent-glow)",
               }}
             />
           </div>

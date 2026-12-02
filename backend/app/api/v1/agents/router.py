@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -32,6 +33,34 @@ router = APIRouter(prefix="/agents", tags=["Agents & Decisions"])
 # Bounded in-memory async job registry (eliminates HTTP read timeouts during long runs)
 _AGENT_JOBS: dict[str, dict[str, Any]] = {}
 _AGENT_JOB_TASKS: set[asyncio.Task[Any]] = set()
+# Per-symbol analysis cache (10-minute TTL unless force_refresh=True)
+_ANALYSIS_CACHE_TTL_SECONDS = 600.0
+_ANALYSIS_CACHE: dict[tuple[str, str, bool, tuple[str, ...]], tuple[float, dict[str, Any]]] = {}
+
+
+def _cache_key_for(payload: MultiAgentAnalyzeRequest) -> tuple[str, str, bool, tuple[str, ...]]:
+    enabled = tuple(sorted(a.strip().lower() for a in (payload.enabled_agents or []) if a.strip()))
+    return (payload.symbol.strip().upper(), str(payload.horizon), bool(payload.use_llm), enabled)
+
+
+def _get_cached_analysis(payload: MultiAgentAnalyzeRequest) -> dict[str, Any] | None:
+    if payload.force_refresh:
+        return None
+    entry = _ANALYSIS_CACHE.get(_cache_key_for(payload))
+    if entry is None:
+        return None
+    ts, data = entry
+    if (time.monotonic() - ts) > _ANALYSIS_CACHE_TTL_SECONDS:
+        _ANALYSIS_CACHE.pop(_cache_key_for(payload), None)
+        return None
+    return data
+
+
+def _store_cached_analysis(payload: MultiAgentAnalyzeRequest, data: dict[str, Any]) -> None:
+    if len(_ANALYSIS_CACHE) > 80:
+        oldest = next(iter(_ANALYSIS_CACHE))
+        _ANALYSIS_CACHE.pop(oldest, None)
+    _ANALYSIS_CACHE[_cache_key_for(payload)] = (time.monotonic(), data)
 
 
 @router.post("/jobs", response_model=SuccessResponse[dict[str, Any]])
@@ -44,6 +73,28 @@ async def create_agent_job(
     """Start an asynchronous multi-agent analysis job and return its ``job_id`` immediately."""
     del user
     job_id = str(uuid.uuid4())
+    cached = _get_cached_analysis(payload)
+    if cached is not None:
+        _AGENT_JOBS[job_id] = {
+            "job_id": job_id,
+            "symbol": payload.symbol.strip().upper(),
+            "status": "COMPLETED",
+            "stage": "completed_from_cache",
+            "progress_pct": 100,
+            "created_at": datetime.now(UTC).isoformat(),
+            "result": cached,
+            "error": None,
+        }
+        return success_response(
+            {
+                "job_id": job_id,
+                "status": "COMPLETED",
+                "stage": "completed_from_cache",
+                "progress_pct": 100,
+                "cached": True,
+            }
+        )
+
     _AGENT_JOBS[job_id] = {
         "job_id": job_id,
         "symbol": payload.symbol.strip().upper(),
@@ -65,10 +116,44 @@ async def create_agent_job(
             _AGENT_JOBS[job_id]["progress_pct"] = 45
             runner = MultiAgentGraphRunner(market_data=market_data)
             res = await runner.run(payload)
+            serialized = res.model_dump(mode="json")
+            _store_cached_analysis(payload, serialized)
+            # Record live prediction into PostgreSQL Ground-Truth Ledger (non-blocking best-effort)
+            with contextlib.suppress(Exception):
+                from app.infrastructure.database.session import get_session_factory
+                from app.services.mlops.ledger import record_prediction_entry
+
+                ml_p = res.ml_prediction or {}
+                hz_map = {"short": "swing", "medium": "positional", "long": "long_term"}
+                hz_rec = res.trade_plan.horizons.get(hz_map.get(str(res.horizon), "positional")) if res.trade_plan else None
+                entry_px = (
+                    float(res.risk_validation.entry_price)
+                    if res.risk_validation.entry_price
+                    else (float(hz_rec.entry_zone[0]) if hz_rec and hz_rec.entry_zone else None)
+                )
+                if entry_px and entry_px > 0:
+                    async with get_session_factory()() as ledger_sess:
+                        await record_prediction_entry(
+                            ledger_sess,
+                            symbol=res.symbol,
+                            horizon=str(res.horizon),
+                            model_version=str(ml_p.get("model_version") or "rule_fallback"),
+                            challenger_version=ml_p.get("challenger_version"),
+                            predicted_action=str(res.risk_validation.decision_after_risk),
+                            predicted_win_prob=ml_p.get("calibrated_win_prob"),
+                            challenger_win_prob=ml_p.get("challenger_win_prob"),
+                            alpha_score=ml_p.get("alpha_score_0_100"),
+                            entry_price=entry_px,
+                            stop_loss=hz_rec.stop_loss if hz_rec else res.risk_validation.stop_loss,
+                            target_1=hz_rec.target_1 if hz_rec else res.risk_validation.take_profit,
+                            horizon_days=20 if str(res.horizon) != "short" else 10,
+                            feature_snapshot=ml_p.get("feature_snapshot") or {},
+                        )
+                        await ledger_sess.commit()
             _AGENT_JOBS[job_id]["stage"] = "completed"
             _AGENT_JOBS[job_id]["progress_pct"] = 100
             _AGENT_JOBS[job_id]["status"] = "COMPLETED"
-            _AGENT_JOBS[job_id]["result"] = res.model_dump(mode="json")
+            _AGENT_JOBS[job_id]["result"] = serialized
         except Exception as exc:
             logger.warning("Async agent job %s failed: %s", job_id, exc)
             _AGENT_JOBS[job_id]["status"] = "FAILED"
@@ -124,8 +209,13 @@ async def analyze_with_agents(
     session: DbSession,
 ) -> SuccessResponse[MultiAgentAnalysisResponse]:
     """Run Phases 9-11 LangGraph multi-agent research, DecisionEngine, and RiskEngine."""
+    cached = _get_cached_analysis(payload)
+    if cached is not None:
+        return success_response(MultiAgentAnalysisResponse.model_validate(cached))
+
     runner = MultiAgentGraphRunner(market_data=market_data)
     result = await runner.run(payload)
+    _store_cached_analysis(payload, result.model_dump(mode="json"))
 
     try:
         repo = AgentRepository(session)

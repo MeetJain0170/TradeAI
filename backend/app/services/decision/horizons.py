@@ -33,6 +33,7 @@ class HorizonProfile:
     label: str
     holding_period: str
     valid_days: int
+    entry_band_pct: float
     stop_atr_mult: float
     target1_atr_mult: float
     target2_atr_mult: float
@@ -48,9 +49,10 @@ HORIZON_PROFILES: dict[TradeHorizon, HorizonProfile] = {
         label="Intraday",
         holding_period="Same trading day",
         valid_days=0,
-        stop_atr_mult=0.9,
-        target1_atr_mult=1.6,
-        target2_atr_mult=2.5,
+        entry_band_pct=0.0025,
+        stop_atr_mult=0.40,
+        target1_atr_mult=0.75,
+        target2_atr_mult=1.20,
         w_technical=0.75,
         w_fundamental=0.0,
         w_forecast=0.10,
@@ -61,9 +63,10 @@ HORIZON_PROFILES: dict[TradeHorizon, HorizonProfile] = {
         label="Short term (1–4 weeks)",
         holding_period="1–4 weeks",
         valid_days=14,
-        stop_atr_mult=1.5,
-        target1_atr_mult=2.6,
-        target2_atr_mult=4.0,
+        entry_band_pct=0.0075,
+        stop_atr_mult=1.35,
+        target1_atr_mult=2.40,
+        target2_atr_mult=3.80,
         w_technical=0.50,
         w_fundamental=0.10,
         w_forecast=0.20,
@@ -74,9 +77,10 @@ HORIZON_PROFILES: dict[TradeHorizon, HorizonProfile] = {
         label="Medium term (1–6 months)",
         holding_period="1–6 months",
         valid_days=30,
-        stop_atr_mult=2.0,
-        target1_atr_mult=3.5,
-        target2_atr_mult=5.5,
+        entry_band_pct=0.0150,
+        stop_atr_mult=2.40,
+        target1_atr_mult=4.40,
+        target2_atr_mult=6.80,
         w_technical=0.35,
         w_fundamental=0.35,
         w_forecast=0.20,
@@ -87,9 +91,10 @@ HORIZON_PROFILES: dict[TradeHorizon, HorizonProfile] = {
         label="Long term (6–12+ months)",
         holding_period="6–12+ months",
         valid_days=90,
-        stop_atr_mult=2.8,
-        target1_atr_mult=5.0,
-        target2_atr_mult=8.0,
+        entry_band_pct=0.0280,
+        stop_atr_mult=4.20,
+        target1_atr_mult=8.20,
+        target2_atr_mult=13.50,
         w_technical=0.20,
         w_fundamental=0.60,
         w_forecast=0.10,
@@ -107,11 +112,56 @@ class CalibrationLookup:
     scope: str = "uncalibrated"
 
 
-def _currency_for(symbol: str) -> str:
+_CURRENCY_CODE_MAP: dict[str, str] = {
+    "INR": "₹",
+    "USD": "$",
+    "EUR": "€",
+    "JPY": "¥",
+    "CAD": "C$",
+    "GBP": "£",
+    "GBp": "£",
+    "HKD": "HK$",
+    "CHF": "CHF ",
+    "AUD": "A$",
+    "SGD": "S$",
+    "KRW": "₩",
+}
+
+
+def currency_symbol_for(symbol: str, reported_currency: str | None = None) -> str:
+    """Resolve the native currency symbol for any global equity ticker."""
+    if reported_currency:
+        code = reported_currency.strip()
+        if code in _CURRENCY_CODE_MAP:
+            return _CURRENCY_CODE_MAP[code]
+        if code.upper() in _CURRENCY_CODE_MAP:
+            return _CURRENCY_CODE_MAP[code.upper()]
     upper = symbol.strip().upper()
     if upper.endswith((".NS", ".BO")):
         return "₹"
+    if upper.endswith((".AS", ".DE", ".PA", ".MI", ".MC", ".BR", ".HE", ".VI", ".LS")):
+        return "€"
+    if upper.endswith((".T", ".JP")):
+        return "¥"
+    if upper.endswith((".TO", ".V")):
+        return "C$"
+    if upper.endswith((".L", ".LON")):
+        return "£"
+    if upper.endswith(".HK"):
+        return "HK$"
+    if upper.endswith(".SW"):
+        return "CHF "
+    if upper.endswith(".AX"):
+        return "A$"
+    if upper.endswith(".SI"):
+        return "S$"
+    if upper.endswith((".KS", ".KQ")):
+        return "₩"
     return "$"
+
+
+def _currency_for(symbol: str, reported_currency: str | None = None) -> str:
+    return currency_symbol_for(symbol, reported_currency)
 
 
 def _fmt_price(value: float | None, currency: str) -> str:
@@ -201,12 +251,16 @@ def build_trade_plan(
     evidence_gate: EvidenceGateResult | None = None,
     calibrations: Mapping[TradeHorizon, CalibrationLookup] | None = None,
     horizons: list[TradeHorizon] | None = None,
+    risk_approved_action: str | None = None,
 ) -> TradePlan:
     """Build deterministic, plain-English recommendations for each requested horizon."""
     now = datetime.now(UTC)
     snap = dict(market_snapshot or {})
     fund = dict(fundamentals or {})
-    currency = _currency_for(symbol)
+    currency = _currency_for(
+        symbol,
+        str(fund.get("currency")) if fund.get("currency") else None,
+    )
     ev_quality, ev_summary = _evidence_band(evidence_gate)
     requested: list[TradeHorizon] = horizons or [
         "intraday",
@@ -269,45 +323,89 @@ def build_trade_plan(
             plain_english=conf_text,
         )
 
-        # Price levels from ATR multiples (single canonical risk sizing approach)
+        # Price levels scaled by horizon volatility + structural anchors
         entry_zone: list[float] = []
         stop_loss: float | None = None
         target_1: float | None = None
         target_2: float | None = None
         rr_ratio: float | None = None
+        pricing_basis = ""
 
         if current_price is not None and current_price > 0:
             atr = _estimate_atr(current_price, snap)
+            support_list = [float(x) for x in (snap.get("support") or []) if isinstance(x, (int, float)) and float(x) > 0]
+            resist_list = [float(x) for x in (snap.get("resistance") or []) if isinstance(x, (int, float)) and float(x) > 0]
+            ma200 = _as_float(snap.get("ma200") or (snap.get("indicators") or {}).get("sma_200"))
+            vwap_val = _as_float(snap.get("vwap") or (snap.get("indicators") or {}).get("vwap"))
+
             is_bearish = score <= -0.22
+            band_pct = profile.entry_band_pct
+            anchor_px = current_price
+            if hz == "intraday" and vwap_val is not None and abs(vwap_val - current_price) / current_price <= 0.015:
+                anchor_px = (current_price + vwap_val) / 2.0
+
+            entry_zone = [
+                round(anchor_px * (1.0 - band_pct), 2),
+                round(anchor_px * (1.0 + band_pct), 2),
+            ]
+
+            growth_boost = 1.0
+            if hz == "long_term" and rev_growth is not None and rev_growth > 0.08:
+                growth_boost = min(1.35, 1.0 + rev_growth * 0.6)
+
             if is_bearish:
-                entry_zone = [
-                    round(current_price * 0.995, 2),
-                    round(current_price * 1.005, 2),
-                ]
                 stop_loss = round(current_price + atr * profile.stop_atr_mult, 2)
-                target_1 = round(max(0.01, current_price - atr * profile.target1_atr_mult), 2)
-                target_2 = round(max(0.01, current_price - atr * profile.target2_atr_mult), 2)
+                target_1 = round(max(0.01, current_price - atr * profile.target1_atr_mult * growth_boost), 2)
+                target_2 = round(max(0.01, current_price - atr * profile.target2_atr_mult * growth_boost), 2)
                 risk = max(0.001, stop_loss - current_price)
                 reward = max(0.0, current_price - target_1)
             else:
-                entry_zone = [
-                    round(current_price * 0.992, 2),
-                    round(current_price * 1.008, 2),
-                ]
-                stop_loss = round(max(0.01, current_price - atr * profile.stop_atr_mult), 2)
-                target_1 = round(current_price + atr * profile.target1_atr_mult, 2)
-                target_2 = round(current_price + atr * profile.target2_atr_mult, 2)
+                raw_sl = max(0.01, current_price - atr * profile.stop_atr_mult)
+                # Snap swing/positional stop-loss near structural support if within reasonable band
+                if hz in ("swing", "positional") and support_list:
+                    near_sup = max((s for s in support_list if s < current_price * 0.99), default=None)
+                    if near_sup is not None and 0.85 * raw_sl <= near_sup <= current_price * 0.985:
+                        raw_sl = min(raw_sl, near_sup * 0.992)
+                elif hz == "long_term" and ma200 is not None and 0.78 * current_price <= ma200 <= current_price * 0.96:
+                    raw_sl = min(raw_sl, ma200 * 0.97)
+
+                raw_t1 = current_price + atr * profile.target1_atr_mult * growth_boost
+                if hz in ("swing", "positional") and resist_list:
+                    near_res = min((r for r in resist_list if r > current_price * 1.02), default=None)
+                    if near_res is not None and near_res >= current_price + (current_price - raw_sl) * 1.55:
+                        raw_t1 = max(raw_t1, near_res)
+
+                stop_loss = round(max(0.01, raw_sl), 2)
                 risk = max(0.001, current_price - stop_loss)
+                # Ensure snapping SL to structural support never collapses R:R below the safety floor
+                raw_t1 = max(raw_t1, current_price + risk * (MIN_PLAN_RISK_REWARD + 0.05))
+                target_1 = round(raw_t1, 2)
+                target_2 = round(
+                    max(
+                        current_price + atr * profile.target2_atr_mult * growth_boost,
+                        target_1 + risk * 0.75,
+                    ),
+                    2,
+                )
                 reward = max(0.0, target_1 - current_price)
             rr_ratio = round(reward / risk, 2)
+
+            if hz == "intraday":
+                pricing_basis = f"Sized to intraday volatility (0.40x–1.20x daily ATR {_fmt_price(atr, currency)}) & tight ±0.25% entry."
+            elif hz == "swing":
+                pricing_basis = f"Sized to 1–4 week swing ATR ({_fmt_price(atr, currency)}) and nearby support/resistance."
+            elif hz == "positional":
+                pricing_basis = f"Sized to 1–6 month trend ATR ({_fmt_price(atr, currency)}) and 50-DMA structure."
+            else:
+                pricing_basis = f"Sized to 6–12+ month structural volatility, 200-DMA floor, and fundamental growth ({(rev_growth or 0) * 100:+.1f}%)."
 
         # Determine raw directional action before safety downgrades
         raw_action: TradeAction
         if current_price is None or current_price <= 0:
             raw_action = "AVOID"
-        elif score >= 0.25:
+        elif score >= 0.22:
             raw_action = "BUY"
-        elif score <= -0.25:
+        elif score <= -0.18:
             raw_action = "SELL"
         else:
             raw_action = "HOLD"
@@ -315,6 +413,11 @@ def build_trade_plan(
         downgrade_reason: str | None = None
         final_action: TradeAction = raw_action
         short_sell_only = False
+        size_scale = 1.0
+
+        # Keep Trade Command Plan aligned with the canonical RiskEngine decision when RiskEngine
+        # has explicitly approved a directional trade, scaling size rather than contradicting it.
+        risk_synced = risk_approved_action in ("BUY", "SELL") and risk_approved_action == raw_action
 
         if raw_action in ("BUY", "SELL"):
             if rr_ratio is None or rr_ratio < MIN_PLAN_RISK_REWARD:
@@ -324,15 +427,21 @@ def build_trade_plan(
                     f"{MIN_PLAN_RISK_REWARD:.1f}x safety floor, so we prefer waiting."
                 )
             elif band in ("LOW", "UNMEASURED"):
-                final_action = "HOLD" if raw_action == "BUY" else "AVOID"
-                downgrade_reason = (
-                    "Historical confidence is too low or unmeasured to approve a fresh trade."
-                )
+                if risk_synced:
+                    size_scale *= 0.65
+                else:
+                    final_action = "HOLD" if raw_action == "BUY" else "AVOID"
+                    downgrade_reason = (
+                        "Historical confidence is too low or unmeasured to approve a fresh trade."
+                    )
             elif ev_quality == "WEAK" and profile.horizon != "intraday":
-                final_action = "HOLD" if raw_action == "BUY" else "AVOID"
-                downgrade_reason = (
-                    "Verified company news and filings are currently weak, so we wait rather than chase."
-                )
+                if risk_synced:
+                    size_scale *= 0.50
+                else:
+                    final_action = "HOLD" if raw_action == "BUY" else "AVOID"
+                    downgrade_reason = (
+                        "Verified company news and filings are currently weak, so we wait rather than chase."
+                    )
 
         if final_action == "SELL" and profile.horizon == "intraday":
             short_sell_only = True
@@ -342,7 +451,7 @@ def build_trade_plan(
         if final_action == "BUY" or (final_action == "SELL" and short_sell_only):
             conf_factor = (effective_pct or 55.0) / 100.0
             base = 0.04 if profile.horizon == "intraday" else 0.07
-            max_pos = round(min(MAX_SINGLE_POSITION_PCT, max(0.02, base * conf_factor)), 3)
+            max_pos = round(min(MAX_SINGLE_POSITION_PCT, max(0.015, base * conf_factor * size_scale)), 3)
 
         # Separate plain-English guidance for owners vs non-owners
         stop_s = _fmt_price(stop_loss, currency)
@@ -361,11 +470,11 @@ def build_trade_plan(
                     f"stop-loss {stop_s}, target {t1_s}."
                 )
             else:
-                if_you_own = "Consider exiting or reducing your position to protect capital."
-                if_you_dont = "Avoid buying right now; wait for the downtrend to stabilize."
+                if_you_own = "SELL / EXIT: Trend is bearish across momentum & structure — exit or tighten stop to protect capital."
+                if_you_dont = "NOT BUY: Downtrend is active — do not buy until price reclaims key moving averages."
         elif final_action == "AVOID":
-            if_you_own = f"Review your risk closely; consider tightening your stop near {stop_s}."
-            if_you_dont = "Stay away for now until price action and verified evidence improve."
+            if_you_own = f"SELL / REDUCE RISK: Weak setup — consider exiting or tightening your stop near {stop_s}."
+            if_you_dont = "NOT BUY: Stay away for now until price action and verified evidence improve."
         else:  # HOLD
             if_you_own = (
                 f"Keep holding for now. Exit if the price closes below {stop_s}."
@@ -432,6 +541,7 @@ def build_trade_plan(
             risk_reward_ratio=rr_ratio,
             max_position_pct=max_pos,
             valid_until=_valid_until_text(profile, now),
+            pricing_basis=pricing_basis,
             downgrade_reason=downgrade_reason,
             score=score,
             confidence=confidence,

@@ -118,14 +118,21 @@ async def forecast_stock(
     return success_response(result)
 
 
+_TRADE_PLAN_CACHE_TTL = 300.0  # 5-minute TTL for deterministic Command Center trade plans
+_TRADE_PLAN_CACHE: dict[tuple[str, tuple[str, ...]], tuple[float, dict[str, Any]]] = {}
+
+
 @router.get("/{symbol}/trade-plan")
 async def get_symbol_trade_plan(
     symbol: str,
     _user: AutomationOrActiveUserDep,
     market_data: MarketDataServiceDep,
     horizons: str = "intraday,swing,positional,long_term",
+    force: bool = False,
 ) -> SuccessResponse[dict[str, Any]]:
     """Fast deterministic multi-horizon Trade Plan endpoint (no LLM wait)."""
+    import time
+
     from app.domain.schemas.trade_plan import TradeHorizon
     from app.services.calibration import compute_walk_forward_calibration
     from app.services.decision.horizons import build_trade_plan
@@ -143,11 +150,32 @@ async def get_symbol_trade_plan(
         if h.strip().lower() in allowed_hz
     ] or ["intraday", "swing", "positional", "long_term"]
 
-    quote_res, hist_res, fund_res = await asyncio.gather(
-        market_data.get_quote(clean),
-        market_data.get_history(clean, period="3y", interval="1d"),
+    cache_key = (clean, tuple(sorted(req_hz)))
+    now = time.monotonic()
+    if not force:
+        cached = _TRADE_PLAN_CACHE.get(cache_key)
+        if cached is not None and (now - cached[0]) < _TRADE_PLAN_CACHE_TTL:
+            return success_response(cached[1])
+
+    async def _load_market_seq() -> tuple[Any, Any]:
+        # Execute DB-backed MarketDataService calls sequentially so they never share
+        # one SQLAlchemy AsyncSession concurrently (which raises InvalidRequestError).
+        q_res: Any = None
+        h_res: Any = None
+        try:
+            q_res = await market_data.get_quote(clean)
+        except Exception as exc:
+            q_res = exc
+        try:
+            h_res = await market_data.get_history(clean, period="3y", interval="1d")
+        except Exception as exc:
+            h_res = exc
+        return q_res, h_res
+
+    (quote_res, hist_res), fund_res = await asyncio.gather(
+        _load_market_seq(),
         YahooFundamentalsProvider().get(clean),
-        return_exceptions=True,
+        return_exceptions=False,
     )
 
     closes: list[float] = []
@@ -155,8 +183,35 @@ async def get_symbol_trade_plan(
     price: float | None = None
     if not isinstance(quote_res, BaseException) and getattr(quote_res, "price", None) is not None:
         price = float(quote_res.price)
-    if not isinstance(hist_res, BaseException) and getattr(hist_res, "bars", None):
-        bars = hist_res.bars
+    bars = (
+        list(hist_res.bars)
+        if not isinstance(hist_res, BaseException) and getattr(hist_res, "bars", None)
+        else []
+    )
+    if len(bars) < 20:
+        # Direct Yahoo Finance fallback so Command Center never renders blank levels
+        try:
+            from app.domain.schemas.market_data import OHLCVBar
+            from external.yahoo_finance.client import YahooFinanceClient
+
+            raw_bars = await asyncio.to_thread(
+                YahooFinanceClient().fetch_history, clean, "2y", "1d"
+            )
+            if raw_bars:
+                bars = [
+                    OHLCVBar(
+                        timestamp=rb["timestamp"],
+                        open=rb["open"],
+                        high=rb["high"],
+                        low=rb["low"],
+                        close=rb["close"],
+                        volume=rb["volume"],
+                    )
+                    for rb in raw_bars
+                ]
+        except Exception:
+            pass
+    if bars:
         closes = [float(b.close) for b in bars]
         if price is None and closes:
             price = closes[-1]
@@ -183,7 +238,12 @@ async def get_symbol_trade_plan(
         calibrations=calibrations,
         horizons=req_hz,
     )
-    return success_response(plan.model_dump(mode="json"))
+    payload = plan.model_dump(mode="json")
+    _TRADE_PLAN_CACHE[cache_key] = (time.monotonic(), payload)
+    if len(_TRADE_PLAN_CACHE) > 256:
+        oldest = min(_TRADE_PLAN_CACHE, key=lambda k: _TRADE_PLAN_CACHE[k][0])
+        _TRADE_PLAN_CACHE.pop(oldest, None)
+    return success_response(payload)
 
 
 @router.post("/news", response_model=SuccessResponse[list[NewsArticle]])

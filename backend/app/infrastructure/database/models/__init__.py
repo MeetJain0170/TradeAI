@@ -6,6 +6,10 @@ from app.infrastructure.database.models.audit_log import AuditLog
 from app.infrastructure.database.models.base_model import BaseModel
 from app.infrastructure.database.models.document import DocumentRecord
 from app.infrastructure.database.models.market_data import MarketData
+from app.infrastructure.database.models.mlops import (
+    MLDriftSnapshot,
+    MLPredictionLedger,
+)
 from app.infrastructure.database.models.paper_trading import (
     PaperAccount,
     PaperOrder,
@@ -24,6 +28,8 @@ __all__ = [
     "Base",
     "BaseModel",
     "DocumentRecord",
+    "MLDriftSnapshot",
+    "MLPredictionLedger",
     "MarketData",
     "PaperAccount",
     "PaperOrder",

@@ -6,14 +6,17 @@ import {
   executePaperOrder,
   fetchPaperPortfolio,
   fetchPortfolioRiskStatus,
+  fetchPortfolioXRay,
   fetchTradeReflection,
   rejectTradeProposal,
   triggerEmergencyKillSwitch,
   type MultiAgentAnalysisResponse,
   type PaperPortfolioSnapshot,
   type PortfolioRiskStatus,
+  type PortfolioXRayResponse,
   type TradeReflectionResponse,
 } from "@/lib/api";
+import { currencySymbolFor } from "@/lib/currency";
 
 function fmtNum(val: number | null | undefined, symbol = "₹"): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -36,6 +39,7 @@ export default function PaperTradingTab({
   const [portfolio, setPortfolio] = useState<PaperPortfolioSnapshot | null>(null);
   const [reflection, setReflection] = useState<TradeReflectionResponse | null>(null);
   const [riskStatus, setRiskStatus] = useState<PortfolioRiskStatus | null>(null);
+  const [xray, setXray] = useState<PortfolioXRayResponse | null>(null);
   const [confirmKill, setConfirmKill] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,24 +53,22 @@ export default function PaperTradingTab({
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const curSym =
-    selectedSymbol.toUpperCase().endsWith(".NS") ||
-    selectedSymbol.toUpperCase().endsWith(".BO")
-      ? "₹"
-      : "$";
+  const curSym = currencySymbolFor(selectedSymbol);
 
   const loadPortfolio = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [data, refl, risk] = await Promise.all([
+      const [data, refl, risk, xr] = await Promise.all([
         fetchPaperPortfolio(),
         fetchTradeReflection().catch(() => null),
         fetchPortfolioRiskStatus().catch(() => null),
+        fetchPortfolioXRay().catch(() => null),
       ]);
       setPortfolio(data);
       setReflection(refl);
       setRiskStatus(risk);
+      setXray(xr);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load paper portfolio.");
     } finally {
@@ -228,6 +230,153 @@ export default function PaperTradingTab({
         </div>
       </div>
 
+      {/* Portfolio Risk & Concentration X-Ray */}
+      {xray && (
+        <div className="tr-surface p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[15px] font-semibold tracking-[-0.02em]">
+                Portfolio Risk &amp; Concentration X-Ray
+              </h3>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                Live sector weights, multi-currency exposure, diversification health, and stop-loss / target proximity checks.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span
+                className="rounded-lg px-2.5 py-1 font-mono text-xs font-bold"
+                style={{
+                  backgroundColor:
+                    xray.health_grade === "A" || xray.health_grade === "B"
+                      ? "var(--positive-soft)"
+                      : xray.health_grade === "C"
+                        ? "var(--caution-soft)"
+                        : "var(--negative-soft)",
+                  color:
+                    xray.health_grade === "A" || xray.health_grade === "B"
+                      ? "var(--positive-ink)"
+                      : xray.health_grade === "C"
+                        ? "var(--caution-ink)"
+                        : "var(--negative-ink)",
+                }}
+              >
+                Health Grade {xray.health_grade} · {xray.diversification_score}/100
+              </span>
+              <span
+                className="rounded-lg px-2.5 py-1 font-mono text-xs"
+                style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-secondary)" }}
+              >
+                Cash {xray.cash_pct.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+
+          {xray.positions_count === 0 ? (
+            <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+              No open paper positions yet — execute a paper trade to inspect sector concentration, currency exposure, and stop-loss alerts.
+            </p>
+          ) : (
+            <div className="grid gap-4 lg:grid-cols-2">
+              {/* Sector & Currency Exposure */}
+              <div className="tr-glass-tile space-y-3 p-4">
+                <span className="tr-micro-label">Sector Exposure</span>
+                <div className="space-y-2">
+                  {xray.sector_exposure.slice(0, 5).map((s) => (
+                    <div key={s.sector} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="truncate font-medium">{s.sector}</span>
+                        <span className="font-mono tr-tabular" style={{ color: "var(--text-secondary)" }}>
+                          {s.weight_pct.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--glass-bg)" }}>
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.min(100, s.weight_pct)}%`,
+                            backgroundColor: s.weight_pct >= 45 ? "var(--negative)" : "var(--accent-primary)",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {xray.currency_exposure.length > 0 && (() => {
+                  // Largest-remainder rounding guarantees integer badges always sum to exactly 100%
+                  const exact = xray.currency_exposure.map((c) => c.weight_pct);
+                  const floors = exact.map((v) => Math.floor(v));
+                  let rem = Math.max(0, 100 - floors.reduce((a, b) => a + b, 0));
+                  const order = exact
+                    .map((v, i) => ({ i, frac: v - Math.floor(v) }))
+                    .sort((a, b) => b.frac - a.frac);
+                  for (const item of order) {
+                    if (rem <= 0) break;
+                    floors[item.i] += 1;
+                    rem -= 1;
+                  }
+                  return (
+                    <div className="flex flex-wrap items-center gap-1.5 border-t pt-2.5" style={{ borderColor: "var(--glass-border)" }}>
+                      <span className="tr-micro-label mr-1">Currency Split</span>
+                      {xray.currency_exposure.map((c, idx) => (
+                        <span
+                          key={c.currency}
+                          className="rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold"
+                          style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-primary)" }}
+                          title={`${c.weight_pct.toFixed(1)}%`}
+                        >
+                          {c.currency} {floors[idx]}%
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Risk & Proximity Alerts */}
+              <div className="tr-glass-tile space-y-2.5 p-4">
+                <span className="tr-micro-label">Live Concentration &amp; Stop/Target Alerts</span>
+                {xray.alerts.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--positive-ink)" }}>
+                    Portfolio risk looks well balanced — no concentration breaches or imminent stop-loss alerts.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {xray.alerts.slice(0, 5).map((al, idx) => (
+                      <div
+                        key={`${al.symbol}-${idx}`}
+                        className="rounded-lg border px-3 py-2 text-xs"
+                        style={{
+                          borderColor:
+                            al.severity === "HIGH"
+                              ? "var(--negative)"
+                              : al.severity === "MEDIUM"
+                                ? "var(--caution)"
+                                : "var(--glass-border)",
+                          backgroundColor:
+                            al.severity === "HIGH"
+                              ? "var(--negative-soft)"
+                              : al.severity === "MEDIUM"
+                                ? "var(--caution-soft)"
+                                : "var(--glass-bg)",
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span>{al.title}</span>
+                          <span className="font-mono text-[10px]">{al.symbol}</span>
+                        </div>
+                        <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                          {al.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {error && (
         <div
           className="rounded-lg border px-4 py-2.5 text-xs"
@@ -258,7 +407,7 @@ export default function PaperTradingTab({
         <div className="tr-surface p-5 space-y-4 xl:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-editorial text-lg font-semibold">
+              <h2 className="tr-section-title">
                 Paper Order Ticket · {selectedSymbol}
               </h2>
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
@@ -369,7 +518,7 @@ export default function PaperTradingTab({
 
         <div className="tr-surface p-5 xl:col-span-7">
           <div className="flex items-center justify-between">
-            <h2 className="font-editorial text-lg font-semibold">
+            <h2 className="tr-section-title">
               Open Positions ({portfolio?.positions.length ?? 0})
             </h2>
             <button
@@ -455,7 +604,7 @@ export default function PaperTradingTab({
       {/* Pending HITL Proposals */}
       {(portfolio?.pending_proposals.length ?? 0) > 0 && (
         <div className="tr-surface p-5">
-          <h3 className="font-editorial text-lg font-semibold" style={{ color: "var(--caution-ink)" }}>
+          <h3 className="tr-section-title" style={{ color: "var(--caution-ink)" }}>
             Pending Human Approvals ({portfolio?.pending_proposals.length})
           </h3>
           <div className="mt-3 divide-y" style={{ borderColor: "var(--border-subtle)" }}>
@@ -503,7 +652,7 @@ export default function PaperTradingTab({
         {reflection && (
           <div className="tr-surface p-5">
             <div className="flex items-center justify-between">
-              <h3 className="font-editorial text-lg font-semibold">
+              <h3 className="tr-section-title">
                 Personal Trade Memory &amp; Reflection
               </h3>
               <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>
@@ -527,7 +676,7 @@ export default function PaperTradingTab({
         {riskStatus && (
           <div className="tr-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-editorial text-lg font-semibold">
+              <h3 className="tr-section-title">
                 Risk Guard &amp; Broker Adapters
               </h3>
               <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>
@@ -605,7 +754,7 @@ export default function PaperTradingTab({
 
       {/* Persistent Trade History */}
       <div className="tr-surface p-5">
-        <h3 className="font-editorial text-lg font-semibold">
+        <h3 className="tr-section-title">
           Trade History ({portfolio?.orders.length ?? 0})
         </h3>
         {(portfolio?.orders.length ?? 0) === 0 ? (

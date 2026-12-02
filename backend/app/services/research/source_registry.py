@@ -53,6 +53,12 @@ SOURCE_POLICIES: tuple[SourcePolicy, ...] = (
     SourcePolicy("FCA", ("fca.org.uk",), 0, 1.00, ("UK",), True, "primary"),
     SourcePolicy("LSE", ("londonstockexchange.com",), 0, 1.00, ("UK",), True, "primary"),
     SourcePolicy("JPX", ("jpx.co.jp",), 0, 1.00, ("JP",), True, "primary"),
+    SourcePolicy("EDINET", ("disclosure2.edinet-fsa.go.jp",), 0, 1.00, ("JP",), True, "primary"),
+    SourcePolicy("ESMA", ("esma.europa.eu",), 0, 1.00, ("EU",), True, "primary"),
+    SourcePolicy("Euronext", ("euronext.com",), 0, 1.00, ("EU",), True, "primary"),
+    SourcePolicy("BaFin", ("bafin.de",), 0, 1.00, ("EU",), True, "primary"),
+    SourcePolicy("SEDAR+", ("sedarplus.ca",), 0, 1.00, ("CA",), True, "primary"),
+    SourcePolicy("TSX", ("tsx.com", "tmx.com"), 0, 1.00, ("CA",), True, "primary"),
 )
 
 DISCOVERY_DOMAINS = {"news.google.com", "google.com"}
@@ -113,6 +119,14 @@ def region_for_symbol(symbol: str) -> str:
         return "UK"
     if symbol.endswith((".T", ".JP")):
         return "JP"
+    if symbol.endswith((".AS", ".DE", ".PA", ".MI", ".MC", ".SW", ".BR", ".HE", ".ST")):
+        return "EU"
+    if symbol.endswith((".TO", ".V")):
+        return "CA"
+    if symbol.endswith(".HK"):
+        return "HK"
+    if symbol.endswith(".AX"):
+        return "AU"
     return "US" if "." not in symbol else "GLOBAL"
 
 

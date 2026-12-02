@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { runStrategyBacktest, type BacktestResponse } from "@/lib/api";
 
 const STRATEGIES = [
@@ -8,37 +8,82 @@ const STRATEGIES = [
     id: "trend_momentum" as const,
     label: "Trend Momentum (SMA20/50 + RSI)",
     summary:
-      "Trend-following strategy that buys established uptrends and rides sustained institutional momentum.",
-    entryRule: "20-day SMA crosses or holds above 50-day SMA, with RSI(14) in the healthy 50–70 zone.",
-    exitRule: "Exits on ATR-based Stop-Loss, Profit Target, or when price closes below the 50-day SMA.",
-    bestFor: "Trending bull markets & high-relative-strength leaders.",
+      "Follows stocks that are already moving higher — buys when short-term momentum beats the medium-term trend, and rides the wave until it weakens.",
+    entryRule: "Buys when the 20-day average price climbs above the 50-day average and buying strength (RSI 50–70) is healthy, not overheated.",
+    exitRule: "Sells automatically if the price hits your profit target, drops to your stop-loss, or closes back below the 50-day average.",
+    bestFor: "Bullish trending markets & market leaders.",
   },
   {
     id: "breakout" as const,
     label: "20-Day Volume Breakout",
     summary:
-      "Breakout strategy that enters when price clears its 20-day high backed by unusually strong institutional volume.",
-    entryRule: "Close breaks above the prior 20-day high with Volume >= 1.3x its 20-day average.",
-    exitRule: "Exits on ATR Stop-Loss, Target Hit, or trailing momentum breakdown.",
-    bestFor: "Consolidation breakouts, earnings reactions & sector rotations.",
+      "Catches fresh breakouts — buys the moment a stock pushes above its highest price of the last 20 days with heavy trading volume behind it.",
+    entryRule: "Buys when price closes above its 20-day high AND trading volume is at least 1.3x higher than normal.",
+    exitRule: "Sells when the profit target is hit, stop-loss triggers, or momentum fades.",
+    bestFor: "Stocks breaking out of sideways consolidation or after strong earnings.",
   },
   {
     id: "rsi_swing" as const,
     label: "RSI Pullback Swing (>200-DMA)",
     summary:
-      "Dip-buying swing strategy that buys temporary pullbacks inside a healthy long-term uptrend.",
-    entryRule: "Price remains above its 200-day SMA (long-term uptrend) while RSI(14) dips below 38.",
-    exitRule: "Exits when RSI recovers, Profit Target is hit, or ATR Stop-Loss triggers.",
-    bestFor: "Orderly pullbacks in quality compounders.",
+      "Buys temporary dips inside a healthy long-term uptrend — ideal for catching rebounds on strong companies after a short sell-off.",
+    entryRule: "Buys when the stock is still above its 200-day long-term average, but short-term RSI dips below 38 (temporarily oversold).",
+    exitRule: "Sells once the stock rebounds to your profit target or if it drops past your stop-loss.",
+    bestFor: "Buying quality stocks on temporary pullbacks.",
   },
   {
     id: "mean_reversion" as const,
     label: "Bollinger + RSI Mean Reversion",
     summary:
-      "Counter-trend bounce strategy that buys statistical oversold extremes and exits on reversion to the mean.",
-    entryRule: "Price touches or pierces the lower 20-day Bollinger Band (-2σ) with oversold RSI (<35).",
-    exitRule: "Exits at the 20-day middle Bollinger Band, Target Hit, or hard ATR Stop-Loss.",
-    bestFor: "Range-bound or sideways consolidating stocks.",
+      "Buys sharp, unusual price drops expecting the stock to snap back toward its normal 20-day average price.",
+    entryRule: "Buys when price drops below its lower Bollinger Band (an unusually steep dip) and RSI is oversold (<35).",
+    exitRule: "Sells once price bounces back to its 20-day average, hits target, or triggers stop-loss.",
+    bestFor: "Sideways or range-bound stocks that swing up and down.",
+  },
+  {
+    id: "supertrend_adx" as const,
+    label: "SuperTrend (10,3) + ADX Trend Filter",
+    summary:
+      "Popular Upstox/NSE institutional momentum system — uses ATR-trailing SuperTrend filtered by Wilder's ADX (>22) to ride real trends and ignore choppy sideways noise.",
+    entryRule: "Buys when SuperTrend is bullish, price is above 50-DMA, and ADX-14 >= 22 confirms genuine trend strength.",
+    exitRule: "Exits automatically if SuperTrend flips bearish, stop-loss triggers, or target is hit.",
+    bestFor: "Strong trending NSE & US stocks with clean directional momentum.",
+  },
+  {
+    id: "bollinger_squeeze" as const,
+    label: "Bollinger / TTM Volatility Squeeze",
+    summary:
+      "Based on John Bollinger's Squeeze principle — detects tight volatility compression followed by an explosive upper-band breakout on volume.",
+    entryRule: "Buys when 20-day Bollinger Bandwidth compresses into its bottom 35% range and price breaks out above the upper band on >=1.1x volume.",
+    exitRule: "Exits on ATR profit target or protective stop-loss.",
+    bestFor: "Coiled bases & consolidation breakouts before major trend legs.",
+  },
+  {
+    id: "donchian_turtle" as const,
+    label: "Turtle Trading (20/10 Donchian Channel)",
+    summary:
+      "Classic Richard Dennis & William Eckhardt Turtle trend-following system — buys 20-day channel breakouts and trails stops using 10-day lows.",
+    entryRule: "Buys when price breaks above its 20-day Donchian high while trending above 50-DMA.",
+    exitRule: "Trails out when price breaks below its 10-day Donchian low, hits ATR stop-loss, or reaches profit target.",
+    bestFor: "Multi-week trend runs and breakout leaders.",
+  },
+  {
+    id: "macd_zero_cross" as const,
+    label: "MACD Crossover + 200-DMA Trend Filter",
+    summary:
+      "Gerald Appel's momentum crossover filtered by the 200-day moving average so you only take bullish MACD shifts inside primary uptrends.",
+    entryRule: "Buys when the MACD line crosses above the Signal line while price holds above its 200-DMA.",
+    exitRule: "Exits on bearish MACD cross, stop-loss, or profit target.",
+    bestFor: "Positional swing trades aligned with the primary market tide.",
+  },
+  {
+    id: "vwap_pullback" as const,
+    label: "Institutional Rolling-VWAP Pullback",
+    summary:
+      "Based on Brian Shannon's Anchored VWAP methodology — enters when an uptrending stock pulls back to institutional average cost (rising 20-day VWAP) and holds.",
+    entryRule: "Buys when price pulls back to a rising 20-day VWAP inside an uptrend (>50-DMA) with calm RSI (40–62).",
+    exitRule: "Exits at ATR profit target or protective stop-loss.",
+    bestFor: "High-reward pullbacks in institutional growth leaders.",
   },
 ];
 
@@ -105,14 +150,33 @@ function EquityCurveSvg({
   );
 }
 
+type BacktestStrategyId = (typeof STRATEGIES)[number]["id"];
+
 export default function BacktestTab({ symbol }: { symbol: string }) {
-  const [strategy, setStrategy] = useState<
-    "trend_momentum" | "mean_reversion" | "breakout" | "rsi_swing"
-  >("trend_momentum");
+  const [strategy, setStrategy] = useState<BacktestStrategyId>("trend_momentum");
+  const [strategyOpen, setStrategyOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement | null>(null);
   const [period, setPeriod] = useState<"1y" | "2y" | "3y">("3y");
   const [result, setResult] = useState<BacktestResponse | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setStrategyOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setStrategyOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const activeStrategy = STRATEGIES.find((s) => s.id === strategy) ?? STRATEGIES[0];
 
@@ -140,39 +204,104 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
     <section className="tr-surface p-6 space-y-6 tr-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-editorial text-xl font-semibold">
+          <h2 className="tr-section-title">
             Strategy Backtester · {symbol}
           </h2>
-          <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-            Replays historical daily candles with 50 bps round-trip costs (15 bps brokerage + 10 bps slippage each side) to test if a rule beats Buy &amp; Hold before risking capital.
+          <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+            Tests how this trading rule would have performed on past daily prices (including ~0.5% total fees &amp; slippage per trade) compared to simply buying and holding.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={strategy}
-            onChange={(e) => setStrategy(e.target.value as typeof strategy)}
-            className="tr-input px-3 py-2 text-xs"
-          >
-            {STRATEGIES.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <div ref={dropdownRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setStrategyOpen((o) => !o)}
+              aria-haspopup="listbox"
+              aria-expanded={strategyOpen}
+              className="tr-input tr-press flex min-w-[260px] items-center justify-between gap-3 px-3.5 py-2 text-xs font-semibold"
+              style={{
+                borderColor: strategyOpen ? "var(--accent-primary)" : "var(--glass-border)",
+                boxShadow: strategyOpen ? "0 0 0 3px var(--accent-soft)" : "none",
+              }}
+            >
+              <span>{activeStrategy.label}</span>
+              <svg
+                className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${strategyOpen ? "rotate-180" : ""}`}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+
+            {strategyOpen && (
+              <div
+                role="listbox"
+                className="tr-fade-in absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border p-1.5"
+                style={{
+                  backgroundColor: "var(--bg-canvas)",
+                  borderColor: "var(--border-strong)",
+                  boxShadow: "var(--glass-shadow)",
+                }}
+              >
+                {STRATEGIES.map((s) => {
+                  const active = s.id === strategy;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        setStrategy(s.id);
+                        setStrategyOpen(false);
+                      }}
+                      className="tr-press flex w-full flex-col rounded-xl px-3 py-2.5 text-left transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                        color: active ? "var(--text-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="text-xs font-semibold"
+                          style={{ color: active ? "var(--accent-primary)" : "var(--text-primary)" }}
+                        >
+                          {s.label}
+                        </span>
+                        {active && (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: "var(--accent-primary)" }}
+                          />
+                        )}
+                      </div>
+                      <span className="mt-0.5 text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                        {s.bestFor}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <div
-            className="inline-flex rounded-lg border p-0.5"
-            style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-subtle)" }}
+            className="inline-flex rounded-xl border p-0.5"
+            style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
           >
             {(["1y", "2y", "3y"] as const).map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => setPeriod(p)}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium uppercase"
+                className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold uppercase"
                 style={{
-                  backgroundColor: period === p ? "var(--bg-surface)" : "transparent",
-                  color: period === p ? "var(--text-primary)" : "var(--text-secondary)",
+                  backgroundColor: period === p ? "var(--accent-soft)" : "transparent",
+                  color: period === p ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
               >
                 {p}
@@ -192,25 +321,19 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
       </div>
 
       {/* Explicit Strategy Playbook Explanation */}
-      <div
-        className="rounded-xl border p-4"
-        style={{
-          backgroundColor: "var(--bg-elevated)",
-          borderColor: "var(--border-subtle)",
-        }}
-      >
+      <div className="tr-glass-tile p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+          <span className="text-xs font-semibold" style={{ color: "var(--accent-primary)" }}>
             Selected Rulebook: {activeStrategy.label}
           </span>
-          <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+          <span className="text-xs" style={{ color: "var(--text-muted)" }}>
             Best for: {activeStrategy.bestFor}
           </span>
         </div>
-        <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--text-primary)" }}>
+        <p className="mt-1.5 text-[13.5px] leading-[1.6]" style={{ color: "var(--text-primary)" }}>
           {activeStrategy.summary}
         </p>
-        <div className="mt-3 grid gap-3 text-xs md:grid-cols-2">
+        <div className="mt-3 grid gap-3 text-[13px] md:grid-cols-2">
           <div>
             <span className="font-semibold" style={{ color: "var(--positive-ink)" }}>
               Entry Trigger:{" "}
@@ -241,6 +364,53 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
 
       {result && (
         <div className="space-y-5">
+          {/* Plain-English Money Verdict */}
+          {(() => {
+            const startCap = 100_000;
+            const stratEnd = Math.round(startCap * (1 + result.total_return_pct / 100));
+            const bhEnd = Math.round(startCap * (1 + result.benchmark_return_pct / 100));
+            const beatBenchmark = result.total_return_pct >= result.benchmark_return_pct;
+            const diff = Math.abs(result.total_return_pct - result.benchmark_return_pct).toFixed(1);
+            return (
+              <div
+                className="tr-glass-tile border-l-2 p-4"
+                style={{
+                  borderLeftColor: beatBenchmark ? "var(--bullish)" : "var(--cautious)",
+                }}
+              >
+                <div className="tr-micro-label" style={{ color: beatBenchmark ? "var(--positive-ink)" : "var(--caution-ink)" }}>
+                  Plain-English Verdict
+                </div>
+                <p className="mt-1 text-[13.5px] leading-[1.6]">
+                  If you started with{" "}
+                  <strong className="font-mono">
+                    {result.currency}
+                    {startCap.toLocaleString("en-IN")}
+                  </strong>{" "}
+                  over the last <strong className="uppercase">{period}</strong>, following{" "}
+                  <strong>{activeStrategy.label}</strong> would leave you with{" "}
+                  <strong className="font-mono" style={{ color: result.total_return_pct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}>
+                    {result.currency}
+                    {stratEnd.toLocaleString("en-IN")} ({result.total_return_pct >= 0 ? "+" : ""}
+                    {result.total_return_pct}%)
+                  </strong>{" "}
+                  after fees — compared to{" "}
+                  <strong className="font-mono">
+                    {result.currency}
+                    {bhEnd.toLocaleString("en-IN")} ({result.benchmark_return_pct >= 0 ? "+" : ""}
+                    {result.benchmark_return_pct}%)
+                  </strong>{" "}
+                  if you had simply bought and held.{" "}
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    {beatBenchmark
+                      ? `This strategy beat Buy & Hold by +${diff}%.`
+                      : `Simply buying and holding beat this strategy by ${diff}% (though the strategy avoided staying invested during drops).`}
+                  </span>
+                </p>
+              </div>
+            );
+          })()}
+
           <div
             className="grid grid-cols-1 gap-4 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
             style={{ borderColor: "var(--border-subtle)" }}
@@ -284,11 +454,9 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
               },
             ].map((m) => (
               <div key={m.label} className="pr-2">
-                <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                  {m.label}
-                </div>
+                <div className="tr-micro-label">{m.label}</div>
                 <div
-                  className="mt-1 font-mono text-base font-semibold tr-tabular"
+                  className="mt-1 font-mono text-lg font-semibold tr-tabular"
                   style={{ color: m.color }}
                 >
                   {m.val}
