@@ -427,15 +427,15 @@ class MultiAgentGraphRunner:
                     query=query,
                     symbol=symbol,
                     region=identity.region,
-                    top_k=18,
+                    top_k=12,
                     top_n=8,
                     horizon=horizon,
-                    rerank=True,
+                    rerank=False,
                 )
             )
             trace_stages.append(
                 RAGPipelineStage(
-                    stage="Qdrant Hybrid Search & BGE Rerank",
+                    stage="Qdrant Hybrid Search",
                     status="DONE" if resp.evidence else "EMPTY",
                     count=len(resp.evidence),
                     detail=f"Retrieved {len(resp.evidence)} candidate chunks",
@@ -620,6 +620,14 @@ class MultiAgentGraphRunner:
                             eff_cq_status = "SUBSTANTIVE"
                             eff_cq_score = max(eff_cq_score, 0.45)
                         eff_dr = max(dr, 0.25 if len(content_body) >= 65 else dr)
+                        # Never treat a bare publisher homepage (e.g. https://www.cnn.com) as a canonical article URL
+                        raw_canon = art.canonical_url or meta.get("canonical_url")
+                        if isinstance(raw_canon, str) and raw_canon:
+                            from urllib.parse import urlparse
+
+                            parsed_c = urlparse(raw_canon)
+                            if parsed_c.path.strip("/") == "" and not parsed_c.query:
+                                raw_canon = None
                         ev = Evidence(
                             document_id=art.id,
                             chunk_id=f"{art.id}:0",
@@ -628,7 +636,7 @@ class MultiAgentGraphRunner:
                             source=art.source,
                             source_url=art.source_url,
                             canonical_source=art.source,
-                            canonical_url=art.canonical_url or art.source_url,
+                            canonical_url=raw_canon or art.source_url,
                             symbol=symbol,
                             document_type=doc_type,
                             corpus_origin=CorpusOrigin.FRESH_NEWS,
@@ -671,8 +679,8 @@ class MultiAgentGraphRunner:
                                                 title=art.title[:500],
                                                 content=content_body,
                                                 source=art.source[:200],
-                                                source_url=art.canonical_url or art.source_url,
-                                                canonical_url=art.canonical_url or art.source_url,
+                                                source_url=art.source_url,
+                                                canonical_url=raw_canon or art.source_url,
                                                 symbol=symbol,
                                                 company=identity.canonical_name,
                                                 document_type=doc_type,

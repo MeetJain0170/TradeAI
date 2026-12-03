@@ -352,7 +352,18 @@ export default function EvidenceNewsTab({
             ) : (
               <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
                 {evidence.map((item, idx) => {
-                  const url = item.canonical_url || item.source_url;
+                  const isBareHomepage = (raw?: string | null) => {
+                    if (!raw) return true;
+                    try {
+                      const u = new URL(raw);
+                      return u.pathname.replace(/\/+$/, "") === "" && !u.search;
+                    } catch {
+                      return false;
+                    }
+                  };
+                  const url = !isBareHomepage(item.canonical_url)
+                    ? item.canonical_url
+                    : item.source_url || item.canonical_url;
                   const excerpt = shortSnippet(item.content || "", item.title || "");
                   return (
                     <article

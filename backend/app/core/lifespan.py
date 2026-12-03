@@ -84,8 +84,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             raise
         logger.warning(f"Redis connection check warning: {exc}")
 
-    # Non-blocking background warmup of BGE-M3 + reranker so first request is fast.
+    # Non-blocking background sync of HF artifacts (if missing) + BGE-M3 warmup.
     async def _warmup_rag() -> None:
+        with contextlib.suppress(Exception):
+            from app.ml.hf_sync import ensure_artifacts_from_hf
+
+            await asyncio.to_thread(ensure_artifacts_from_hf)
         with contextlib.suppress(Exception):
             from app.services.rag.runtime import get_rag_service
 

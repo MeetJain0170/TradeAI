@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchUserWatchlists, saveUserWatchlists } from "@/lib/api";
 
 export type WatchlistGroup = {
   id: string;
@@ -13,9 +14,9 @@ const LEGACY_STORAGE_KEY = "traderai_watchlist";
 
 const DEFAULT_GROUPS: WatchlistGroup[] = [
   {
-    id: "core-india",
-    name: "Core India",
-    symbols: ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS"],
+    id: "main",
+    name: "Main",
+    symbols: ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS", "NVDA"],
   },
   {
     id: "us-tech",
@@ -24,11 +25,13 @@ const DEFAULT_GROUPS: WatchlistGroup[] = [
   },
 ];
 
-export function useWatchlist() {
+export function useWatchlist(authenticated = false) {
   const [watchlists, setWatchlists] = useState<WatchlistGroup[]>(DEFAULT_GROUPS);
   const [activeId, setActiveId] = useState<string>(DEFAULT_GROUPS[0].id);
   const [hydrated, setHydrated] = useState(false);
+  const serverSyncedRef = useRef(false);
 
+  // 1. Hydrate from localStorage on mount (never overwrite existing data with defaults)
   useEffect(() => {
     try {
       const rawV2 = localStorage.getItem(MULTI_STORAGE_KEY);
@@ -54,11 +57,11 @@ export function useWatchlist() {
         const legacySymbols = JSON.parse(rawLegacy);
         if (Array.isArray(legacySymbols) && legacySymbols.length > 0) {
           const migrated: WatchlistGroup[] = [
-            { id: "primary", name: "My Watchlist", symbols: legacySymbols },
+            { id: "main", name: "Main", symbols: legacySymbols },
             DEFAULT_GROUPS[1],
           ];
           setWatchlists(migrated);
-          setActiveId("primary");
+          setActiveId("main");
         }
       }
     } catch (error) {
@@ -68,6 +71,33 @@ export function useWatchlist() {
     }
   }, []);
 
+  // 2. Sync with PostgreSQL when authenticated so watchlists persist across origins & updates
+  useEffect(() => {
+    if (!hydrated || !authenticated || serverSyncedRef.current) return;
+    let active = true;
+    fetchUserWatchlists()
+      .then((remote) => {
+        if (!active) return;
+        serverSyncedRef.current = true;
+        if (remote && Array.isArray(remote.groups) && remote.groups.length > 0) {
+          setWatchlists(remote.groups);
+          setActiveId(
+            remote.active_id && remote.groups.some((g) => g.id === remote.active_id)
+              ? remote.active_id
+              : remote.groups[0].id,
+          );
+        } else {
+          // First-time PostgreSQL migration: upload current localStorage/default watchlists
+          void saveUserWatchlists({ active_id: activeId, groups: watchlists }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authenticated, hydrated, activeId, watchlists]);
+
+  // 3. Persist every change to both localStorage and PostgreSQL (debounced)
   useEffect(() => {
     if (!hydrated) return;
     try {
@@ -78,7 +108,12 @@ export function useWatchlist() {
     } catch (error) {
       console.error("Failed to persist watchlists to localStorage:", error);
     }
-  }, [watchlists, activeId, hydrated]);
+    if (!authenticated || !serverSyncedRef.current) return;
+    const timer = window.setTimeout(() => {
+      void saveUserWatchlists({ active_id: activeId, groups: watchlists }).catch(() => {});
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [watchlists, activeId, hydrated, authenticated]);
 
   const activeWatchlist = useMemo(
     () => watchlists.find((w) => w.id === activeId) ?? watchlists[0],

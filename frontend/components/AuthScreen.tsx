@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { loginUser, registerUser } from "@/lib/api";
+import TradeAILogo from "@/components/TradeAILogo";
 
 type Mode = "signin" | "signup";
 
@@ -19,13 +20,31 @@ export default function AuthScreen({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const passwordRules = [
+    { key: "len", label: "At least 8 characters", met: password.length >= 8 },
+    { key: "upper", label: "At least 1 uppercase letter (A-Z)", met: /[A-Z]/.test(password) },
+    { key: "lower", label: "At least 1 lowercase letter (a-z)", met: /[a-z]/.test(password) },
+    { key: "digit", label: "At least 1 number (0-9)", met: /[0-9]/.test(password) },
+    {
+      key: "special",
+      label: "At least 1 special character (!@#$%^&*_+-= etc.)",
+      met: /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/.test(password),
+    },
+  ];
+  const unmetRules = passwordRules.filter((r) => !r.met);
 
   function switchMode(next: Mode) {
     setMode(next);
     setPassword("");
     setConfirmPassword("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setPasswordFocused(false);
     setError(null);
   }
 
@@ -36,13 +55,21 @@ export default function AuthScreen({
       setError("Enter a valid email address.");
       return;
     }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
-      return;
-    }
-    if (mode === "signup" && password !== confirmPassword) {
-      setError("Passwords do not match.");
-      return;
+    if (mode === "signin") {
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters.");
+        return;
+      }
+    } else {
+      if (unmetRules.length > 0) {
+        setPasswordFocused(true);
+        setError(`Password requirements missing: ${unmetRules.map((r) => r.label).join(", ")}.`);
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Passwords do not match.");
+        return;
+      }
     }
 
     setLoading(true);
@@ -51,7 +78,7 @@ export default function AuthScreen({
       if (mode === "signin") {
         await loginUser(trimmed, password);
       } else {
-        await registerUser(trimmed, password, trimmed.split("@")[0] || "Trader");
+        await registerUser(trimmed, password, confirmPassword);
       }
       onAuthenticated();
     } catch (err) {
@@ -75,16 +102,7 @@ export default function AuthScreen({
       <div className="tr-surface relative z-10 w-full max-w-[420px] p-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold"
-              style={{
-                backgroundColor: "var(--accent-primary)",
-                color: "var(--accent-ink)",
-                boxShadow: "var(--accent-glow)",
-              }}
-            >
-              TA
-            </div>
+            <TradeAILogo size={42} className="shrink-0" />
             <span className="text-xl font-bold tracking-tight">TradeAI</span>
           </div>
           <span
@@ -196,24 +214,60 @@ export default function AuthScreen({
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
               required
               value={password}
+              onFocus={() => setPasswordFocused(true)}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimum 8 characters"
               className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
             />
+            {mode === "signup" && (passwordFocused || password.length > 0) && (
+              <div
+                className="mt-2 rounded-lg border px-3 py-2.5 text-xs space-y-1"
+                style={{
+                  backgroundColor: "var(--glass-tile)",
+                  borderColor: unmetRules.length === 0 ? "var(--positive)" : "var(--border-subtle)",
+                }}
+              >
+                <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                  {unmetRules.length === 0 ? "Password meets all requirements" : "Password requirements:"}
+                </div>
+                {passwordRules.map((rule) => (
+                  <div
+                    key={rule.key}
+                    className="flex items-center gap-1.5 text-[11.5px]"
+                    style={{
+                      color: rule.met ? "var(--positive-ink)" : "var(--text-secondary)",
+                    }}
+                  >
+                    <span>{rule.met ? "✓" : "•"}</span>
+                    <span>{rule.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {mode === "signup" && (
             <div>
-              <label
-                htmlFor="auth-confirm"
-                className="block text-xs font-medium"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                Confirm password
-              </label>
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="auth-confirm"
+                  className="block text-xs font-medium"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Confirm password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  className="text-xs font-medium hover:underline"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {showConfirmPassword ? "Hide" : "Show"}
+                </button>
+              </div>
               <input
                 id="auth-confirm"
-                type={showPassword ? "text" : "password"}
+                type={showConfirmPassword ? "text" : "password"}
                 autoComplete="new-password"
                 required
                 value={confirmPassword}

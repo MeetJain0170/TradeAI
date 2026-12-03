@@ -335,6 +335,14 @@ class Settings(BaseSettings):
             "plus the response reserve while fitting cleanly in local GPU VRAM."
         ),
     )
+    HF_ARTIFACTS_REPO: str = Field(
+        default="Meet-Jain-0170/tradeai-artifacts",
+        description="Hugging Face Hub repo ID hosting Lakehouse Parquet, LightGBM bundles, and LoRA adapter.",
+    )
+    HF_TOKEN: SecretStr | None = Field(
+        default=None,
+        description="Optional Hugging Face access token for private artifact repos.",
+    )
     RESEARCH_NEWS_LIMIT: int = Field(default=12, gt=1, le=50)
 
     # ------------------------------------------------------------------ #

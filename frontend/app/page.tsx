@@ -116,7 +116,7 @@ export default function HomePage() {
     createWatchlist,
     renameWatchlist,
     deleteWatchlist,
-  } = useWatchlist();
+  } = useWatchlist(Boolean(authenticated));
 
   useEffect(() => {
     let active = true;
@@ -475,6 +475,8 @@ export default function HomePage() {
                   recentRuns={recentRuns}
                   error={analysisError}
                   analyzing={analyzing}
+                  progressPct={progressPct}
+                  stageText={stageText}
                   enabledAgents={enabledAgents}
                   onToggleAgent={handleToggleAgent}
                   onRunDeepAnalysis={() => void handleRunDeepAnalysis(true)}

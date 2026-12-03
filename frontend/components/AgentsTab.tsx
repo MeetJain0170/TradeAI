@@ -5,6 +5,7 @@ import type {
   AgentRunSummary,
   MultiAgentAnalysisResponse,
 } from "@/lib/api";
+import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
 
 const TOGGLEABLE_AGENTS = [
   { id: "technical", label: "Technical", desc: "Price action, MAs, RSI, MACD" },
@@ -147,6 +148,8 @@ export default function AgentsTab({
   recentRuns,
   error,
   analyzing,
+  progressPct = 0,
+  stageText = "",
   enabledAgents,
   onToggleAgent,
   onRunDeepAnalysis,
@@ -157,6 +160,8 @@ export default function AgentsTab({
   recentRuns: AgentRunSummary[];
   error: string | null;
   analyzing: boolean;
+  progressPct?: number;
+  stageText?: string;
   enabledAgents: string[];
   onToggleAgent: (id: string) => void;
   onRunDeepAnalysis: () => void;
@@ -232,6 +237,16 @@ export default function AgentsTab({
           {analyzing ? "Running Committee…" : "Analyze with AI"}
         </button>
 
+        {analyzing && (
+          <div className="mx-auto mt-6 max-w-5xl">
+            <AnalysisWaitTheater
+              symbol={symbol}
+              progressPct={progressPct}
+              stageText={stageText}
+            />
+          </div>
+        )}
+
         {recentRuns.length > 0 && (
           <div
             className="mt-6 flex flex-wrap justify-center gap-4 border-t pt-4 text-xs"
@@ -266,6 +281,13 @@ export default function AgentsTab({
 
   return (
     <section className="tr-surface p-6 space-y-6 tr-fade-in">
+      {analyzing && (
+        <AnalysisWaitTheater
+          symbol={symbol}
+          progressPct={progressPct}
+          stageText={stageText}
+        />
+      )}
       {/* Header + Agent Toggles */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

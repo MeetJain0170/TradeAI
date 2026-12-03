@@ -9,6 +9,7 @@
 ## System Architecture
 
 ```mermaid
+%%{init: {"flowchart": {"curve": "stepAfter", "nodeSpacing": 40, "rankSpacing": 55}}}%%
 flowchart TB
     classDef ui fill:#1f2937,stroke:#60a5fa,stroke-width:1.5px,color:#f3f4f6
     classDef api fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
@@ -17,76 +18,39 @@ flowchart TB
     classDef gate fill:#14532d,stroke:#4ade80,stroke-width:2px,color:#f0fdf4
     classDef db fill:#27272a,stroke:#a1a1aa,stroke-width:1.5px,color:#fafafa
 
-    subgraph Clients["1. Clients & Automation"]
-        direction LR
-        Browser["Next.js 15 Workspace\n:3000 (9 Tabs)"]:::ui
-        N8N["n8n Automation\n:5678 (6 Workflows)"]:::ui
-    end
+    User["1. User & Automation\nNext.js 15 (:3000) · n8n Workflows (:5678)"]:::ui
+    API["2. FastAPI Gateway (:8000)\nJWT Auth, Redis Cache & Request Routing"]:::api
 
-    API["FastAPI Gateway\n:8000 (Auth & Cache)"]:::api
+    User --> API
 
-    subgraph Sources["2. Data & Knowledge Sources"]
-        direction LR
-        YF["Yahoo Finance & Upstox\nQuotes, OHLCV, Options"]:::source
-        Feeds["7 News & Filing Feeds\nSEC, NSE, RSS, Finnhub, Tavily"]:::source
-        Lake[("DuckDB + Parquet\n368 Stocks, 353K Rows")]:::db
-        Book["TA Playbook\n14 Book Rules"]:::source
-    end
+    %% Three clean parallel tracks
+    Market["3A. Live Market Data\nYahoo Finance, Upstox & Options"]:::source
+    News["3B. Live News, Filings & Playbook\n7 Feeds + SEC/NSE + 14 TA Rules"]:::source
+    Lake[("3C. Historical Lakehouse\nDuckDB + Parquet (368 Stocks)")]:::db
 
-    subgraph Processing["3. Feature, RAG & ML Layer"]
-        direction LR
-        Features["37+ Chart Indicators\nSuperTrend, BB, ADX"]:::ai
-        Qdrant[("Qdrant + BGE-M3\nHybrid Vector Search")]:::ai
-        LGBM["LightGBM Models\nChampion & Challenger"]:::ai
-        Ollama["Ollama RTX GPU\nQwen3-8B (:11434)"]:::ai
-    end
-
-    subgraph Agents["4. Intelligent Engines"]
-        direction LR
-        BT["9 Strategy Backtester\nCost-Aware Simulator"]:::ai
-        Committee["8-Agent Committee\nLangGraph Orchestrator"]:::ai
-        Scanner["1,000-Stock Scanner\nS&P 500 + NIFTY 500"]:::ai
-        Sentinel["AI Alert Sentinel\nRed / Orange / Yellow"]:::ai
-    end
-
-    subgraph Safety["5. Safety Gate, Storage & Monitoring"]
-        direction LR
-        Decision["DecisionEngine\nWeighted Scoring"]:::gate
-        Risk["RiskEngine\nSL, TP & NO-TRADE Veto"]:::gate
-        PG[("PostgreSQL 16 + Redis 7\nTrades, Ledger & Cache")]:::db
-        Obs["Optional Observability\nMLflow, Prometheus, Grafana"]:::source
-    end
-
-    Browser -->|REST + JWT| API
-    N8N -->|Automation Key| API
-
-    API --> YF
-    API --> Feeds
+    API --> Market
+    API --> News
     API --> Lake
-    API --> Book
-    API --> Ollama
-    API -.-> Obs
 
-    YF --> Features
-    YF --> BT
-    YF --> Sentinel
-    Feeds --> Qdrant
-    Lake --> LGBM
+    Quant["4A. Indicators, Forecast & Backtest\n37+ Indicators · 4 Models · 9 Strategies"]:::ai
+    RAG["4B. Vector Search & Local GPU\nQdrant BGE-M3 + Ollama Qwen3-8B"]:::ai
+    ML["4C. LightGBM ML Pipeline\nChampion/Challenger + Calibration"]:::ai
 
-    Features --> Committee
-    Book --> Committee
-    Qdrant --> Committee
-    BT --> Committee
-    Ollama --> Committee
-    Ollama --> Sentinel
+    Market --> Quant
+    News --> RAG
+    Lake --> ML
 
-    LGBM --> Scanner
-    LGBM --> Decision
-    Committee --> Decision
+    Agents["5. 8-Agent Research Committee\nParallel Specialists + Coordinator"]:::ai
+    RAG --> Agents
 
-    Decision --> Risk
-    Risk --> PG
-    Sentinel --> PG
+    Gate["6. Deterministic Decision & Risk Gate\nDecisionEngine + RiskEngine (SL, TP, Veto)"]:::gate
+
+    Quant --> Gate
+    Agents --> Gate
+    ML --> Gate
+
+    Store[("7. Output & Persistence\nPostgreSQL 16 (Watchlists, Portfolio, Ledger) + Alerts")]:::db
+    Gate --> Store
 ```
 ---
 
@@ -99,7 +63,7 @@ Every tool in TradeAI has one clear job:
 | **Web Interface** | **Next.js 15, React, Tailwind CSS** | Powers the 9-tab web application running at `http://localhost:3000`. |
 | **Interactive Charts** | **TradingView Lightweight Charts** | Renders fast candlestick price charts with 37+ toggleable overlays and sub-panels. |
 | **Backend Server** | **FastAPI (Python 3.13) + Uvicorn** | Handles all API requests, security (JWT login), caching, and connects every AI and data module. |
-| **Main Database** | **PostgreSQL 16 + SQLAlchemy + Alembic** | Permanently stores user accounts, cached price bars, practice portfolio orders, and past AI predictions for accuracy grading. |
+| **Main Database** | **PostgreSQL 16 + SQLAlchemy + Alembic** | Permanently stores user accounts, saved watchlists, cached price bars, practice portfolio orders, and past AI predictions for accuracy grading. |
 | **Speed Cache** | **Redis 7** | Keeps frequently requested quotes and data fast without hammering external providers. |
 | **Historical ML Storage** | **DuckDB + Apache Parquet** | Stores years of daily stock price history locally in compact files (`~13 MB` for `353,088` rows) so machine learning models train in seconds. |
 | **Custom Machine Learning** | **LightGBM + scikit-learn + NumPy/Pandas** | Trains TradeAI's own stock-ranking and win-probability models directly on historical market data. |
@@ -134,6 +98,7 @@ Every tab represents one step in researching a stock, testing an idea, or auditi
 
 3. **AI Agents (8-Specialist Research Committee)**
    - Pick your time horizon in the top header (**Short** = ~2 weeks / 10 trading days, **Medium** = ~1.5 months / 30 trading days, **Long** = ~4.5 months / 90 trading days; hover over any button for a quick reminder) and click **Analyze with AI**.
+   - While the committee runs (~18s warm), an interactive **Waiting Theater** displays randomized real-world stock market facts and a 14-scenario Bull/Bear chart mini-game.
    - Launches **8 independent specialist agents** in parallel, followed by a Coordinator and two strict rule-based safety engines:
      - **Market Data Agent:** Checks that live pricing and trading volume are valid.
      - **Technical Analysis Agent:** Reads moving averages, SuperTrend, trend-strength score (ADX), momentum divergence, and options market positioning.
@@ -146,7 +111,7 @@ Every tab represents one step in researching a stock, testing an idea, or auditi
    - **Why the AI cannot hallucinate unsafe trades:** After the Coordinator writes a plain-English summary and gives 3 separate stances (**Buy**, **Sell**, and **Hold**), two strict math-only gates (**DecisionEngine** and **RiskEngine**) calculate the final verdict, enforce minimum reward-to-risk ratios, cap position size when evidence is thin, and can override the AI to `HOLD` or `NO-TRADE`.
 
 4. **Filings & Copilot**
-   - Lists every verified news article and official SEC/NSE company filing used by the AI, with direct links to the original sources.
+   - Lists every verified news article and official SEC/NSE company filing used by the AI, with direct canonical links to the actual articles (filtering out bare publisher homepages).
    - Includes an interactive **Stock Copilot** chat where you can ask follow-up questions about the company and get answers backed only by verified citations.
 
 5. **Compare Stocks (2 to 5 Global Stocks Side-by-Side)**

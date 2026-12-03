@@ -183,10 +183,12 @@ class GoogleNewsSymbolRSSProvider(NewsProvider):
                 f"{company} ({symbol}). {body}"
             ).strip()
 
-            cite_url = publisher_url or link
-            tier = source_tier(publisher, cite_url)
-            quality = source_quality(publisher, cite_url, region)
-            primary = is_primary(publisher, cite_url)
+            # publisher_url from <source url="..."> is the publisher's homepage (e.g. https://www.cnn.com),
+            # NOT the article URL! Use it only for source tier/quality lookup; keep `link` as the clickable article URL.
+            tier_ref_url = publisher_url or link
+            tier = source_tier(publisher, tier_ref_url)
+            quality = source_quality(publisher, tier_ref_url, region)
+            primary = is_primary(publisher, tier_ref_url)
             digest = hashlib.sha256(
                 f"gnews|{symbol}|{publisher}|{title_key}".encode()
             ).hexdigest()
@@ -199,7 +201,7 @@ class GoogleNewsSymbolRSSProvider(NewsProvider):
                     content=content,
                     source=publisher,
                     source_url=link,
-                    canonical_url=cite_url,
+                    canonical_url=None,
                     discovery_url=link,
                     symbol=symbol,
                     company=company,
@@ -208,8 +210,9 @@ class GoogleNewsSymbolRSSProvider(NewsProvider):
                     metadata={
                         "provider": "google_news_symbol_rss",
                         "publisher_url": publisher_url or None,
-                        "canonical_url": cite_url,
-                        "canonical_url_resolved": bool(publisher_url),
+                        "discovery_url": link,
+                        "canonical_url": None,
+                        "canonical_url_resolved": False,
                         "source_quality": max(quality, 0.72),
                         "source_tier": min(tier, 2) if publisher_url else tier,
                         "source_primary": primary,

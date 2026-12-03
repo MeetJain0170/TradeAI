@@ -812,6 +812,24 @@ export async function fetchProfile(): Promise<ProfileResponse> {
   );
 }
 
+export type PersistedWatchlists = {
+  active_id: string;
+  groups: { id: string; name: string; symbols: string[] }[];
+};
+
+export async function fetchUserWatchlists(): Promise<PersistedWatchlists | null> {
+  return apiFetch<PersistedWatchlists | null>("/api/v1/auth/watchlists");
+}
+
+export async function saveUserWatchlists(
+  payload: PersistedWatchlists,
+): Promise<PersistedWatchlists> {
+  return apiFetch<PersistedWatchlists>("/api/v1/auth/watchlists", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Health
 // ---------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import StockSearch from "@/components/StockSearch";
+import TradeAILogo from "@/components/TradeAILogo";
 import type { PaperAccountSummary, ProfileResponse } from "@/lib/api";
 import { getTheme, setTheme, type ThemeMode } from "@/lib/theme";
 import type { WatchlistGroup } from "@/lib/useWatchlist";
@@ -102,16 +103,7 @@ export default function Sidebar({
         style={{ borderColor: "var(--glass-border)" }}
       >
         <div className="flex items-center gap-2.5">
-          <div
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold"
-            style={{
-              backgroundColor: "var(--accent-primary)",
-              color: "var(--accent-ink)",
-              boxShadow: "var(--accent-glow)",
-            }}
-          >
-            TA
-          </div>
+          <TradeAILogo size={34} className="shrink-0" />
           <span className="text-[17px] font-bold tracking-tight">TradeAI</span>
         </div>
 

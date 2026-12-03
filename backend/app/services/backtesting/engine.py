@@ -155,6 +155,20 @@ def _run_backtest_from_arrays(
     brokerage_bps: float = 15.0,
     slippage_bps: float = 10.0,
 ) -> dict[str, Any]:
+    valid_mask = (
+        np.isfinite(closes)
+        & (closes > 0)
+        & np.isfinite(highs)
+        & np.isfinite(lows)
+    )
+    if not np.all(valid_mask):
+        closes = closes[valid_mask]
+        highs = highs[valid_mask]
+        lows = lows[valid_mask]
+        vols = vols[valid_mask]
+        dates = [d for d, ok in zip(dates, valid_mask, strict=False) if ok]
+    vols = np.where(np.isfinite(vols) & (vols >= 0), vols, 0.0)
+
     n = len(closes)
     if n < 80:
         raise ValueError(f"Insufficient historical data for {symbol} ({period}).")
@@ -467,6 +481,8 @@ def _run_backtest_sync(
     slippage_bps: float = 10.0,
 ) -> dict[str, Any]:
     hist = yf.Ticker(symbol).history(period=period, interval="1d", auto_adjust=True)
+    if hist is not None and not hist.empty:
+        hist = hist.dropna(subset=["Close", "High", "Low"])
     if hist is None or hist.empty or len(hist) < 80:
         raise ValueError(f"Insufficient historical data for {symbol} ({period}).")
 
