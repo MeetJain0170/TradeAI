@@ -317,6 +317,35 @@ TradeAI/
 
 ---
 
+## Future Scope (v2 Roadmap)
+
+The current **v1** platform delivers the full end-to-end research, RAG, 8-agent committee, backtesting, paper portfolio, and Model Lab pipeline. Planned **v2** upgrades focus on sharpening ML calibration, automating retraining, and scaling live portfolio workflows:
+
+1. **Meta-Labeler Signal & Calibration Upgrade (`AUC` + Per-Stock `P(WIN)`):**
+   - In v1, the Alpha Ranker (`OOS Rank IC +0.0193`) differentiates stocks well (`ML ALPHA`), while the Triple-Barrier Meta-Labeler (`AUC ~0.50`) and Isotonic Calibration can collapse into flat `P(WIN)` buckets across symbols.
+   - **v2 plan:** Enrich Meta-Labeler features with regime, cross-sectional rank, and volatility-normalized barrier ratios, and evaluate Platt scaling / Beta calibration so `P(WIN)` cleanly separates high-probability setups from weak ones.
+
+2. **Train-vs-Live Feature Drift Alignment (`PSI < 0.25`):**
+   - In v1, `Live Feature Drift (MAX PSI)` can spike when a live inference feature differs in scale or preprocessing from the DuckDB/Parquet Lakehouse training pipeline.
+   - **v2 plan:** Unify Lakehouse training and live inference through one shared feature-computation contract, add per-feature PSI breakdown in Model Lab, and trigger automated Challenger retraining alerts only on genuine market-regime shifts.
+
+3. **Automated Scheduled Outcome Grading & Walk-Forward Retraining:**
+   - Replace manual **Grade Matured Outcomes** / **Train Challenger** clicks with scheduled n8n/cron jobs that automatically grade matured 20-day Triple-Barrier receipts, deduplicate same-day repeat ledger entries, and train/benchmark fresh Challengers when drift or accuracy thresholds are crossed.
+
+4. **Portfolio-Level Optimization & Correlation-Aware Sizing:**
+   - Upgrade from per-stock position sizing (`RiskEngine`) to portfolio-wide optimization: sector concentration caps, cross-holding correlation checks, volatility parity / Kelly-fraction sizing, and automated portfolio rebalancing suggestions.
+
+5. **Multi-Timeframe & Intraday ML Models:**
+   - Extend the DuckDB/Parquet Lakehouse beyond daily (`1d`) bars to store intraday (`15m` / `1h`) history for short-term swing and intraday Alpha/Meta-Labeler models, backed by live NSE/US market-hours streams.
+
+6. **Optional Live Broker Execution Bridge (With Human Approval Gate):**
+   - Add pluggable broker adapters (e.g., Upstox / Zerodha / Alpaca) behind strict two-step confirmation, dry-run validation, daily loss limits, and the existing `RiskEngine` + Emergency Kill Switch guardrails.
+
+7. **Cloud-Hybrid Inference & Hosted Deployment:**
+   - Complement the local-first GPU (`Ollama`) setup with optional Hugging Face Hub model artifact sync, managed cloud Postgres/Qdrant profiles, and hosted GPU/API fallbacks for zero-setup web access.
+
+---
+
 ## Running Tests & Checks
 
 ```powershell

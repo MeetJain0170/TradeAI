@@ -1,0 +1,64 @@
+{
+  "name": "TradeAI HITL Broker Staging Approval (Send-and-Wait)",
+  "nodes": [
+    {
+      "id": "webhook-in",
+      "name": "Staged Proposal Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tradeai-hitl-proposal",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "notify-hitl",
+      "name": "Send Telegram/Slack Approval Card",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [500, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.HITL_NOTIFY_WEBHOOK_URL}}",
+        "sendBody": true,
+        "jsonBody": "={\"text\": \"TradeAI Proposal: \" + $json.side + \" \" + $json.quantity + \" \" + $json.symbol + \" @ \" + $json.entry_price + \" (SL: \" + $json.stop_loss + \", TP: \" + $json.target_price + \")\"}"
+      }
+    },
+    {
+      "id": "wait-approval",
+      "name": "Wait For Human Confirm",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [760, 300],
+      "parameters": {
+        "resume": "webhook"
+      }
+    },
+    {
+      "id": "dispatch-api",
+      "name": "Execute Approved Order in TradeAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1040, 300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.TRADEAI_API_BASE_URL}}/api/v1/trading/orders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{$env.TRADEAI_AUTOMATION_KEY}}" }
+          ]
+        },
+        "sendBody": true,
+        "jsonBody": "={\"symbol\": $json.symbol, \"side\": $json.side, \"quantity\": $json.quantity, \"price\": $json.entry_price, \"human_confirmed\": true}"
+      }
+    }
+  ],
+  "connections": {
+    "Staged Proposal Webhook": { "main": [[{ "node": "Send Telegram/Slack Approval Card", "type": "main", "index": 0 }]] },
+    "Send Telegram/Slack Approval Card": { "main": [[{ "node": "Wait For Human Confirm", "type": "main", "index": 0 }]] },
+    "Wait For Human Confirm": { "main": [[{ "node": "Execute Approved Order in TradeAI", "type": "main", "index": 0 }]] }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "TradeAI Nightly Pre-Market Cache Warmer (NSE & US)",
+  "nodes": [
+    {
+      "id": "cron-trigger",
+      "name": "Pre-Market Schedule (08:30 IST)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 3 * * 1-5" }] }
+      }
+    },
+    {
+      "id": "watchlist-items",
+      "name": "Core Watchlist Symbols",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300],
+      "parameters": {
+        "jsCode": "return ['RELIANCE.NS','TCS.NS','HDFCBANK.NS','ICICIBANK.NS','INFY.NS','BEL.NS','NVDA','AAPL','MSFT'].map(symbol => ({ json: { symbol } }));"
+      }
+    },
+    {
+      "id": "warm-brief",
+      "name": "Warm Quick Brief & Regime",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [740, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.TRADEAI_API_BASE_URL}}/api/v1/research/{{$json.symbol}}/quick-brief",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{$env.TRADEAI_AUTOMATION_KEY}}" }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Pre-Market Schedule (08:30 IST)": { "main": [[{ "node": "Core Watchlist Symbols", "type": "main", "index": 0 }]] },
+    "Core Watchlist Symbols": { "main": [[{ "node": "Warm Quick Brief & Regime", "type": "main", "index": 0 }]] }
+  }
+}
