@@ -525,18 +525,8 @@ async def scan_opportunities(market: str = "ALL", *, force: bool = False) -> dic
         key = "ALL"
     now = time.monotonic()
     cached = _SCAN_CACHE.get(key)
-    if not force and cached is not None:
+    if not force and cached is not None and (now - cached[0]) < _CACHE_TTL_SECONDS:
         return cached[1]
-
-    in_meta, us_meta = await asyncio.to_thread(_load_universes_sync)
-    meta_map = {**in_meta, **us_meta}
-    symbols = (
-        list(in_meta.keys())
-        if key == "IN"
-        else list(us_meta.keys())
-        if key == "US"
-        else [*in_meta.keys(), *us_meta.keys()]
-    )
 
     def _bench_ret(ticker: str) -> float:
         c, _ = _download_closes_and_vol(ticker, "6mo")
@@ -549,14 +539,44 @@ async def scan_opportunities(market: str = "ALL", *, force: bool = False) -> dic
         asyncio.to_thread(_bench_ret, "^GSPC"),
     )
 
-    items = await asyncio.to_thread(_batch_scan_sync, symbols, in_bench, us_bench, meta_map)
-    items.sort(
-        key=lambda x: (x["conviction_score"], x["relative_strength_60d"]),
-        reverse=True,
-    )
+    # Primary ultra-fast unbounded path: Bulk Screener API (~7,000+ NSE & US equities in ~2.5s) + Batch LightGBM ML
+    items: list[dict[str, Any]] = []
+    scan_source = "bulk_screener_ml"
+    scan_elapsed_ms = 0.0
+    try:
+        from app.services.intelligence.bulk_screener import (
+            scan_opportunities_via_screener,
+        )
+
+        items, scan_elapsed_ms = await scan_opportunities_via_screener(key, in_bench, us_bench)
+    except Exception:
+        items = []
+
+    # Defensive offline fallback to chunked yfinance if screener API is unreachable
+    if not items:
+        scan_source = "yfinance_fallback"
+        t_fb = time.perf_counter()
+        in_meta, us_meta = await asyncio.to_thread(_load_universes_sync)
+        meta_map = {**in_meta, **us_meta}
+        symbols = (
+            list(in_meta.keys())
+            if key == "IN"
+            else list(us_meta.keys())
+            if key == "US"
+            else [*in_meta.keys(), *us_meta.keys()]
+        )
+        items = await asyncio.to_thread(_batch_scan_sync, symbols, in_bench, us_bench, meta_map)
+        items.sort(
+            key=lambda x: (x["conviction_score"], x["relative_strength_60d"]),
+            reverse=True,
+        )
+        scan_elapsed_ms = round((time.perf_counter() - t_fb) * 1000.0, 1)
+
     payload = {
         "market": key,
         "count": len(items),
+        "scan_source": scan_source,
+        "scan_elapsed_ms": scan_elapsed_ms,
         "opportunities": items,
         "generated_at": datetime.now(UTC).isoformat(),
     }
@@ -732,8 +752,9 @@ async def compare_symbols(symbols: list[str]) -> dict[str, Any]:
 
 async def check_watchlist_alerts(symbols: list[str]) -> dict[str, Any]:
     """Scan a user's watched symbols for actionable technical, volume, and earnings alerts."""
-    from app.services.decision.horizons import currency_symbol_for
     from external.yahoo_finance.client import YahooFinanceClient
+
+    from app.services.decision.horizons import currency_symbol_for
 
     clean = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))[:30]
     if not clean:

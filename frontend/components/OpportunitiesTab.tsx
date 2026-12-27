@@ -14,6 +14,7 @@ import type { WatchlistGroup } from "@/lib/useWatchlist";
 import type { UIMode } from "@/lib/uiMode";
 
 const _CLIENT_SCAN_CACHE = new Map<"ALL" | "IN" | "US", OpportunityItem[]>();
+const _CLIENT_SCAN_META = new Map<"ALL" | "IN" | "US", { elapsedMs?: number; source?: string }>();
 let _CLIENT_REGIME_CACHE: MarketRegimeResponse | null = null;
 
 export default function OpportunitiesTab({
@@ -37,6 +38,9 @@ export default function OpportunitiesTab({
 
   const [regime, setRegime] = useState<MarketRegimeResponse | null>(() => _CLIENT_REGIME_CACHE);
   const [items, setItems] = useState<OpportunityItem[]>(() => _CLIENT_SCAN_CACHE.get("ALL") ?? []);
+  const [scanMeta, setScanMeta] = useState<{ elapsedMs?: number; source?: string }>(
+    () => _CLIENT_SCAN_META.get("ALL") ?? {},
+  );
   const [customItems, setCustomItems] = useState<OpportunityItem[]>([]);
   const [loading, setLoading] = useState(() => !_CLIENT_SCAN_CACHE.has("ALL"));
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +81,7 @@ export default function OpportunitiesTab({
     if (!force && cached && _CLIENT_REGIME_CACHE) {
       setRegime(_CLIENT_REGIME_CACHE);
       setItems(cached);
+      setScanMeta(_CLIENT_SCAN_META.get(mkt) ?? {});
       setLoading(false);
       setError(null);
       setPage(1);
@@ -90,10 +95,16 @@ export default function OpportunitiesTab({
         fetchMarketRegime(force),
         fetchOpportunities(mkt, force),
       ]);
+      const meta = {
+        elapsedMs: (opp as { scan_elapsed_ms?: number }).scan_elapsed_ms,
+        source: (opp as { scan_source?: string }).scan_source,
+      };
       _CLIENT_REGIME_CACHE = reg;
       _CLIENT_SCAN_CACHE.set(mkt, opp.opportunities);
+      _CLIENT_SCAN_META.set(mkt, meta);
       setRegime(reg);
       setItems(opp.opportunities);
+      setScanMeta(meta);
       setPage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scanner unavailable.");
@@ -445,12 +456,26 @@ export default function OpportunitiesTab({
       <div className="tr-surface p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="tr-section-title">
-              Daily AI Opportunity Scanner · S&amp;P 500 &amp; NIFTY 500
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="tr-section-title">
+                Global AI Opportunity Scanner · Full NSE &amp; US Markets
+              </h2>
+              {scanMeta.elapsedMs != null && (
+                <span
+                  className="rounded-md border px-2 py-0.5 font-mono text-[11px]"
+                  style={{
+                    borderColor: "var(--glass-border)",
+                    backgroundColor: "var(--glass-tile)",
+                    color: "var(--accent-primary)",
+                  }}
+                >
+                  {baseScoped.length.toLocaleString()} stocks in {(scanMeta.elapsedMs / 1000).toFixed(1)}s
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
               <strong>Top Picks</strong> shows Grade A+/A/B leaders ·{" "}
-              <strong>All Scanned</strong> shows all {baseScoped.length} stocks in scope
+              <strong>All Scanned</strong> shows all {baseScoped.length.toLocaleString()} stocks in scope
             </p>
           </div>
 
