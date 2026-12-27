@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+import asyncio
+import json
+from typing import Any
 
-from app.api.dependencies import CurrentActiveUserDep, MarketDataServiceDep
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.api.dependencies import CurrentActiveUserDep, MarketDataServiceDep, RateLimiter
 from app.api.envelope import SuccessResponse, success_response
 from app.domain.schemas.market_data import (
     HistoryResponse,
@@ -14,6 +20,7 @@ from app.domain.schemas.market_data import (
 )
 from app.domain.schemas.market_search import SymbolSearchResponse, SymbolSearchResult
 from app.services.market_data.search import search_symbols
+from app.services.market_data.security_master import SECURITY_MASTER
 
 router = APIRouter(
     prefix="/market-data",
@@ -46,26 +53,32 @@ async def get_indices(
 @router.get(
     "/search",
     response_model=SuccessResponse[SymbolSearchResponse],
+    dependencies=[Depends(RateLimiter(requests_per_window=60, window_seconds=60))],
 )
 async def search_market_symbols(
     q: str = Query(
         ...,
         min_length=1,
-        max_length=50,
-        description="Stock symbol or company name to search.",
+        max_length=120,
+        description="Stock symbol, ISIN, CIK, or company name to search across global exchanges.",
     ),
     limit: int = Query(
-        default=10,
+        default=25,
         ge=1,
-        le=25,
-        description="Maximum number of results.",
+        le=250,
+        description="Maximum number of results (supports up to 250 matches).",
+    ),
+    market: str | None = Query(
+        default=None,
+        description="Optional market filter (IN, US, UK, EU, JP, HK, SG, CA, AU).",
     ),
 ) -> SuccessResponse[SymbolSearchResponse]:
-    """Search Yahoo Finance for stocks, ETFs and other securities."""
+    """Search across Universal Security Master (NSE, BSE, SEC EDGAR, OpenFIGI) and Yahoo Finance."""
 
     results = await search_symbols(
         q,
         max_results=limit,
+        market=market,
     )
 
     typed_results = [
@@ -75,6 +88,10 @@ async def search_market_symbols(
             exchange=item.get("exchange"),
             quote_type=item.get("quote_type"),
             exchange_display=item.get("exchange_display"),
+            isin=item.get("isin"),
+            cik=item.get("cik"),
+            currency=item.get("currency"),
+            market=item.get("market"),
         )
         for item in results
     ]
@@ -130,6 +147,57 @@ async def get_options_chain(
     options_resp = await market_data_service.get_options_chain(symbol)
 
     return success_response(options_resp)
+
+
+@router.get(
+    "/security-master/stats",
+    response_model=SuccessResponse[dict[str, Any]],
+    dependencies=[Depends(RateLimiter(requests_per_window=30, window_seconds=60))],
+)
+async def get_security_master_stats(
+    _user: CurrentActiveUserDep,
+    sync: bool = Query(default=False, description="Trigger background NSE/SEC master refresh (authenticated)."),
+) -> SuccessResponse[dict[str, Any]]:
+    """Return global Universal Security Master coverage, exchange profiles, and FX conversion matrix."""
+    if sync:
+        await SECURITY_MASTER.ensure_synced(max_age_sec=0.0)
+    return success_response(SECURITY_MASTER.stats())
+
+
+class BatchQuotesStreamRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, description="Unbounded symbol list streamed as NDJSON.")
+
+
+@router.post("/quotes/stream")
+async def stream_batch_quotes(
+    payload: BatchQuotesStreamRequest,
+    _user: CurrentActiveUserDep,
+    market_data_service: MarketDataServiceDep,
+) -> StreamingResponse:
+    """Stream real-time quotes as NDJSON with zero upper cap on symbol count."""
+
+    async def _gen():
+        sem = asyncio.Semaphore(12)
+
+        async def _fetch_one(sym: str) -> dict[str, Any]:
+            clean_sym = sym.strip().upper()
+            async with sem:
+                try:
+                    q = await market_data_service.get_quote(clean_sym)
+                    return {"symbol": clean_sym, "ok": True, "quote": q.model_dump(mode="json")}
+                except Exception as exc:
+                    return {"symbol": clean_sym, "ok": False, "error": str(exc)}
+
+        chunk_size = 24
+        cleaned = [s for s in payload.symbols if s.strip()]
+        for start in range(0, len(cleaned), chunk_size):
+            batch = cleaned[start : start + chunk_size]
+            tasks = [asyncio.create_task(_fetch_one(s)) for s in batch]
+            for fut in asyncio.as_completed(tasks):
+                item = await fut
+                yield json.dumps(item) + "\n"
+
+    return StreamingResponse(_gen(), media_type="application/x-ndjson")
 
 
 @router.get(

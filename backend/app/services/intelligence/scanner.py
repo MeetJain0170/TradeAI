@@ -208,6 +208,11 @@ def _compute_regime_sync() -> dict[str, Any]:
         prev = float(closes[-2]) if len(closes) >= 2 else price
         sma50 = float(np.mean(closes[-50:]))
         sma200 = float(np.mean(closes[-200:])) if len(closes) >= 200 else sma50
+        ret_20 = (
+            round(((price / float(closes[-21])) - 1.0) * 100.0, 2)
+            if len(closes) >= 21 and float(closes[-21]) > 0
+            else 0.0
+        )
         ret_60 = (
             round(((price / float(closes[-60])) - 1.0) * 100.0, 2)
             if len(closes) >= 60 and float(closes[-60]) > 0
@@ -220,6 +225,7 @@ def _compute_regime_sync() -> dict[str, Any]:
             "available": True,
             "price": round(price, 2),
             "day_change_pct": round(((price - prev) / max(prev, 1e-9)) * 100.0, 2),
+            "ret_20_pct": ret_20,
             "ret_60_pct": ret_60,
             "above_sma50": price >= sma50,
             "above_sma200": price >= sma200,
