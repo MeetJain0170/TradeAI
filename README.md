@@ -1,20 +1,14 @@
-# TradeAI v4: Institutional-Grade AI Stock Research, Unbounded GraphRAG, Quantitative Finance & Paper Trading Platform
+# TradeAI — AI Stock Research, Unbounded GraphRAG, Quantitative Finance & Paper Trading Platform
 
-**TradeAI** is a full-stack, local-first global equity research, quantitative finance, and paper-trading operating system spanning **India (NSE/BSE)**, **United States (NYSE/NASDAQ)**, and **13+ Global Exchanges (LSE, XETRA, Euronext, SIX, TSE, HKEX, SGX, TSX, ASX, KRX)**.
+**TradeAI** is a full-stack, local-first stock research, quantitative analytics, and paper-trading platform built for global equities across **India (NSE & BSE)**, **United States (NYSE & NASDAQ)**, and **major international exchanges (London, Frankfurt, Paris, Amsterdam, Zurich, Tokyo, Hong Kong, Singapore, Toronto, Sydney, and Seoul)**.
 
-Instead of relying on a single chatbot or hardcoded ticker lists, TradeAI v4 unifies:
-- **Universal Global Security Master (`12,997+` live equities synced from official NSE + SEC EDGAR scrip masters + OpenFIGI V3 ISIN/CIK/FIGI bridge & multi-currency FX normalizer)**
-- **Dual-Mode Investor / Developer UX** — a calm, zero-jargon **Investor Mode** alongside a full telemetry **Developer & Quant Lab Workstation** (OKLCH dark & light design system)
-- **8-Agent FinMem + Debate Research Committee** streaming live via SSE on your local GPU (`Ollama` / `Qwen3` 2-tier router) with deterministic Decision & Risk safety gates
-- **Unbounded Long-Document RAPTOR GraphRAG & 20-Year XBRL Forensics** (zero 40-page PDF truncation, `8,192`-token `BGE-Reranker-v2-M3`, bi-temporal supply-chain Knowledge Graph, `Piotroski F`, `Beneish M`, `Altman Z`, `ROIC-WACC EVA`, and `Lazy Prices` YoY filing diffs)
-- **Institutional Quantitative Finance Engine** (`Barra` multi-factor decomposition, `WorldQuant Alpha101` + `Qlib Alpha158` + AST-regularized evolutionary `AlphaAgent`/`QuantaAlpha`, `Johansen`/`Kalman`/`Ornstein-Uhlenbeck` StatArb, `Black-Litterman` fusing AI committee views, `Marchenko-Pastur RMT` denoising, `NCO`/`HERC`/`CVaR`/`EVT` tail risk, `GJR-GARCH`/`HAR-RV` volatility, `Almgren-Chriss` Square-Root market impact, and `CPCV`/`PBO`/`Hansen SPA` validation)
-- **Regime-Adaptive Multi-Currency Portfolio Backtester & HITL Paper OMS** with Conformal HRP, Triple-Barrier Meta-Labeling, Thematic Direct-Indexing Baskets, and Broker Staging (`Zerodha Kite` / `Upstox` / `Alpaca`)
+Instead of relying on a single chatbot or a static list of tickers, TradeAI combines **a live global security master**, **an 8-agent AI research committee running privately on your GPU**, **unbounded long-document filing analysis & accounting forensics**, **an institutional quantitative finance engine**, **a regime-adaptive strategy & portfolio simulator**, **custom-trained machine learning models**, and **a persistent paper-trading desk** — all inside a clean dual-mode interface designed for both everyday investors and quantitative developers.
 
-> **Disclaimer:** TradeAI is built for education, quantitative research, and paper trading with virtual capital. It is not SEBI-registered or licensed financial advice and never executes autonomous real-money trades.
+> **Disclaimer:** TradeAI is built for education, research, and paper trading with virtual money. It is not SEBI-registered or licensed financial advice and never places autonomous real-money trades.
 
 ---
 
-## System Architecture
+## 1. How TradeAI Works (End-to-End Architecture)
 
 ```mermaid
 flowchart TB
@@ -25,182 +19,289 @@ flowchart TB
     classDef gate fill:#14532d,stroke:#4ade80,stroke-width:2px,color:#f0fdf4
     classDef db fill:#27272a,stroke:#a1a1aa,stroke-width:1.5px,color:#fafafa
 
-    User["1. Dual-Mode Client & Automation\nNext.js 15 (:3000 Investor / Developer & Quant Lab) · n8n HITL (:5678)"]:::ui
-    API["2. Hardened FastAPI Gateway (:8000)\nJWT + Timing-Safe Automation Key · Redis Sliding RateLimiter · SSRF Firewall"]:::api
+    User["1. Dual-Mode Web App & Automation\nInvestor Mode · Developer & Quant Lab · n8n Workflows"]:::ui
+    API["2. Hardened FastAPI Gateway\nJWT Auth · Rate Limiter · SSRF Firewall · SSE Streaming"]:::api
 
     User --> API
 
-    Market["3A. Universal Security Master & Data\nNSE + SEC EDGAR + OpenFIGI · Multi-Currency FX · NSE Depth"]:::source
-    News["3B. Unbounded Filings, News & Forensics\nZero-Cap RAPTOR + PageIndex · 20Y XBRL (F/M/Z/EVA) · Live News SSE"]:::source
-    Lake[("3C. Columnar Lakehouse & Vectors\nDuckDB Parquet · Qdrant int8 · Bi-Temporal Supply-Chain KG")]:::db
+    Market["3A. Global Market Data & Security Master\nNSE + SEC EDGAR + OpenFIGI · Multi-Currency FX · NSE Depth"]:::source
+    Docs["3B. Unbounded Filings, News & Forensics\nFull Annual Reports & 10-Ks · 20-Year XBRL · Live News Stream"]:::source
+    Lake[("3C. Local Data Lakehouse & Vectors\nDuckDB Parquet · Qdrant Vectors · Bi-Temporal Knowledge Graph")]:::db
 
     API --> Market
-    API --> News
+    API --> Docs
     API --> Lake
 
-    Quant["4A. Institutional Quant Engine (/api/v1/quant)\nBarra Factors · Alpha101/AlphaAgent · StatArb · Black-Litterman · RMT · Almgren-Chriss"]:::ai
-    Agents["4B. 8-Agent FinMem & Debate Committee\n2-Tier LLM Router (Qwen3-4B/8B) · Bull/Bear Rebuttal · SSE Stream"]:::ai
-    ML["4C. Regime Router, TSFM & Meta-Labeler\n5-State Regime · Chronos/TimesFM · Triple-Barrier LightGBM · Conformal HRP"]:::ai
+    Agents["4A. 8-Agent AI Research Committee\nFinMem Memory · Bull vs Bear Debate · Local GPU LLM"]:::ai
+    Quant["4B. Institutional Quantitative Engine\nBarra Factors · Alpha Mining · StatArb · Black-Litterman · RMT"]:::ai
+    ML["4C. Machine Learning & Regime Engine\nRegime Router · Time-Series Ensemble · LightGBM Meta-Labeler"]:::ai
 
     Market --> Quant
-    News --> Agents
+    Docs --> Agents
     Lake --> ML
 
-    Gate["5. Deterministic Decision, Risk & Overfitting Firewall\nDecisionEngine · RiskEngine · CPCV / PBO / Hansen SPA · HITL Kill Switch"]:::gate
+    Gate["5. Deterministic Safety & Validation Firewall\nDecision Engine · Risk Engine · Overfitting Tests · Human Confirmation"]:::gate
 
-    Quant --> Gate
     Agents --> Gate
+    Quant --> Gate
     ML --> Gate
 
-    Store[("6. Persistent State & Telemetry\nPostgreSQL 16 (Paper OMS, Audit Trail, Ledger, Watchlists) · Redis 7 · MLflow / Grafana")]:::db
+    Store[("6. Persistent Storage & Monitoring\nPostgreSQL Paper OMS & Ledger · Redis Cache · MLflow & Grafana")]:::db
     Gate --> Store
 ```
 
 ---
 
-## Core Capabilities (v4 Highlights)
+## 2. Two Workspaces in One App (Investor Mode vs. Developer Mode)
 
-### 1. Universal Global Security Master & Zero-Threshold Data Layer
-- **Live Global Coverage (`12,997+` equities indexed on boot, extensible to `50,000+`):** Automatically hydrates official **NSE (`EQUITY_L.csv`, 2,663+ symbols with ISINs)** and **SEC EDGAR (`company_tickers_exchange.json`, 10,314+ symbols with CIKs)** alongside **OpenFIGI V3** on-demand `ISIN`/`CUSIP`/`Ticker` mapping across `IN`, `US`, `UK`, `EU`, `CH`, `JP`, `HK`, `SG`, `CA`, `AU`, and `KR`.
-- **Multi-Currency FX Normalization & Statutory Cost Models:** Automatically applies market-accurate statutory round-trip costs (India `26 bps` STT/stamp/GST, UK `55 bps` SDRT, HK `28 bps`, US `9 bps`) and spot FX conversion (`INR`, `USD`, `EUR`, `GBP`, `JPY`, `HKD`, `SGD`, `CAD`, `AUD`).
-- **Unbounded Streaming APIs:** Zero `12`-stock basket limit, zero `50`-quote batch cap (`POST /api/v1/market-data/quotes/stream` NDJSON), full cross-sectional sector peer percentiles (zero `limit=5` cap), and arbitrary backtest horizons (`1y` through `max` 30Y+ or custom `[start_date, end_date]`).
+You can toggle between **Investor Mode** and **Developer Mode** at any time from the sidebar so everyday users never get buried in math or backend logs, while engineers and quants get full institutional telemetry.
 
-### 2. Unbounded Long-Document GraphRAG & 20-Year Accounting Forensics
-- **Zero-Page-Cap Filing Ingestion (`RAPTOR + PageIndex`):** Ingests complete 150–600+ page SEC 10-Ks, NSE Ind-AS Annual Reports, and SEBI DRHPs with zero 40-page truncation, preserving financial tables, unit context (`₹ in Crores`, `$ in Millions`), and `#page=N` citation deep links.
-- **Full `8,192`-Token Cross-Encoder Reranking & Submodular Retrieval:** Unlocks `BAAI/bge-reranker-v2-m3`'s native `8,192`-token context window and selects evidence via marginal information-gain stopping rather than rigid small integer caps.
-- **Bi-Temporal Supply-Chain & Macro Knowledge Graph:** Stores `(Source, Relation, Target, disclosed_at)` edges (`SUPPLIES_TO`, `COMPETES_WITH`, `EXPOSED_TO_MACRO`) enforcing `disclosed_at <= as_of_date` to eliminate look-ahead bias, with 2-hop shock spillover propagation.
-- **Deterministic 20-Year Accounting Forensics:** Computes **Piotroski F-Score (`0–9`)**, **Beneish M-Score** (8-variable earnings manipulation detector), **Altman Z-Score**, **Sloan Accruals**, **ROIC vs. WACC Economic Value Added (EVA)**, SEC EDGAR 20-year XBRL timelines, and **Lazy Prices** consecutive-filing risk-word redline diffs.
+```mermaid
+flowchart LR
+    Toggle["Sidebar Mode Switch"] --> Investor["Investor Mode\n(Plain English · Zero Jargon)"]
+    Toggle --> Dev["Developer & Quant Mode\n(Full Telemetry & Institutional Math)"]
 
-### 3. Institutional Quantitative Finance Engine (`/api/v1/quant/*`)
-- **Barra Structural Multi-Factor Model & Rank-IC:** Decomposes total volatility into systematic factor variance (`MKT`, `MOM`, `BAB`, `QMJ`, `HML_REV`, `SMB`) vs. idiosyncratic stock-specific alpha, alongside Spearman Rank-IC decay curves and Grinold's Fundamental Law IR.
-- **WorldQuant `Alpha101`, Qlib `Alpha158` & Evolutionary `AlphaAgent`:** Vectorized execution of 14+ closed-form alphas (`500 equities × 500 days = 250,000 bar-cells` in **`0.78s`**), a Turing-safe AST symbolic expression compiler (immune to `eval` injection), and *AlphaAgent / QuantaAlpha* evolutionary factor mining with AST originality & complexity regularization.
-- **Statistical Arbitrage & Random Matrix Theory:** Pairwise **Engle-Granger ADF** + multivariate **Johansen VECM** cointegration, **Kalman Filter** dynamic hedge ratios ($\beta_t$), **Ornstein-Uhlenbeck** mean-reversion half-life ($\tau_{1/2}$) & cost-adjusted $z$-score signals, plus **Marchenko-Pastur RMT** eigenvalue clipping and Ledoit-Wolf shrinkage.
-- **Black-Litterman Agent-Quant Fusion & Tail-Risk Allocation:** Mathematically combines equilibrium priors with TradeAI's Multi-Agent committee views $(P, Q, \Omega)$, compared side-by-side against **NCO**, **HERC**, **Rockafellar-Uryasev Convex Min-CVaR**, **EVT Generalized Pareto 99% Expected Shortfall**, and **Quarter-Kelly** sizing.
-- **Volatility Econometrics, Market Impact & Overfitting Firewall:** Asymmetric **GJR-GARCH(1,1)** + **Corsi HAR-RV** + **Yang-Zhang OHLC** volatility forecasting, **Square-Root Market Impact Law** ($\Delta P/P \propto \sigma \sqrt{Q/V_{\text{ADV}}}$) + **Almgren-Chriss** multi-slice execution schedules, **CPCV**, **CSCV Probability of Backtest Overfitting (PBO)**, **White's Reality Check**, **Hansen's SPA**, and **1-Wasserstein** regime-drift detection.
+    Investor --> I1["Opportunities\nGlobal Scanner & AI Alert Sentinel"]
+    Investor --> I2["Trade Plan\nAction, Price Ladder, Health Badges & Quick Ticket"]
+    Investor --> I3["News & Filings\nOne-by-One Live News Stream & Cited Copilot"]
+    Investor --> I4["Compare Stocks\nPlain-English Winner & Runner-Up Narrative"]
+    Investor --> I5["Strategy Tester\nAuto-Selected Best Strategy & Plain-English Builder"]
+    Investor --> I6["Price Chart\nInteractive Candlesticks & 37+ Indicators"]
+    Investor --> I7["Paper Portfolio\nVirtual Orders, Thematic Baskets & Risk X-Ray"]
 
-### 4. Dual-Mode Workspace (Investor Simplicity vs. Developer / Quant Lab)
-Switch instantaneously between **Investor Mode** and **Developer Mode** from the sidebar:
-- **Investor Mode (Zero Jargon):**
-  - *Opportunities* (Regime-aware global scanner + AI Alert Sentinel)
-  - *Trade Plan* (Instant multi-horizon ladder, 7-channel plain-English pointers, 360° Accounting Health badges, progressive-disclosure drivers, Quick Paper Ticket)
-  - *News & Filings* (Live one-by-one SSE news streaming + cited Filings Copilot)
-  - *Compare Stocks* (Plain-English narrative winner/near-tie/runner-up comparator)
-  - *Strategy Tester* (Auto-opens on the regime-optimal strategy + Plain-English Custom Idea Builder + Portfolio Simulator)
-  - *Price Chart* (TradingView Lightweight Charts with 37+ indicators)
-  - *Paper Portfolio* (Persistent PostgreSQL ledger, Portfolio X-Ray, Thematic Baskets, Kill Switch)
-- **Developer & Quant Mode (Full Telemetry):** Adds **AI Agents** (Dify-style node execution inspector, latency waterfall, Bull/Bear debate banner), **Quant Lab** (5-tab institutional quantitative workstation + Master Regulatory/Factor Knowledge Base), and **Model Lab** (Champion/Challenger LightGBM, calibration curves, PSI drift, attribution ledger).
-
-### 5. Strix Security Hardening
-- **SSRF Outbound URL Firewall (`backend/app/security/ssrf.py`):** Blocks private RFC-1918 LANs, loopback, cloud metadata (`169.254.169.254`), and internal Docker service hostnames on outbound web/article scraping.
-- **ML Registry Integrity & Path Containment (`backend/app/ml/registry.py`):** Regex-validated version IDs, strict `Path.resolve().relative_to()` containment, and optional SHA-256 verification before loading model bundles.
-- **Per-Endpoint Sliding-Window Rate Limiting & Scoped Auth:** Redis-backed `RateLimiter` protecting compute-heavy `/quant/*` and search endpoints, timing-safe `hmac.compare_digest` for `X-Automation-Key`, and strict CORS + `SecurityHeadersMiddleware`.
-- **Loopback Infrastructure & Hardened CSP:** All internal Docker databases/services (`postgres`, `redis`, `qdrant`, `ollama`, `n8n`, `mlflow`, `prometheus`, `grafana`) bind strictly to `127.0.0.1`; Next.js ships production CSP (no `'unsafe-eval'`), `object-src 'none'`, `frame-ancestors 'none'`, and HSTS.
+    Dev --> D1["All 7 Investor Tabs\n(Expanded Raw Metrics & Traces)"]
+    Dev --> D2["AI Agents Inspector\nNode Timeline, Latency Waterfall & Bull/Bear Debate"]
+    Dev --> D3["Quant Lab Workstation\nBarra Factors, Alpha Miner, Black-Litterman, StatArb & KB"]
+    Dev --> D4["Model Lab\nChampion/Challenger ML, Calibration, Drift & Attribution"]
+```
 
 ---
 
-## Verified Benchmarks & Test Coverage
+## 3. Inside the 8-Agent AI Research Committee
 
-| Verification Suite | Result | Highlight Metrics |
+When you click **Analyze with AI**, TradeAI does not just prompt a single language model. It launches **8 specialized analysts in parallel**, streams live progress over Server-Sent Events (SSE), and passes every recommendation through deterministic math-only safety gates.
+
+```mermaid
+flowchart LR
+    Start["Select Any Global Stock\n(Instant Overview + Live News SSE)"] --> Specialists
+
+    subgraph Specialists["Parallel Specialist Committee"]
+        S1["Market Data\nPrice & Liquidity Integrity"]
+        S2["Technicals\nTrend, ADX, RSI & Options PCR"]
+        S3["Chart Patterns\nCandlesticks & TA Playbook"]
+        S4["Price Outlook\nMulti-Model Forecast Ensemble"]
+        S5["Fundamentals\nGrowth, Margins, Cash & Debt"]
+        S6["News & Filings\nVerified Catalysts & Risk Flags"]
+        S7["Sector & Macro\nFull Industry Rank & Macro Regime"]
+        S8["Strategy Backtest\n9 Historical Strategies Checked"]
+    end
+
+    Specialists --> Mem["FinMem 3-Tier Memory\n(Short, Medium & Long-Term Decay)"]
+    Mem --> Debate{"Borderline Conviction\nor High Disagreement?"}
+    Debate -- "Yes" --> BB["Bull vs. Bear Debate\nAdversarial Rebuttal Round"]
+    Debate -- "No (Fast Path)" --> Coord["Coordinator Agent\n7-Channel Plain-English Summary"]
+    BB --> Coord
+    Coord --> Gate["Deterministic Decision & Risk Gate\nATR Stop-Loss, Targets, Position Cap & Veto"]
+```
+
+- **Two-Tier Local GPU Routing:** Fast extraction and classification run on a lightweight local model while final synthesis runs on your primary local GPU model (with automatic circuit-breaking and queue-depth overflow protection so analyses never hang indefinitely).
+- **Why the AI Cannot Hallucinate Unsafe Trades:** Every price target, stop-loss, reward-to-risk ratio, and position size is calculated by deterministic Python code (`DecisionEngine` and `RiskEngine`), which can downgrade or veto any bullish AI narrative to `HOLD` or `NO-TRADE` when evidence is weak or downside risk is asymmetric.
+- **Closed-Loop Memory & Attribution:** After paper trades close or historical predictions mature, TradeAI grades the outcome and generates verbal critiques (*FinCon*-style) so each specialist's reliability weight adapts over time by market regime.
+
+---
+
+## 4. Unbounded Long-Document GraphRAG & 20-Year Accounting Forensics
+
+Traditional finance apps truncate annual reports after a few pages and lose financial tables. TradeAI removes those ceilings completely:
+
+```mermaid
+flowchart LR
+    Ingest["Full Regulatory Filings\n(SEC 10-K/10-Q · NSE Ind-AS Annual Reports · SEBI DRHPs)"] --> Parser["Zero-Page-Cap Layout Parser\nPreserves Tables, Unit Multipliers & Page Anchors"]
+
+    Parser --> Tree["Hierarchical RAPTOR + PageIndex Tree\nDocument TOC -> Section Summaries -> Contextual Leaves"]
+    Parser --> Diff["Lazy Prices YoY Redline Differ\nFlags New Litigation, Covenant & Risk-Factor Wording"]
+    Parser --> KG["Bi-Temporal Supply-Chain Graph\nCustomers, Suppliers, Competitors & Macro Links\n(Strict As-Of Date Filter — Zero Look-Ahead)"]
+
+    XBRL["20-Year XBRL & Multi-Cycle Statements"] --> Forensics["Deterministic Accounting Forensics\nPiotroski F-Score (0-9) · Beneish M-Score\nAltman Z-Score · Sloan Accruals · ROIC vs WACC EVA"]
+
+    Tree --> Rank["Hybrid Vector + Lexical Retrieval\nLong-Context Cross-Encoder Reranking\n+ Information-Gain Stopping Rule"]
+    KG --> Rank
+    Diff --> Out["Cited Copilot Answers (#page=N Links)\n+ Plain-English Investor Health Badges"]
+    Forensics --> Out
+    Rank --> Out
+```
+
+- **Zero Arbitrary Page or Article Ceilings:** Ingests multi-hundred-page filings end-to-end with clickable `#page=N` section citations, uses long-context cross-encoder reranking to keep full financial tables intact, and stops retrieval by **marginal information gain** rather than arbitrary small integer caps.
+- **Authoritative Primary Knowledge Base:** Directly connects to official regulatory, central bank, identifier, and academic factor sources (SEC EDGAR Submissions/CompanyFacts/Frames, NSE Corporate Filings & Shareholding/Pledging/SAST/PIT, BSE Announcements, SEBI, FRED, RBI DBIE, MOSPI, US Treasury, ECB, IMF, World Bank, OpenFIGI, GLEIF, Kenneth French, IIMA India Factors, Global Factor Data, Open Source Asset Pricing, AQR, Damodaran, and Qlib).
+
+---
+
+## 5. Institutional Quantitative Finance Engine (`Quant Lab`)
+
+Built directly into TradeAI's backend and exposed through the Developer **Quant Lab** workstation (while surfacing plain-English takeaways in Investor Mode):
+
+```mermaid
+flowchart TB
+    Uni["Universal Global Equity Universe\n(NSE · BSE · US · Europe · UK · Japan · HK · APAC · Multi-Currency FX)"] --> Signals
+
+    subgraph Signals["Alpha, Factor & Spread Engines"]
+        F1["Barra Structural Multi-Factor Model\nMKT · MOM · BAB · QMJ · Reversal · Size\nSystematic vs. Specific Alpha Variance"]
+        F2["Formulaic & Evolutionary Alpha Mining\nWorldQuant 101 · Qlib 158 · AST-Safe Compiler\nEvolutionary AlphaAgent (Originality & Complexity Gates)"]
+        F3["Statistical Arbitrage Scanner\nEngle-Granger ADF · Johansen VECM\nKalman Dynamic Beta · Ornstein-Uhlenbeck Half-Life"]
+    end
+
+    Signals --> Risk["Covariance Cleaning & Portfolio Construction\nMarchenko-Pastur RMT Denoising + Ledoit-Wolf Shrinkage\nBlack-Litterman (Fusing AI Agent Views) · NCO · HERC · Min-CVaR · EVT Tail Guard · Quarter-Kelly"]
+
+    Risk --> Exec["Volatility, Market Impact & Overfitting Firewall\nGJR-GARCH · HAR-RV · Yang-Zhang Vol\nAlmgren-Chriss Square-Root Impact Trajectory\nCPCV · CSCV PBO · White's Reality Check · Hansen's SPA · Wasserstein Drift"]
+```
+
+- **Black-Litterman Agent-Quant Fusion:** Converts qualitative AI committee convictions and calibrated confidence bands directly into mathematical investor views $(P, Q, \Omega)$ anchored to an RMT-denoised equilibrium prior.
+- **Turing-Safe Symbolic Alpha Compiler:** Parses custom mathematical factor expressions via Python's AST against a strict operator allowlist (`rank`, `zscore`, `ts_mean`, `ts_std`, `ts_delta`, `ts_rank`, `ts_corr`, `ts_decay`, `abs`, `log`, `sign`), blocking arbitrary code execution while evaluating `500 stocks × 500 days` (`250,000` cells) in **under 1 second**.
+- **Realistic Market-Impact Execution:** Replaces flat slippage assumptions with the **Square-Root Market Impact Law** and **Almgren-Chriss** multi-slice execution scheduling, estimating realistic capacity limits for both liquid large-caps and mid/small-cap equities.
+
+---
+
+## 6. Regime-Adaptive Backtester, Model Lab & Paper Trading
+
+### Regime-Adaptive Strategy Engine & Portfolio Simulator
+- **5-State Market Regime Classifier:** Automatically identifies whether a stock is in `TRENDING_UP`, `TRENDING_DOWN`, `RANGE`, `HIGH_VOL_CHOP`, or `BREAKOUT_COIL` using ADX, Bollinger bandwidth, Hurst exponent, realized volatility, moving-average slope, and Kaufman Efficiency Ratio.
+- **9 Built-In Historical Strategies + Plain-English Custom Builder:** Evaluates Trend Momentum, Donchian Turtle Breakout, RSI Swing, Bollinger Mean Reversion, SuperTrend + ADX, Bollinger Squeeze, Volume Breakout, MACD + 200-DMA, and VWAP Pullback — auto-opening on the regime-optimal strategy and supporting unbounded plain-English strategy rules.
+- **Multi-Currency Portfolio Simulator:** Runs cross-border baskets across arbitrary lookback windows (up to multi-decade `max` history) with ATR volatility sizing, correlation caps, Conformal HRP allocation, realistic country-specific statutory fees, Walk-Forward out-of-sample validation, Deflated Sharpe Ratio, and 1,000-run Monte Carlo drawdown bands.
+
+### Model Lab (Custom Machine Learning & Honest Report Card)
+- **Local Columnar Lakehouse (`DuckDB` + `Parquet`):** Stores multi-year daily OHLCV history locally for fast feature generation and zero-look-ahead time-ordered training.
+- **Cooperating LightGBM Models:** Trains an **Alpha Ranker** (relative 20-day outperformance score) alongside a **Triple-Barrier Calibrated Meta-Labeler** (honest win probability before stop-loss).
+- **Champion vs. Challenger Governance:** Saves every model version permanently, runs live shadow scoring on new Challengers, monitors **Population Stability Index (PSI) Feature Drift**, grades past predictions against real market outcomes in PostgreSQL, and supports zero-downtime atomic promotion.
+
+### Paper Portfolio, Thematic Baskets & Human-in-the-Loop (HITL) Broker Staging
+- **Persistent Virtual Desk:** Tracks cash, live-marked positions, P&L, stop-loss/target proximity alerts, Portfolio Risk X-Ray (sector & currency diversification), and an immutable event-sourced audit log.
+- **Unbounded Thematic & Direct-Indexing Baskets:** Preview target-vs-current share diffs across arbitrarily sized custom or preset baskets with market-session guards and a one-click **Emergency Kill Switch**.
+- **Human-in-the-Loop Broker Adapters:** Includes staging adapters (`Zerodha Kite`, `Upstox`, `Alpaca`) and n8n interactive approval workflows — every staged bracket order strictly requires explicit human confirmation.
+
+---
+
+## 7. Security & Trust Architecture
+
+- **SSRF Outbound Firewall:** Every external article/URL fetch is screened against private LAN ranges, loopback addresses, cloud metadata endpoints, and internal Docker service hostnames.
+- **Path-Safe & Integrity-Checked Model Registry:** Enforces strict version-ID regexes, canonical path containment, and optional SHA-256 verification before loading model bundles.
+- **Defense-in-Depth API & Frontend:** Timing-safe automation keys, Redis sliding-window rate limiting on compute and search endpoints, AST-only formula evaluation, loopback-only (`127.0.0.1`) bindings for all internal databases/services in Docker, and strict production CSP + HSTS headers in Next.js.
+
+---
+
+## 8. Technology Stack at a Glance
+
+| Layer | Technologies | Plain-English Role |
 |---|---|---|
-| **Backend Unit & Scale Suite (`pytest`)** | **`21 passed, 0 failed`** (`4.74s`) | Covers Phases 1–4, v3 Waves 1–4, Scaling Stages 1–2, and v4 Quant/GraphRAG/SSRF |
-| **500 Equities × 500 Days (`250,000` cells)** | **`0.777s`** | Full vectorized WorldQuant `Alpha101` + Qlib `Alpha158` + 500×500 RMT denoising |
-| **212-Case Historical Walk-Forward Eval** | **`212 passed, 0 failed`** | 5Y/10Y live portfolios (`+83.4%` India 10Y / `+196.8%` US 10Y, `0.93` Sharpe, `-16.2%` DD) |
-| **Frontend Build (`tsc` + `next build --turbopack`)** | **`0` errors** | Lean **`29.6 kB`** `/` route (`151 kB` First Load JS) via `next/dynamic` code-splitting |
+| **Frontend** | Next.js, React, TypeScript, Tailwind CSS, TradingView Lightweight Charts, Lenis | Dual Investor/Developer workspace, OKLCH dark & light themes, lazy-loaded tabs, interactive charts |
+| **API & Streaming** | FastAPI, Uvicorn, Pydantic, Server-Sent Events (SSE), NDJSON | High-speed async API, real-time news & agent streams, auth, rate limiting |
+| **Quant & ML** | NumPy, Pandas, SciPy, scikit-learn, LightGBM, XGBoost, CatBoost, DuckDB, PyArrow | Factor models, alpha mining, StatArb, Black-Litterman, RMT, GARCH/HAR-RV, Lakehouse ML |
+| **AI Agents & RAG** | LangGraph, LangChain, Ollama (`Qwen3`), Qdrant, `BAAI/bge-m3`, `bge-reranker-v2-m3` | 8-agent committee, local GPU inference, hybrid vector search, long-context reranking |
+| **Data & Persistence** | PostgreSQL, SQLAlchemy, Alembic, Redis | User accounts, watchlists, paper OMS, audit trail, prediction ledger, distributed caching |
+| **Automation & Ops** | n8n, Docker Compose, MLflow, Prometheus, Grafana | Scheduled cache warming, HITL alerts, reproducible containers, experiment & latency dashboards |
 
 ---
 
-## Quickstart (Docker Compose)
+## 9. Verified Benchmarks & Tests
+
+| Check | Result | Key Metrics |
+|---|---|---|
+| **Core & Quant Unit Suite (`pytest`)** | **100% Passing** | Full coverage across RAG runtime, research signals, regime router, scaling stores, SSRF firewall, 160-page RAPTOR recall, StatArb, RMT, Black-Litterman, and Almgren-Chriss |
+| **500 Equities × 500 Days (`250,000` cells)** | **`0.78s`** | Vectorized WorldQuant/Qlib alpha computation + 500×500 Marchenko-Pastur RMT denoising |
+| **Live Global Security Master** | **`12,997+` equities** | Official NSE (`2,663+` with ISINs) + SEC EDGAR (`10,314+` with CIKs) + on-demand OpenFIGI global resolution |
+| **Frontend Typecheck & Production Build** | **`0` errors** | Lean root bundle via lazy-loaded dynamic tab code-splitting |
+
+---
+
+## 10. Quickstart
 
 ### Prerequisites
-- **Docker Desktop** (NVIDIA GPU recommended for local Ollama `qwen3:8b`)
-- **Node.js 22/24+** (for the Next.js 15 frontend)
-- **Python 3.13+ & `uv`** (optional, for running local tests/benchmarks outside Docker)
+- **Docker Desktop** (NVIDIA GPU recommended for fast local Ollama inference)
+- **Node.js & npm** (for running the Next.js frontend)
+- **Python & `uv`** (optional, for running local tests or scripts outside Docker)
 
-### 1. Start Backend & Core Services
+### 1. Start the Backend & Core Services
 ```powershell
 Copy-Item .env.docker .env
 docker compose up -d --build
 ```
-
-> **GPU & Startup Tuning:** `Dockerfile.api` launches `/app/.venv/bin/uvicorn` directly (zero startup package downloads), and `docker-compose.yml` configures Ollama Flash Attention (`OLLAMA_FLASH_ATTENTION=1`) + 8-bit KV cache (`q8_0`) so `qwen3:8b` runs cleanly on an 8 GB GPU.
 
 ### 2. Apply Database Migrations
 ```powershell
 docker compose exec api /app/.venv/bin/alembic upgrade head
 ```
 
-### 3. Run the Frontend
+### 3. Start the Frontend
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-### Optional: Start Observability Stack (MLflow + Prometheus + Grafana)
+### Optional: Start Observability Dashboards (MLflow + Prometheus + Grafana)
 ```powershell
 docker compose --profile observability up -d
 ```
 
 ### Local Service URLs
 
-| Service | URL | Binding |
+| Service | URL | Purpose |
 |---|---|---|
-| **TradeAI Web App** | http://localhost:3000 | Next.js 15 Investor & Developer/Quant UI |
-| **FastAPI & Swagger Docs** | http://localhost:8000/docs | Core API + `/api/v1/quant` + SSE streams |
-| **n8n Automation** | http://127.0.0.1:5678 | HITL approvals & nightly cache warmer |
-| **Qdrant Dashboard** | http://127.0.0.1:6333/dashboard | `int8`-quantized hybrid vector store |
-| **Ollama Local LLM** | http://127.0.0.1:11434 | Local GPU inference server |
-| **MLflow / Grafana** *(observability profile)* | http://127.0.0.1:5000 / http://127.0.0.1:3001 | Experiments & Prometheus dashboards |
+| **TradeAI Web App** | http://localhost:3000 | Investor Mode & Developer / Quant Lab workspace |
+| **FastAPI & Swagger Docs** | http://localhost:8000/docs | Interactive API explorer |
+| **n8n Automation** | http://127.0.0.1:5678 | HITL approvals & nightly cache-warming workflows |
+| **Qdrant Dashboard** | http://127.0.0.1:6333/dashboard | Vector store & quantized index browser |
+| **Ollama Local LLM** | http://127.0.0.1:11434 | Local GPU inference engine |
+| **MLflow / Grafana** *(observability profile)* | http://127.0.0.1:5000 / http://127.0.0.1:3001 | Experiment tracking & system dashboards |
 
 ---
 
-## Active API Endpoints (`/api/v1`)
+## 11. Active API Modules
 
-| Prefix | Capabilities |
+| Route Group | What It Powers |
 |---|---|
-| `/api/v1/auth/*` | Registration, JWT access/refresh tokens, RBAC profile |
-| `/api/v1/market-data/*` | Live quotes, NDJSON batch streaming (`/quotes/stream`), Universal Security Master search (Ticker/ISIN/CIK/OpenFIGI), history, options |
-| `/api/v1/quant/*` | 360° Factor/Forensics/Vol/Execution tearsheet, `Alpha101`/`AlphaAgent` miner, Black-Litterman + RMT + NCO/HERC/CVaR/EVT optimizer, Johansen/Kalman/OU StatArb scanner, unbounded RAPTOR filing forensics, Master Knowledge Base |
-| `/api/v1/agents/*` | 8-Agent FinMem + Bull/Bear debate jobs with real-time SSE streaming (`/jobs/{id}/stream`) & run history |
-| `/api/v1/research/*` | Multi-horizon Trade Plans, instant quick-brief, one-by-one live news SSE (`/news-stream`), 20Y fundamentals, 4-model forecasts |
-| `/api/v1/rag/*` | Unbounded filing ingestion, contextual chunking, `8,192`-ctx reranking, cited Stock Copilot |
-| `/api/v1/backtesting/*` | 9-strategy simulator, 5-state Regime Router + Walk-Forward OOS, multi-currency Portfolio Simulator, Natural-Language Strategy DSL |
-| `/api/v1/trading/*` | PostgreSQL Paper OMS, HITL bracket staging (`Kite`/`Upstox`/`Alpaca`), unbounded direct-indexing baskets, Portfolio X-Ray, Kill Switch, event-sourced audit trail |
-| `/api/v1/intelligence/*` | Market regime mood, global opportunity scanner, full-cohort sector peers, narrative comparison, AI Alert Sentinel |
-| `/api/v1/features/*` & `/derivatives/*` | 37+ chart indicators, PCR, IV regime, OI support/resistance |
-| `/api/v1/mlops/*` | Lakehouse ingestion, Champion/Challenger LightGBM training & promotion, outcome ledger, PSI drift, agent attribution |
+| `auth` | User registration, JWT login/refresh, RBAC profile |
+| `market-data` | Live quotes, streaming NDJSON batch quotes, global Ticker/ISIN/CIK/OpenFIGI search, OHLCV history, options |
+| `quant` | 360° Factor/Forensics/Vol/Execution tearsheets, Alpha101/AlphaAgent mining, Black-Litterman/RMT/CVaR/EVT optimization, StatArb cointegration scanner, unbounded RAPTOR filing forensics, Master Knowledge Base |
+| `agents` | 8-agent committee jobs with real-time SSE streaming, Bull/Bear debate, FinMem memory, and run history |
+| `research` | Multi-horizon Trade Plans, instant quick-brief, live one-by-one news SSE, 20-year fundamentals, multi-model forecasts |
+| `rag` | Unbounded filing ingestion, contextual chunking, long-context reranking, cited Stock Copilot Q&A |
+| `backtesting` | 9-strategy simulator, regime router + Walk-Forward OOS, multi-currency portfolio simulator, plain-English Strategy DSL |
+| `trading` | Persistent Paper OMS, HITL broker staging, unbounded thematic baskets, Portfolio X-Ray, Kill Switch, event-sourced audit trail |
+| `intelligence` | Global market mood, opportunity scanner, full-cohort sector peer rankings, narrative comparison, AI Alert Sentinel |
+| `features` & `derivatives` | 37+ technical indicators, Put/Call ratio, IV regime, OI support/resistance |
+| `mlops` | Lakehouse ingestion, Champion/Challenger LightGBM training & promotion, outcome grading, PSI drift, trade attribution |
 
 ---
 
-## Repository Structure
+## 12. Repository Structure
 
 ```text
 TradeAI/
 ├── automation/n8n/workflows/        # HITL approvals, nightly cache warmer & scheduled research flows
 ├── backend/
-│   ├── alembic/                     # PostgreSQL migrations
+│   ├── alembic/                     # PostgreSQL schema migrations
 │   ├── app/
-│   │   ├── api/v1/                  # 13 FastAPI v1 route modules (including /quant)
-│   │   ├── domain/                  # SQLAlchemy models & Pydantic schemas
-│   │   ├── infrastructure/          # Postgres, Redis DistributedJobStore & SlidingWindowRateLimiter
-│   │   ├── ml/                      # DuckDB Lakehouse, LightGBM, path-safe Registry, drift, QLoRA
-│   │   ├── security/                # JWT, RBAC, SSRF outbound URL firewall
+│   │   ├── api/                     # FastAPI route modules & auth/rate-limit dependencies
+│   │   ├── domain/                  # Database models & Pydantic schemas
+│   │   ├── infrastructure/          # PostgreSQL, Redis job store & sliding-window rate limiter
+│   │   ├── ml/                      # DuckDB Lakehouse, LightGBM trainer, path-safe registry, drift & QLoRA
+│   │   ├── security/                # JWT, RBAC & SSRF outbound URL firewall
 │   │   └── services/
-│   │       ├── agents/              # 8 specialists, FinMem, conditional Debate, 2-tier LLM Router
-│   │       ├── backtesting/         # Regime router, Walk-Forward, Portfolio engine, Conformal HRP, DSL
-│   │       ├── forecasting/         # ETS, Ridge, Vol, GBDT, Chronos/TimesFM ensemble
-│   │       ├── intelligence/        # Global scanner, full-cohort sector peers, Compare, Alert Sentinel
-│   │       ├── market_data/         # Universal Security Master (NSE/SEC/OpenFIGI), FX, NSE depth
+│   │       ├── agents/              # 8 specialists, FinMem memory, conditional debate & 2-tier LLM router
+│   │       ├── backtesting/         # Regime router, Walk-Forward, Portfolio engine, Conformal HRP & DSL
+│   │       ├── forecasting/         # Statistical, ML & foundation time-series forecast ensemble
+│   │       ├── intelligence/        # Global scanner, full-cohort sector peers, Compare & Alert Sentinel
+│   │       ├── market_data/         # Universal Security Master (NSE/SEC/OpenFIGI), FX & NSE depth
 │   │       ├── mlops/               # Prediction ledger & closed-loop trade attribution
-│   │       ├── quant/               # Barra factors, Alpha101/AlphaAgent, StatArb, BL/RMT/EVT, Almgren-Chriss, CPCV/SPA
-│   │       ├── rag/                 # Unbounded RAPTOR GraphRAG, Bi-Temporal KG, 8192-ctx BGE, int8 Qdrant
-│   │       ├── research/            # 20Y XBRL forensics (F/M/Z/EVA/Lazy Prices), persistent corpus, news SSE
-│   │       └── trading/             # Paper OMS, HITL broker adapters, baskets, market guards
-│   └── tests/unit/                  # Full v1–v4 unit, security & 500x500 scale test suites
-├── docker/                          # Production Dockerfile.api, Ollama GPU init, Prometheus/Grafana
+│   │       ├── quant/               # Barra factors, Alpha mining, StatArb, BL/RMT/EVT, Almgren-Chriss & CPCV/SPA
+│   │       ├── rag/                 # Unbounded RAPTOR GraphRAG, Bi-Temporal KG, BGE reranker & quantized Qdrant
+│   │       ├── research/            # 20-year XBRL forensics, persistent corpus & live news SSE
+│   │       └── trading/             # Paper OMS, HITL broker adapters, baskets & market-hour guards
+│   └── tests/                       # Unit, security, scale & database integration tests
+├── docker/                          # Production API Dockerfile, Ollama GPU init & observability configs
 └── frontend/
-    ├── DESIGN.md                    # OKLCH dual-theme design system tokens & UX specification
-    ├── app/                         # Next.js 15 App Router workspace + globals.css
-    ├── components/                  # Investor & Developer tabs including lazy-loaded QuantLabTab
-    └── lib/                         # Typed API client, SSE streams, uiMode, watchlists, tearsheet export
+    ├── DESIGN.md                    # OKLCH dual-theme design tokens & UX guidelines
+    ├── app/                         # Next.js App Router workspace & global theme styles
+    ├── components/                  # Investor & Developer/Quant Lab UI components
+    └── lib/                         # Typed API client, SSE streams, mode toggle, watchlists & tearsheet export
 ```
