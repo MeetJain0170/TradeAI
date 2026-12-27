@@ -2,6 +2,7 @@
 
 import type { ForecastHorizon, QuoteResponse } from "@/lib/api";
 import { currencySymbolFor, exchangeLabelFor } from "@/lib/currency";
+import type { UIMode } from "@/lib/uiMode";
 
 const HORIZONS: {
   key: ForecastHorizon;
@@ -42,6 +43,8 @@ export default function CommandHeader({
   useLlm,
   onUseLlmChange,
   analyzing,
+  analysisElapsedSec = 0,
+  lastAnalysisDurationSec = null,
   progressPct,
   stageText,
   onRunDeepAnalysis,
@@ -49,6 +52,7 @@ export default function CommandHeader({
   canExportTearsheet = false,
   onExportMarkdown,
   onPrintTearsheet,
+  uiMode = "consumer",
 }: {
   symbol: string;
   canonicalName: string | null;
@@ -62,6 +66,8 @@ export default function CommandHeader({
   useLlm: boolean;
   onUseLlmChange: (v: boolean) => void;
   analyzing: boolean;
+  analysisElapsedSec?: number;
+  lastAnalysisDurationSec?: number | null;
   progressPct: number;
   stageText: string;
   onRunDeepAnalysis: () => void;
@@ -69,6 +75,7 @@ export default function CommandHeader({
   canExportTearsheet?: boolean;
   onExportMarkdown?: () => void;
   onPrintTearsheet?: () => void;
+  uiMode?: UIMode;
 }) {
   const price = quote ? Number(quote.price) : null;
   const prevClose = quote?.prev_close ? Number(quote.prev_close) : null;
@@ -200,23 +207,25 @@ export default function CommandHeader({
             ))}
           </div>
 
-          <label
-            className="tr-press inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium"
-            style={{
-              backgroundColor: "var(--glass-tile)",
-              borderColor: "var(--glass-border)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <input
-              type="checkbox"
-              checked={useLlm}
-              onChange={(e) => onUseLlmChange(e.target.checked)}
-              className="h-3.5 w-3.5"
-              style={{ accentColor: "var(--accent-primary)" }}
-            />
-            <span>Qwen3 AI</span>
-          </label>
+          {uiMode === "dev" && (
+            <label
+              className="tr-press inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium"
+              style={{
+                backgroundColor: "var(--glass-tile)",
+                borderColor: "var(--glass-border)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={useLlm}
+                onChange={(e) => onUseLlmChange(e.target.checked)}
+                className="h-3.5 w-3.5"
+                style={{ accentColor: "var(--accent-primary)" }}
+              />
+              <span>Qwen3 AI</span>
+            </label>
+          )}
 
           {canExportTearsheet && onExportMarkdown && onPrintTearsheet && (
             <div className="inline-flex items-center gap-1">
@@ -247,13 +256,27 @@ export default function CommandHeader({
             Paper Trade
           </button>
 
+          {!analyzing && lastAnalysisDurationSec != null && (
+            <span
+              className="rounded-lg border px-2.5 py-1.5 font-mono text-[11px] tr-tabular"
+              style={{
+                borderColor: "var(--glass-border)",
+                backgroundColor: "var(--glass-tile)",
+                color: "var(--text-secondary)",
+              }}
+              title="Time taken by the last multi-agent AI analysis"
+            >
+              ⏱ {lastAnalysisDurationSec.toFixed(1)}s
+            </span>
+          )}
+
           <button
             type="button"
             onClick={onRunDeepAnalysis}
             disabled={analyzing}
-            className="tr-btn-primary px-4 py-2 text-xs"
+            className="tr-btn-primary px-4 py-2 text-xs font-mono tr-tabular"
           >
-            {analyzing ? "Analyzing…" : "Analyze with AI"}
+            {analyzing ? `Analyzing… ${analysisElapsedSec}s` : "Analyze with AI"}
           </button>
         </div>
       </div>
@@ -267,8 +290,14 @@ export default function CommandHeader({
             className="flex items-center justify-between text-xs"
             style={{ color: "var(--text-secondary)" }}
           >
-            <span className="capitalize">{stageText || "Running RAG & Agents…"}</span>
-            <span className="font-mono tr-tabular">{progressPct}%</span>
+            <span className="capitalize">
+              {uiMode === "consumer"
+                ? "Analyzing price trends, financials & latest news…"
+                : stageText || "Running RAG & Agents…"}
+            </span>
+            <span className="font-mono tr-tabular">
+              {analysisElapsedSec}s · {progressPct}%
+            </span>
           </div>
           <div
             className="h-1.5 w-full overflow-hidden rounded-full"

@@ -1,11 +1,30 @@
 "use client";
 
+import { useState } from "react";
 import type {
   AgentReport,
   AgentRunSummary,
   MultiAgentAnalysisResponse,
 } from "@/lib/api";
+import type { UIMode } from "@/lib/uiMode";
 import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
+
+const CONSUMER_AGENT_TITLES: Record<string, string> = {
+  technical: "Technical Trend & Momentum",
+  chartpattern: "Chart Patterns & Key Levels",
+  fundamental: "Company Financials & Valuation",
+  news: "News & Official Filings",
+  forecast: "Price Outlook & Range",
+  macro: "Market & Sector Peers",
+  backtest: "Historical Strategy Check",
+  risk: "Risk & Downside Check",
+};
+
+function formatAgentTitle(rawAgent: string, uiMode: UIMode): string {
+  const base = rawAgent.replace(/(Agent|Analysis|Validation)$/i, "");
+  if (uiMode === "dev") return base;
+  return CONSUMER_AGENT_TITLES[base.toLowerCase()] ?? base;
+}
 
 const TOGGLEABLE_AGENTS = [
   { id: "technical", label: "Technical", desc: "Price action, MAs, RSI, MACD" },
@@ -47,15 +66,30 @@ function formatLatency(ms: number): string {
 
 function AgentCard({
   report,
+  uiMode = "consumer",
+  expanded = false,
+  onSelect,
   onOpenBacktester,
 }: {
   report: AgentReport;
+  uiMode?: UIMode;
+  expanded?: boolean;
+  onSelect?: () => void;
   onOpenBacktester?: () => void;
 }) {
   const st = dirStyle(report.direction);
   const confPct = Math.round(report.confidence * 100);
   return (
-    <article className="tr-glass-tile relative flex flex-col justify-between overflow-hidden p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20">
+    <article
+      onClick={onSelect}
+      className={`tr-glass-tile relative flex flex-col justify-between overflow-hidden p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-white/20 ${
+        onSelect ? "cursor-pointer" : ""
+      }`}
+      style={{
+        borderColor: expanded ? "var(--accent-primary)" : undefined,
+        boxShadow: expanded ? "0 0 0 1px var(--accent-primary)" : undefined,
+      }}
+    >
       {/* Top glowing confidence bar */}
       <div
         className="absolute inset-x-0 top-0 h-[3px]"
@@ -75,11 +109,13 @@ function AgentCard({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-[15px] font-semibold">
-              {report.agent.replace(/Agent$/, "")}
+              {formatAgentTitle(report.agent, uiMode)}
             </h3>
-            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              {report.role}
-            </p>
+            {uiMode === "dev" && (
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                {report.role}
+              </p>
+            )}
           </div>
           <span
             className="shrink-0 rounded-md px-2.5 py-0.5 font-mono text-xs font-semibold tr-tabular"
@@ -143,6 +179,7 @@ function AgentCard({
 }
 
 export default function AgentsTab({
+  uiMode = "consumer",
   symbol,
   result,
   recentRuns,
@@ -155,6 +192,7 @@ export default function AgentsTab({
   onRunDeepAnalysis,
   onOpenBacktester,
 }: {
+  uiMode?: UIMode;
   symbol: string;
   result: MultiAgentAnalysisResponse | null;
   recentRuns: AgentRunSummary[];
@@ -167,6 +205,8 @@ export default function AgentsTab({
   onRunDeepAnalysis: () => void;
   onOpenBacktester?: () => void;
 }) {
+  const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
+
   if (error) {
     return (
       <section className="tr-surface p-6">
@@ -188,45 +228,59 @@ export default function AgentsTab({
     return (
       <section className="tr-surface p-8 text-center tr-fade-in">
         <h2 className="tr-section-title text-xl">
-          Multi-Agent Committee for {symbol}
+          {uiMode === "dev"
+            ? `Multi-Agent Committee for ${symbol}`
+            : `AI Research Team for ${symbol}`}
         </h2>
         <p
           className="mx-auto mt-2 max-w-lg text-[13.5px] leading-relaxed"
           style={{ color: "var(--text-secondary)" }}
         >
-          Select which specialist agents participate in the committee below, then run{" "}
-          <strong style={{ color: "var(--text-primary)" }}>Analyze with AI</strong> to inspect the
-          live RAG retrieval pipeline and individual agent votes.
+          {uiMode === "dev" ? (
+            <>
+              Select which specialist agents participate in the committee below, then run{" "}
+              <strong style={{ color: "var(--text-primary)" }}>Analyze with AI</strong> to inspect
+              the live RAG retrieval pipeline and individual agent votes.
+            </>
+          ) : (
+            <>
+              Run <strong style={{ color: "var(--text-primary)" }}>Analyze with AI</strong> to
+              review price trends, chart patterns, company financials, latest news, and downside
+              risks in plain language.
+            </>
+          )}
         </p>
 
-        <div className="mx-auto mt-6 grid max-w-6xl grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
-          {TOGGLEABLE_AGENTS.map((ag) => {
-            const on = enabledAgents.includes(ag.id);
-            return (
-              <button
-                key={ag.id}
-                type="button"
-                onClick={() => onToggleAgent(ag.id)}
-                className="tr-glass-tile tr-press p-3 text-left"
-                style={{
-                  backgroundColor: on ? "var(--accent-soft)" : "var(--glass-tile)",
-                  borderColor: on ? "var(--accent-primary)" : "var(--glass-border)",
-                  opacity: on ? 1 : 0.55,
-                }}
-              >
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className={on ? "" : "line-through"}>{ag.label}</span>
-                  <span style={{ color: on ? "var(--accent-primary)" : "var(--text-muted)" }}>
-                    {on ? "ON" : "OFF"}
-                  </span>
-                </div>
-                <p className="mt-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                  {ag.desc}
-                </p>
-              </button>
-            );
-          })}
-        </div>
+        {uiMode === "dev" && (
+          <div className="mx-auto mt-6 grid max-w-6xl grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+            {TOGGLEABLE_AGENTS.map((ag) => {
+              const on = enabledAgents.includes(ag.id);
+              return (
+                <button
+                  key={ag.id}
+                  type="button"
+                  onClick={() => onToggleAgent(ag.id)}
+                  className="tr-glass-tile tr-press p-3 text-left"
+                  style={{
+                    backgroundColor: on ? "var(--accent-soft)" : "var(--glass-tile)",
+                    borderColor: on ? "var(--accent-primary)" : "var(--glass-border)",
+                    opacity: on ? 1 : 0.55,
+                  }}
+                >
+                  <div className="flex items-center justify-between text-xs font-semibold">
+                    <span className={on ? "" : "line-through"}>{ag.label}</span>
+                    <span style={{ color: on ? "var(--accent-primary)" : "var(--text-muted)" }}>
+                      {on ? "ON" : "OFF"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                    {ag.desc}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <button
           type="button"
@@ -289,6 +343,21 @@ export default function AgentsTab({
         />
       )}
       {/* Header + Agent Toggles */}
+      {result.research_memory?.delta_summary && (
+        <div
+          className="rounded-xl border px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+          style={{
+            borderColor: "var(--glass-border)",
+            backgroundColor: "var(--glass-tile)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <span>
+            <strong style={{ color: "var(--accent-primary)" }}>Research Memory:</strong>{" "}
+            {result.research_memory.delta_summary}
+          </span>
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="tr-section-title">AI Agents &amp; Pipeline</h2>
@@ -304,40 +373,117 @@ export default function AgentsTab({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {TOGGLEABLE_AGENTS.map((ag) => {
-            const on = enabledAgents.includes(ag.id);
-            return (
-              <button
-                key={ag.id}
-                type="button"
-                title={ag.desc}
-                onClick={() => onToggleAgent(ag.id)}
-                className={`tr-press rounded-lg border px-2.5 py-1 text-xs font-medium ${
-                  on ? "" : "line-through opacity-55"
-                }`}
-                style={{
-                  backgroundColor: on ? "var(--accent-soft)" : "var(--glass-tile)",
-                  borderColor: on ? "var(--accent-primary)" : "var(--glass-border)",
-                  color: on ? "var(--accent-primary)" : "var(--text-muted)",
-                }}
-              >
-                {ag.label}
-              </button>
-            );
-          })}
+          {uiMode === "dev" &&
+            TOGGLEABLE_AGENTS.map((ag) => {
+              const on = enabledAgents.includes(ag.id);
+              return (
+                <button
+                  key={ag.id}
+                  type="button"
+                  title={ag.desc}
+                  onClick={() => onToggleAgent(ag.id)}
+                  className={`tr-press rounded-lg border px-2.5 py-1 text-xs font-medium ${
+                    on ? "" : "line-through opacity-55"
+                  }`}
+                  style={{
+                    backgroundColor: on ? "var(--accent-soft)" : "var(--glass-tile)",
+                    borderColor: on ? "var(--accent-primary)" : "var(--glass-border)",
+                    color: on ? "var(--accent-primary)" : "var(--text-muted)",
+                  }}
+                >
+                  {ag.label}
+                </button>
+              );
+            })}
           <button
             type="button"
             onClick={onRunDeepAnalysis}
             disabled={analyzing}
             className="tr-btn-secondary ml-1 px-3 py-1 text-xs"
           >
-            {analyzing ? "Running…" : "Re-run"}
+            {analyzing ? "Running…" : uiMode === "dev" ? "Re-run" : "Refresh Analysis"}
           </button>
         </div>
       </div>
 
-      {/* Proprietary Quant-ML Model Telemetry Banner */}
-      {result.ml_prediction && (
+      {/* Proprietary Quant-ML Model Telemetry Banner (Developer Mode) */}
+      {uiMode === "dev" && (
+        <div className="tr-glass-tile p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+              Developer Telemetry · v3 Agentic Pipeline
+            </span>
+            <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+              <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
+                LLM: 2-Tier Parallel (Sem=2)
+              </span>
+              <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
+                Memory: FinMem 3-Tier
+              </span>
+              <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
+                RAG: Contextual + Grounded
+              </span>
+              <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
+                Transport: SSE Stream
+              </span>
+            </div>
+          </div>
+
+          {/* Per-Agent Latency Waterfall */}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {specialistCards.map((rep) => {
+              const maxMs = Math.max(100, ...specialistCards.map((r) => r.latency_ms || 0));
+              const pct = Math.min(100, Math.round(((rep.latency_ms || 0) / maxMs) * 100));
+              return (
+                <div
+                  key={`lat-${rep.agent}`}
+                  className="rounded-lg border px-2.5 py-1.5 text-[11px]"
+                  style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--glass-bg)" }}
+                >
+                  <div className="flex items-center justify-between font-mono">
+                    <span className="truncate font-semibold">{rep.agent.replace(/(Agent|Analysis|Validation)$/i, "")}</span>
+                    <span style={{ color: "var(--text-muted)" }}>
+                      {rep.mode} · {formatLatency(rep.latency_ms || 0)}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--glass-tile)" }}>
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.max(8, pct)}%`,
+                        backgroundColor: rep.mode === "FALLBACK" ? "var(--cautious)" : "var(--accent-primary)",
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Conditional Bull-vs-Bear Disagreement Telemetry */}
+          {(() => {
+            const bulls = specialistCards.filter((r) => r.direction === "BULLISH");
+            const bears = specialistCards.filter((r) => r.direction === "BEARISH");
+            const split = Math.min(bulls.length, bears.length) / Math.max(specialistCards.length, 1);
+            if (split < 0.25 && Math.abs(result.decision.score) > 0.2) return null;
+            return (
+              <div
+                className="rounded-lg border px-3 py-2 text-xs"
+                style={{ borderColor: "var(--caution)", backgroundColor: "var(--caution-soft)" }}
+              >
+                <span className="font-semibold" style={{ color: "var(--caution-ink)" }}>
+                  Bull vs. Bear Debate Active ({bulls.length} Bullish vs {bears.length} Bearish · Split {Math.round(split * 100)}%):
+                </span>{" "}
+                <span style={{ color: "var(--text-secondary)" }}>
+                  Borderline conviction detected — inspect individual agent cards below for full evidence citations &amp; fallback reasons.
+                </span>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {uiMode === "dev" && result.ml_prediction && (
         <div className="tr-glass-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
@@ -383,8 +529,8 @@ export default function AgentsTab({
         </div>
       )}
 
-      {/* Connected Horizontal RAG Pipeline Stepper */}
-      {result.rag_trace && result.rag_trace.stages.length > 0 && (
+      {/* Connected Horizontal RAG Pipeline Stepper (Developer Mode) */}
+      {uiMode === "dev" && result.rag_trace && result.rag_trace.stages.length > 0 && (
         <div className="border-y py-4" style={{ borderColor: "var(--glass-border)" }}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="tr-micro-label">RAG Pipeline Execution</span>
@@ -547,16 +693,143 @@ export default function AgentsTab({
         </div>
       )}
 
-      {/* Specialist Cards Grid */}
+      {/* Specialist Cards Grid (click any agent to inspect full Dify-style node trace) */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {specialistCards.map((rep) => (
           <AgentCard
             key={rep.agent}
             report={rep}
+            uiMode={uiMode}
+            expanded={expandedAgent === rep.agent}
+            onSelect={() =>
+              setExpandedAgent((prev) => (prev === rep.agent ? null : rep.agent))
+            }
             onOpenBacktester={onOpenBacktester}
           />
         ))}
       </div>
+
+      {/* Expanded Agent Node Working Inspector */}
+      {(() => {
+        const activeRep = specialistCards.find((r) => r.agent === expandedAgent);
+        if (!activeRep) return null;
+        const st = dirStyle(activeRep.direction);
+        return (
+          <div
+            className="tr-surface border p-5 space-y-4 tr-fade-in"
+            style={{ borderColor: "var(--accent-primary)" }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                    Node Execution Inspector
+                  </span>
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-[10px] font-semibold"
+                    style={{ backgroundColor: st.bg, color: st.fg }}
+                  >
+                    {activeRep.direction} {Math.round(activeRep.confidence * 100)}%
+                  </span>
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-[10px]"
+                    style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-secondary)" }}
+                  >
+                    Mode: {activeRep.mode}
+                  </span>
+                  {activeRep.latency_ms != null && (
+                    <span
+                      className="rounded px-2 py-0.5 font-mono text-[10px]"
+                      style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-muted)" }}
+                    >
+                      {formatLatency(activeRep.latency_ms)}
+                    </span>
+                  )}
+                  {activeRep.prompt_version && (
+                    <span
+                      className="rounded px-2 py-0.5 font-mono text-[10px]"
+                      style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-muted)" }}
+                    >
+                      Prompt {activeRep.prompt_version}
+                    </span>
+                  )}
+                </div>
+                <h3 className="mt-1 text-base font-semibold">
+                  {activeRep.agent} — {activeRep.role}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExpandedAgent(null)}
+                className="tr-btn-secondary px-2.5 py-1 text-xs"
+              >
+                Close
+              </button>
+            </div>
+
+            <p className="text-[13.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+              {activeRep.summary}
+            </p>
+
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="tr-glass-tile p-3.5 space-y-1.5">
+                <div className="tr-micro-label">All Signals ({activeRep.signals.length})</div>
+                {activeRep.signals.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>None recorded.</p>
+                ) : (
+                  <ul className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                    {activeRep.signals.map((s, idx) => (
+                      <li key={idx}>• {formatSignalTag(s)}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="tr-glass-tile p-3.5 space-y-1.5">
+                <div className="tr-micro-label">All Risks ({activeRep.risks.length})</div>
+                {activeRep.risks.length === 0 ? (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>No risks flagged.</p>
+                ) : (
+                  <ul className="space-y-1 text-xs" style={{ color: "var(--negative-ink)" }}>
+                    {activeRep.risks.map((rk, idx) => (
+                      <li key={idx}>• {rk}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="tr-glass-tile p-3.5 space-y-1.5">
+                <div className="tr-micro-label">Limitations &amp; Citations</div>
+                {activeRep.limitations.length > 0 && (
+                  <ul className="space-y-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                    {activeRep.limitations.map((lim, idx) => (
+                      <li key={idx}>• {lim}</li>
+                    ))}
+                  </ul>
+                )}
+                {activeRep.evidence_ids.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {activeRep.evidence_ids.map((cid) => (
+                      <span
+                        key={cid}
+                        className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+                        style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-primary)" }}
+                      >
+                        [{cid}]
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {activeRep.error && (
+                  <p className="pt-1 font-mono text-[11px]" style={{ color: "var(--caution-ink)" }}>
+                    Fallback reason: {activeRep.error}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Dedicated Full-Width Advisory Risk Strip */}
       {(() => {

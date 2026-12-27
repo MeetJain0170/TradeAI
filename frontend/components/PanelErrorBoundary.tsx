@@ -25,14 +25,14 @@ export default class PanelErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="tr-glass w-full overflow-hidden p-5 tr-fade-in">
-          <p className="text-xs text-white/45">
+        <div className="tr-surface w-full overflow-hidden p-5 tr-fade-in">
+          <p className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
             {this.props.label} failed to render.
           </p>
           <button
             type="button"
             onClick={() => this.setState({ hasError: false })}
-            className="mt-3 rounded-lg border border-white/[0.07] px-3 py-1.5 text-[11px] text-emerald-300/80 transition-colors hover:bg-white/[0.035]"
+            className="tr-btn-secondary mt-3 px-3 py-1.5 text-xs"
           >
             Retry
           </button>

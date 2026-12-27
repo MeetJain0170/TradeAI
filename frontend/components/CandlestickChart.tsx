@@ -394,13 +394,14 @@ export default function CandlestickChart({
 
     return () => {
       disposed = true;
-      for (const [id, ch] of Object.entries(oscChartsRef.current)) {
+      const charts = oscChartsRef.current;
+      for (const [id, ch] of Object.entries(charts)) {
         try {
           ch.remove();
         } catch {
           /* ignore */
         }
-        delete oscChartsRef.current[id];
+        delete charts[id];
       }
     };
   }, [selectedOscillators, indicatorsData, isIntraday, themeTick]);
@@ -411,7 +412,7 @@ export default function CandlestickChart({
     );
   };
 
-  const latestBar = history?.bars.length ? history.bars[history.bars.length - 1] : null;
+  const latestBar = history?.bars?.length ? history.bars[history.bars.length - 1] : null;
   const latestOpen = latestBar ? Number(latestBar.open) : null;
   const latestHigh = latestBar ? Number(latestBar.high) : null;
   const latestLow = latestBar ? Number(latestBar.low) : null;

@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { runStrategyBacktest, type BacktestResponse } from "@/lib/api";
+import {
+  compileNLStrategy,
+  fetchRegimeWalkForward,
+  runDSLBacktest,
+  runPortfolioSimulation,
+  runStrategyBacktest,
+  type BacktestResponse,
+  type MultiAgentAnalysisResponse,
+  type PortfolioBacktestResponse,
+  type RegimeWalkForwardResponse,
+  type StrategyDSL,
+} from "@/lib/api";
+import type { UIMode } from "@/lib/uiMode";
 
 const STRATEGIES = [
   {
@@ -152,14 +164,123 @@ function EquityCurveSvg({
 
 type BacktestStrategyId = (typeof STRATEGIES)[number]["id"];
 
-export default function BacktestTab({ symbol }: { symbol: string }) {
-  const [strategy, setStrategy] = useState<BacktestStrategyId>("trend_momentum");
+const BEGINNER_GOALS: {
+  id: string;
+  title: string;
+  desc: string;
+  prompt: string;
+}[] = [
+  {
+    id: "dip_uptrend",
+    title: "Buy Dips in Strong Stocks",
+    desc: "Invest in healthy uptrending companies when they pull back temporarily.",
+    prompt: "Buy stocks in a long-term uptrend above 200-DMA with RSI < 38 and volume > 1.2x, hold 20 days",
+  },
+  {
+    id: "breakout",
+    title: "Catch Fresh Breakouts",
+    desc: "Enter when a stock pushes to a new 20-day high backed by strong buying.",
+    prompt: "Buy stocks breaking above 20-day high with volume > 1.3x, hold 20 days",
+  },
+  {
+    id: "rebound",
+    title: "Oversold Rebound",
+    desc: "Spot sharp, unusual sell-offs that tend to snap back toward normal prices.",
+    prompt: "Buy oversold stocks with RSI < 35 below lower Bollinger band, hold 15 days",
+  },
+  {
+    id: "steady_trend",
+    title: "Steady Trend Riders",
+    desc: "Follow established market leaders moving smoothly higher.",
+    prompt: "Buy stocks above 50-DMA and 200-DMA with steady momentum and RSI between 50 and 68, hold 30 days",
+  },
+];
+
+function detectBestStrategyFromAgent(
+  agentResult?: MultiAgentAnalysisResponse | null,
+): BacktestStrategyId | null {
+  if (!agentResult) return null;
+  const btReport = agentResult.agent_reports.find((r) =>
+    r.agent.toLowerCase().includes("backtest"),
+  );
+  if (!btReport) return null;
+  const haystack = `${btReport.summary} ${btReport.signals.join(" ")}`.toLowerCase();
+  const aliasMap: [string, BacktestStrategyId][] = [
+    ["donchian", "donchian_turtle"],
+    ["turtle", "donchian_turtle"],
+    ["supertrend", "supertrend_adx"],
+    ["bollinger squeeze", "bollinger_squeeze"],
+    ["squeeze", "bollinger_squeeze"],
+    ["vwap", "vwap_pullback"],
+    ["macd", "macd_zero_cross"],
+    ["mean reversion", "mean_reversion"],
+    ["rsi pullback", "rsi_swing"],
+    ["rsi swing", "rsi_swing"],
+    ["breakout", "breakout"],
+    ["trend momentum", "trend_momentum"],
+  ];
+  for (const [needle, id] of aliasMap) {
+    if (haystack.includes(needle)) return id;
+  }
+  return null;
+}
+
+export default function BacktestTab({
+  symbol,
+  uiMode = "consumer",
+  agentResult = null,
+  watchlist = [],
+}: {
+  symbol: string;
+  uiMode?: UIMode;
+  agentResult?: MultiAgentAnalysisResponse | null;
+  watchlist?: string[];
+}) {
+  const detectedBest = detectBestStrategyFromAgent(agentResult);
+  const [subTab, setSubTab] = useState<"single" | "portfolio" | "builder">("single");
+  const [portSymbolsText, setPortSymbolsText] = useState<string>(
+    watchlist.length >= 2
+      ? watchlist.slice(0, 6).join(", ")
+      : "RELIANCE.NS, TCS.NS, HDFCBANK.NS, ICICIBANK.NS, INFY.NS, BEL.NS",
+  );
+  const [portMarket, setPortMarket] = useState<"IN" | "US">(
+    symbol.toUpperCase().endsWith(".NS") || symbol.toUpperCase().endsWith(".BO") ? "IN" : "US",
+  );
+  const [portMaxCorr, setPortMaxCorr] = useState<number>(0.75);
+  const [portRunning, setPortRunning] = useState(false);
+  const [portResult, setPortResult] = useState<PortfolioBacktestResponse | null>(null);
+  const [strategy, setStrategy] = useState<BacktestStrategyId>(
+    detectedBest ?? "trend_momentum",
+  );
   const [strategyOpen, setStrategyOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
-  const [period, setPeriod] = useState<"1y" | "2y" | "3y">("3y");
+  const [period, setPeriod] = useState<"1y" | "2y" | "3y" | "5y" | "10y">("3y");
   const [result, setResult] = useState<BacktestResponse | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nlPrompt, setNlPrompt] = useState(
+    BEGINNER_GOALS[0].prompt
+  );
+  const [guidedStyle, setGuidedStyle] = useState<"uptrend" | "dip" | "breakout">("dip");
+  const [guidedHold, setGuidedHold] = useState<10 | 20 | 45>(20);
+  const [guidedRisk, setGuidedRisk] = useState<"tight" | "balanced" | "wide">("balanced");
+  const [compiledDSL, setCompiledDSL] = useState<StrategyDSL | null>(null);
+  const [compilerTag, setCompilerTag] = useState<string | null>(null);
+  const [compiling, setCompiling] = useState(false);
+  const [runningDSL, setRunningDSL] = useState(false);
+  const [regimeData, setRegimeData] = useState<RegimeWalkForwardResponse | null>(null);
+  const lastAutoRunKeyRef = useRef<string>("");
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setRegimeData(null);
+    fetchRegimeWalkForward(symbol, period, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setRegimeData(res);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [symbol, period]);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -180,14 +301,14 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
 
   const activeStrategy = STRATEGIES.find((s) => s.id === strategy) ?? STRATEGIES[0];
 
-  const handleRun = async () => {
+  const runWithStrategy = async (stratId: BacktestStrategyId, per: "1y" | "2y" | "3y" | "5y" | "10y" = period) => {
     setRunning(true);
     setError(null);
     try {
       const data = await runStrategyBacktest({
         symbol,
-        strategy,
-        period,
+        strategy: stratId,
+        period: per,
         initial_capital: 100_000,
         brokerage_bps: 15,
         slippage_bps: 10,
@@ -200,8 +321,362 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
     }
   };
 
+  useEffect(() => {
+    const best = detectBestStrategyFromAgent(agentResult);
+    const targetStrat = best ?? strategy;
+    if (best && best !== strategy) {
+      setStrategy(best);
+    }
+    const autoKey = `${symbol}:${agentResult?.run_id ?? "none"}:${targetStrat}`;
+    if (lastAutoRunKeyRef.current === autoKey) return;
+    lastAutoRunKeyRef.current = autoKey;
+    void runWithStrategy(targetStrat, period);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, agentResult?.run_id]);
+
+  const handleRun = async () => {
+    await runWithStrategy(strategy, period);
+  };
+
+  const handleGuidedBuildAndRun = async (customPromptOverride?: string) => {
+    const styleClause =
+      guidedStyle === "uptrend"
+        ? "above 50-DMA and 200-DMA with RSI between 50 and 68"
+        : guidedStyle === "dip"
+          ? "above 200-DMA with RSI < 38 and volume > 1.2x"
+          : "breaking above 20-day high with volume > 1.3x";
+    const promptToRun =
+      customPromptOverride ??
+      `Buy stocks ${styleClause}, hold ${guidedHold} days`;
+    setNlPrompt(promptToRun);
+    setCompiling(true);
+    setError(null);
+    try {
+      const res = await compileNLStrategy({
+        prompt: promptToRun,
+        default_symbol: symbol,
+        use_llm: true,
+      });
+      const stopAtr = guidedRisk === "tight" ? 1.5 : guidedRisk === "wide" ? 3.0 : 2.0;
+      const takeAtr = guidedRisk === "tight" ? 3.0 : guidedRisk === "wide" ? 5.5 : 4.0;
+      const tunedDsl: StrategyDSL = {
+        ...res.dsl,
+        stop_loss_atr: stopAtr,
+        take_profit_atr: takeAtr,
+      };
+      setCompiledDSL(tunedDsl);
+      setCompilerTag(res.compiler);
+      setRunningDSL(true);
+      const bt = await runDSLBacktest(tunedDsl);
+      setResult(bt);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Strategy test failed.");
+    } finally {
+      setCompiling(false);
+      setRunningDSL(false);
+    }
+  };
+
+  const handleCompileNL = async () => {
+    if (!nlPrompt.trim()) return;
+    setCompiling(true);
+    setError(null);
+    try {
+      const res = await compileNLStrategy({ prompt: nlPrompt, default_symbol: symbol, use_llm: true });
+      setCompiledDSL(res.dsl);
+      setCompilerTag(res.compiler);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Strategy compilation failed.");
+    } finally {
+      setCompiling(false);
+    }
+  };
+
+  const handleRunDSL = async () => {
+    if (!compiledDSL) return;
+    setRunningDSL(true);
+    setError(null);
+    try {
+      const data = await runDSLBacktest(compiledDSL);
+      setResult(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lakehouse DSL backtest failed.");
+    } finally {
+      setRunningDSL(false);
+    }
+  };
+
+  const handleRunPortfolio = async () => {
+    const syms = portSymbolsText
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean)
+      .slice(0, 100);
+    if (syms.length < 2) {
+      setError("Enter at least 2 comma-separated ticker symbols for portfolio simulation.");
+      return;
+    }
+    setPortRunning(true);
+    setError(null);
+    try {
+      const res = await runPortfolioSimulation({
+        symbols: syms,
+        market: portMarket,
+        period,
+        initial_capital: portMarket === "IN" ? 1_000_000 : 100_000,
+        max_positions: Math.min(8, syms.length),
+        max_corr: portMaxCorr,
+      });
+      setPortResult(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Portfolio simulation failed.");
+    } finally {
+      setPortRunning(false);
+    }
+  };
+
   return (
     <section className="tr-surface p-6 space-y-6 tr-fade-in">
+      {/* Clean 3-Sub-Tab Switcher (Progressive Disclosure) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex rounded-xl border p-1"
+          style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
+        >
+          {(
+            [
+              { id: "single" as const, label: "Single Stock & Regime" },
+              { id: "portfolio" as const, label: "Portfolio Simulator" },
+              { id: "builder" as const, label: uiMode === "dev" ? "NL Strategy Compiler" : "Custom Idea Builder" },
+            ]
+          ).map((t) => {
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className="tr-press rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all"
+                style={{
+                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent-primary)" : "var(--text-secondary)",
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Phase 2: Multi-Stock Portfolio Simulator */}
+      {subTab === "portfolio" && (
+        <div className="space-y-4">
+          <div className="tr-glass-tile p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Multi-Stock Regime-Routed Portfolio Simulator</h3>
+                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  Simulates ATR volatility position sizing, 60-day correlation caps, and realistic India (26 bps) / US (9 bps) costs.
+                </p>
+              </div>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPortMarket("IN");
+                    setPortSymbolsText("RELIANCE.NS, TCS.NS, HDFCBANK.NS, ICICIBANK.NS, INFY.NS, BEL.NS");
+                  }}
+                  className="tr-btn-secondary px-2.5 py-1 text-[11px]"
+                >
+                  India 6-Stock Preset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPortMarket("US");
+                    setPortSymbolsText("NVDA, AAPL, MSFT, AMZN, META, AVGO");
+                  }}
+                  className="tr-btn-secondary px-2.5 py-1 text-[11px]"
+                >
+                  US 6-Stock Preset
+                </button>
+              </div>
+            </div>
+            <div className="grid gap-3 md:grid-cols-12">
+              <input
+                type="text"
+                value={portSymbolsText}
+                onChange={(e) => setPortSymbolsText(e.target.value)}
+                placeholder="Comma-separated symbols (e.g., RELIANCE.NS, TCS.NS, INFY.NS)"
+                className="tr-input px-3 py-2 font-mono text-xs md:col-span-7"
+              />
+              <select
+                value={portMarket}
+                onChange={(e) => setPortMarket(e.target.value as "IN" | "US")}
+                className="tr-input px-2.5 py-2 text-xs md:col-span-2"
+              >
+                <option value="IN">India NSE (26 bps)</option>
+                <option value="US">US Equities (9 bps)</option>
+              </select>
+              <input
+                type="number"
+                step={0.05}
+                min={0.3}
+                max={1.0}
+                value={portMaxCorr}
+                onChange={(e) => setPortMaxCorr(Number(e.target.value) || 0.75)}
+                title="Max 60-day correlation cap"
+                className="tr-input px-2.5 py-2 font-mono text-xs md:col-span-1"
+              />
+              <button
+                type="button"
+                disabled={portRunning}
+                onClick={() => void handleRunPortfolio()}
+                className="tr-btn-primary py-2 text-xs md:col-span-2"
+              >
+                {portRunning ? "Simulating…" : "Run Portfolio"}
+              </button>
+            </div>
+          </div>
+
+          {portResult && (
+            <div className="tr-glass-tile p-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4 lg:grid-cols-6">
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Total Return</div>
+                  <div
+                    className="mt-0.5 font-mono text-base font-bold tr-tabular"
+                    style={{ color: portResult.total_return_pct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
+                  >
+                    {portResult.total_return_pct >= 0 ? "+" : ""}{portResult.total_return_pct}%
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>CAGR</div>
+                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular">{portResult.cagr_pct}%</div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Sharpe / Sortino</div>
+                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular">
+                    {portResult.sharpe} / {portResult.sortino}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Max Drawdown</div>
+                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular" style={{ color: "var(--negative-ink)" }}>
+                    {portResult.max_drawdown_pct}%
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>Win Rate / PF</div>
+                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular">
+                    {portResult.win_rate_pct}% · {portResult.profit_factor}x
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: "var(--text-muted)" }}>MC Return (5–95%)</div>
+                  <div className="mt-0.5 font-mono text-sm font-semibold tr-tabular">
+                    {portResult.monte_carlo.return_p05_pct}% to {portResult.monte_carlo.return_p95_pct}%
+                  </div>
+                </div>
+              </div>
+
+              {/* Wave 2: HRP Optimal Weights & Conformal Risk Control */}
+              {(portResult.hrp_weights || portResult.conformal_risk) && (
+                <div
+                  className="grid gap-3 border-t pt-3 text-xs md:grid-cols-2"
+                  style={{ borderColor: "var(--glass-border)" }}
+                >
+                  {portResult.hrp_weights && Object.keys(portResult.hrp_weights).length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                        {uiMode === "dev"
+                          ? "HRP Hierarchical Risk Parity Weights"
+                          : "Suggested Risk-Balanced Weights"}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {Object.entries(portResult.hrp_weights)
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([sym, w]) => (
+                            <span
+                              key={sym}
+                              className="rounded-md border px-2 py-0.5 font-mono text-[11px] tr-tabular"
+                              style={{
+                                borderColor: "var(--glass-border)",
+                                backgroundColor: "var(--glass-bg)",
+                                color: "var(--text-primary)",
+                              }}
+                            >
+                              {sym}: {(w * 100).toFixed(1)}%
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                  {portResult.conformal_risk && (
+                    <div className="space-y-1">
+                      <span className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
+                        {uiMode === "dev"
+                          ? `Conformal Risk Control (${Math.round(portResult.conformal_risk.target_coverage * 100)}% Coverage)`
+                          : "Risk-Adjusted Return Range (90% Confidence)"}
+                      </span>
+                      <div className="font-mono text-xs tr-tabular" style={{ color: "var(--text-secondary)" }}>
+                        Interval:{" "}
+                        <strong style={{ color: "var(--text-primary)" }}>
+                          {portResult.conformal_risk.lower_pct}% to +{portResult.conformal_risk.upper_pct}%
+                        </strong>{" "}
+                        · Size Scalar:{" "}
+                        <strong style={{ color: "var(--accent-primary)" }}>
+                          {Math.round(portResult.conformal_risk.conformal_size_scalar * 100)}%
+                        </strong>
+                        {uiMode === "dev" && (
+                          <span> · DSR {Math.round(portResult.deflated_sharpe_prob * 100)}%</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              {portResult.recent_trades.length > 0 && (
+                <div className="overflow-x-auto border-t pt-3" style={{ borderColor: "var(--glass-border)" }}>
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr style={{ color: "var(--text-muted)" }}>
+                        <th className="py-1.5">Exit Date</th>
+                        <th className="py-1.5">Symbol</th>
+                        <th className="py-1.5">Strategy</th>
+                        <th className="py-1.5">Regime</th>
+                        <th className="py-1.5">Exit</th>
+                        <th className="py-1.5 text-right">Return</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y" style={{ borderColor: "var(--glass-border)" }}>
+                      {portResult.recent_trades.slice(-10).reverse().map((tr, i) => (
+                        <tr key={i} className="font-mono">
+                          <td className="py-1.5">{tr.exit_date}</td>
+                          <td className="py-1.5 font-semibold">{tr.symbol}</td>
+                          <td className="py-1.5">{tr.strategy}</td>
+                          <td className="py-1.5">{tr.regime}</td>
+                          <td className="py-1.5">{tr.exit_reason}</td>
+                          <td
+                            className="py-1.5 text-right font-semibold tr-tabular"
+                            style={{ color: tr.return_pct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
+                          >
+                            {tr.return_pct >= 0 ? "+" : ""}{tr.return_pct}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab !== "portfolio" && (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="tr-section-title">
@@ -293,7 +768,7 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
             className="inline-flex rounded-xl border p-0.5"
             style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
           >
-            {(["1y", "2y", "3y"] as const).map((p) => (
+            {(["1y", "2y", "3y", "5y", "10y"] as const).map((p) => (
               <button
                 key={p}
                 type="button"
@@ -319,8 +794,10 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
           </button>
         </div>
       </div>
+      )}
 
       {/* Explicit Strategy Playbook Explanation */}
+      {subTab === "single" && (
       <div className="tr-glass-tile p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold" style={{ color: "var(--accent-primary)" }}>
@@ -348,6 +825,7 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
           </div>
         </div>
       </div>
+      )}
 
       {error && (
         <div
@@ -362,7 +840,324 @@ export default function BacktestTab({ symbol }: { symbol: string }) {
         </div>
       )}
 
-      {result && (
+      {/* Phase 1 & 2: Market Regime Badge + Walk-Forward OOS & Monte Carlo Validation */}
+      {subTab === "single" && regimeData && (
+        <div className="tr-glass-tile p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                Market Regime
+              </span>
+              <span
+                className="rounded-md px-2 py-0.5 font-mono text-xs font-bold"
+                style={{
+                  backgroundColor:
+                    regimeData.current_regime.regime === "TRENDING_UP" ||
+                    regimeData.current_regime.regime === "BREAKOUT_COIL"
+                      ? "var(--positive-soft)"
+                      : regimeData.current_regime.regime === "RANGE"
+                        ? "var(--accent-soft)"
+                        : "var(--caution-soft)",
+                  color:
+                    regimeData.current_regime.regime === "TRENDING_UP" ||
+                    regimeData.current_regime.regime === "BREAKOUT_COIL"
+                      ? "var(--positive-ink)"
+                      : regimeData.current_regime.regime === "RANGE"
+                        ? "var(--accent-primary)"
+                        : "var(--caution-ink)",
+                }}
+              >
+                {regimeData.current_regime.regime.replace(/_/g, " ")}
+              </span>
+              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                {regimeData.current_regime.explanation}
+              </span>
+            </div>
+            <span className="font-mono text-xs" style={{ color: "var(--text-muted)" }}>
+              Dynamic R:R {regimeData.current_regime.reward_risk_ratio}x
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 border-t pt-3 text-xs sm:grid-cols-4" style={{ borderColor: "var(--glass-border)" }}>
+            <div>
+              <div style={{ color: "var(--text-muted)" }}>Regime-Routed Return</div>
+              <div
+                className="mt-0.5 font-mono text-sm font-semibold"
+                style={{
+                  color:
+                    regimeData.routed_backtest.return_pct >= 0
+                      ? "var(--positive-ink)"
+                      : "var(--negative-ink)",
+                }}
+              >
+                {regimeData.routed_backtest.return_pct >= 0 ? "+" : ""}
+                {regimeData.routed_backtest.return_pct}% ({regimeData.routed_backtest.win_rate_pct}% win)
+              </div>
+            </div>
+            <div>
+              <div style={{ color: "var(--text-muted)" }}>Walk-Forward OOS Avg</div>
+              <div className="mt-0.5 font-mono text-sm font-semibold">
+                {regimeData.walk_forward.oos_avg_return_pct >= 0 ? "+" : ""}
+                {regimeData.walk_forward.oos_avg_return_pct}% · SR {regimeData.walk_forward.oos_avg_sharpe}
+              </div>
+            </div>
+            <div>
+              <div style={{ color: "var(--text-muted)" }}>Monte Carlo Return (5–95%)</div>
+              <div className="mt-0.5 font-mono text-sm font-semibold">
+                {regimeData.walk_forward.monte_carlo.return_p05_pct}% to {regimeData.walk_forward.monte_carlo.return_p95_pct}%
+              </div>
+            </div>
+            <div>
+              <div style={{ color: "var(--text-muted)" }}>
+                {uiMode === "dev" ? "Deflated Sharpe Prob" : "Worst-Case Drawdown (95%)"}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-semibold" style={{ color: "var(--caution-ink)" }}>
+                {uiMode === "dev"
+                  ? `${Math.round(regimeData.walk_forward.deflated_sharpe_prob * 100)}%`
+                  : `${regimeData.walk_forward.monte_carlo.max_dd_p05_pct}%`}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pillar 1: Beginner-Friendly Strategy Builder (Consumer) / NL Compiler (Dev) */}
+      {subTab === "builder" && (
+      <div className="tr-glass-tile p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+              {uiMode === "dev"
+                ? "Custom Natural-Language Strategy Compiler · 1,004-Stock Lakehouse"
+                : "Design Your Own Idea — No Jargon Needed"}
+            </span>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+              {uiMode === "dev"
+                ? "Describe any trading thesis in plain English, inspect/tweak the compiled JSON rules, then simulate across 1,004 global equities."
+                : "Pick a goal below or describe what you look for in plain English — we'll translate and test it across 1,000+ stocks automatically."}
+            </p>
+          </div>
+          {uiMode === "dev" && compilerTag && (
+            <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Compiled via {compilerTag}
+            </span>
+          )}
+          {detectedBest && (
+            <span
+              className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+              style={{ backgroundColor: "var(--positive-soft)", color: "var(--positive-ink)" }}
+            >
+              ★ Best strategy auto-loaded from AI analysis
+            </span>
+          )}
+        </div>
+
+        {uiMode === "consumer" && (
+          <div className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {BEGINNER_GOALS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  disabled={compiling || runningDSL}
+                  onClick={() => void handleGuidedBuildAndRun(g.prompt)}
+                  className="tr-glass-tile tr-press p-3 text-left transition hover:border-white/25"
+                >
+                  <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+                    {g.title}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    {g.desc}
+                  </p>
+                </button>
+              ))}
+            </div>
+
+            <div className="grid gap-3 rounded-xl border p-3 sm:grid-cols-4" style={{ borderColor: "var(--glass-border)" }}>
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>1. Buying Style</span>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: "dip", label: "Buy Dips" },
+                      { id: "uptrend", label: "Uptrends" },
+                      { id: "breakout", label: "Breakouts" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setGuidedStyle(opt.id)}
+                      className="rounded-md px-2 py-1 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: guidedStyle === opt.id ? "var(--accent-soft)" : "var(--glass-bg)",
+                        color: guidedStyle === opt.id ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>2. Hold Period</span>
+                <div className="flex flex-wrap gap-1">
+                  {([10, 20, 45] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setGuidedHold(d)}
+                      className="rounded-md px-2 py-1 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: guidedHold === d ? "var(--accent-soft)" : "var(--glass-bg)",
+                        color: guidedHold === d ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {d} days
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>3. Risk Cushion</span>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      { id: "tight", label: "Tight" },
+                      { id: "balanced", label: "Balanced" },
+                      { id: "wide", label: "Wide" },
+                    ] as const
+                  ).map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setGuidedRisk(r.id)}
+                      className="rounded-md px-2 py-1 text-[11px] font-medium"
+                      style={{
+                        backgroundColor: guidedRisk === r.id ? "var(--accent-soft)" : "var(--glass-bg)",
+                        color: guidedRisk === r.id ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  disabled={compiling || runningDSL}
+                  onClick={() => void handleGuidedBuildAndRun()}
+                  className="tr-btn-primary w-full py-2 text-xs"
+                >
+                  {compiling || runningDSL ? "Testing Idea…" : "Build & Test Idea"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            value={nlPrompt}
+            onChange={(e) => setNlPrompt(e.target.value)}
+            placeholder="e.g., Buy US stocks above 200-DMA with RSI < 38 and volume > 1.3x, hold 20 days"
+            className="tr-input flex-1 px-3 py-2 text-xs"
+          />
+          <button
+            type="button"
+            onClick={() => void handleCompileNL()}
+            disabled={compiling}
+            className="tr-btn-secondary px-4 py-2 text-xs font-semibold"
+          >
+            {compiling
+              ? "Building…"
+              : uiMode === "dev"
+                ? "1. Compile Rules"
+                : "1. Build Rules"}
+          </button>
+          {compiledDSL && (
+            <button
+              type="button"
+              onClick={() => void handleRunDSL()}
+              disabled={runningDSL}
+              className="tr-btn-primary px-4 py-2 text-xs"
+            >
+              {runningDSL
+                ? "Simulating…"
+                : uiMode === "dev"
+                  ? `2. Run (${compiledDSL.universe})`
+                  : "2. Test Strategy"}
+            </button>
+          )}
+        </div>
+
+        {compiledDSL && (
+          <div className="grid gap-3 border-t pt-3 text-xs md:grid-cols-4" style={{ borderColor: "var(--border-subtle)" }}>
+            <label className="space-y-1">
+              <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>Universe</span>
+              <select
+                value={compiledDSL.universe}
+                onChange={(e) => setCompiledDSL({ ...compiledDSL, universe: e.target.value as StrategyDSL["universe"] })}
+                className="tr-input w-full px-2.5 py-1.5 text-xs"
+              >
+                <option value="ALL">All 1,004 Stocks (IN+US)</option>
+                <option value="IN">India NSE (IN)</option>
+                <option value="US">US Equities (US)</option>
+                <option value="SINGLE">Single Stock ({symbol})</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>Hold Horizon (Days)</span>
+              <input
+                type="number"
+                min={5}
+                max={90}
+                value={compiledDSL.max_hold_days}
+                onChange={(e) => setCompiledDSL({ ...compiledDSL, max_hold_days: Number(e.target.value) || 20 })}
+                className="tr-input w-full px-2.5 py-1.5 text-xs font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {uiMode === "dev" ? "Stop-Loss (ATR×)" : "Stop-Loss (Volatility ×)"}
+              </span>
+              <input
+                type="number"
+                step={0.1}
+                min={0.8}
+                max={6}
+                value={compiledDSL.stop_loss_atr}
+                onChange={(e) => setCompiledDSL({ ...compiledDSL, stop_loss_atr: Number(e.target.value) || 2.0 })}
+                className="tr-input w-full px-2.5 py-1.5 text-xs font-mono"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {uiMode === "dev" ? "Take-Profit (ATR×)" : "Take-Profit (Volatility ×)"}
+              </span>
+              <input
+                type="number"
+                step={0.1}
+                min={1.2}
+                max={10}
+                value={compiledDSL.take_profit_atr}
+                onChange={(e) => setCompiledDSL({ ...compiledDSL, take_profit_atr: Number(e.target.value) || 4.0 })}
+                className="tr-input w-full px-2.5 py-1.5 text-xs font-mono"
+              />
+            </label>
+            <div className="md:col-span-4 flex flex-wrap gap-2">
+              {compiledDSL.entry_rules.map((r, i) => (
+                <span key={i} className="tr-pill font-mono text-[11px]">
+                  {r.label || `${r.indicator} ${r.op} ${r.threshold}`}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+      )}
+
+      {subTab !== "portfolio" && result && (
         <div className="space-y-5">
           {/* Plain-English Money Verdict */}
           {(() => {

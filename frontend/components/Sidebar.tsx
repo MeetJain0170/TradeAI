@@ -5,6 +5,7 @@ import StockSearch from "@/components/StockSearch";
 import TradeAILogo from "@/components/TradeAILogo";
 import type { PaperAccountSummary, ProfileResponse } from "@/lib/api";
 import { getTheme, setTheme, type ThemeMode } from "@/lib/theme";
+import type { UIMode } from "@/lib/uiMode";
 import type { WatchlistGroup } from "@/lib/useWatchlist";
 
 export type WorkspaceTab =
@@ -14,20 +15,22 @@ export type WorkspaceTab =
   | "evidence"
   | "compare"
   | "backtest"
+  | "quant"
   | "chart"
   | "trading"
   | "mlops";
 
-const NAV_ITEMS: { key: WorkspaceTab; label: string; icon: string }[] = [
-  { key: "opportunities", label: "Opportunities", icon: "M13 10V3L4 14h7v7l9-11h-7z" },
-  { key: "decision", label: "Command Center", icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" },
-  { key: "agents", label: "AI Agents", icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
-  { key: "evidence", label: "Filings & Copilot", icon: "M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" },
-  { key: "compare", label: "Compare Stocks", icon: "M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" },
-  { key: "backtest", label: "Backtester", icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
-  { key: "chart", label: "Price Chart", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
-  { key: "trading", label: "Paper Portfolio", icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
-  { key: "mlops", label: "Model Lab", icon: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" },
+const NAV_ITEMS: { key: WorkspaceTab; label: string; consumerLabel: string; devOnly?: boolean; icon: string }[] = [
+  { key: "opportunities", label: "Opportunities", consumerLabel: "Opportunities", icon: "M13 10V3L4 14h7v7l9-11h-7z" },
+  { key: "decision", label: "Command Center", consumerLabel: "Trade Plan", icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" },
+  { key: "agents", label: "AI Agents", consumerLabel: "AI Research", devOnly: true, icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
+  { key: "evidence", label: "Filings & Copilot", consumerLabel: "News & Filings", icon: "M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" },
+  { key: "compare", label: "Compare Stocks", consumerLabel: "Compare Stocks", icon: "M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" },
+  { key: "backtest", label: "Backtester", consumerLabel: "Strategy Tester", icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
+  { key: "quant", label: "Quant Lab", consumerLabel: "Quant Lab", devOnly: true, icon: "M4 7h4m-2-2v4m8-2h6M4 17l4-4m0 4l-4-4m10 1h6m-6 3h6" },
+  { key: "chart", label: "Price Chart", consumerLabel: "Price Chart", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
+  { key: "trading", label: "Paper Portfolio", consumerLabel: "Paper Portfolio", icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
+  { key: "mlops", label: "Model Lab", consumerLabel: "Model Lab", devOnly: true, icon: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" },
 ];
 
 export default function Sidebar({
@@ -49,6 +52,8 @@ export default function Sidebar({
   evidenceCount,
   paperAccount,
   openPositionsCount,
+  uiMode,
+  onUiModeChange,
   onLogout,
 }: {
   health: "checking" | "online" | "offline";
@@ -69,6 +74,8 @@ export default function Sidebar({
   evidenceCount: number | null;
   paperAccount: PaperAccountSummary | null;
   openPositionsCount: number;
+  uiMode: UIMode;
+  onUiModeChange: (mode: UIMode) => void;
   onLogout: () => void;
 }) {
   const [theme, setThemeState] = useState<ThemeMode>("dark");
@@ -155,16 +162,17 @@ export default function Sidebar({
 
       {/* Navigation */}
       <nav className="space-y-1 px-2.5 py-3" aria-label="Workspace navigation">
-        {NAV_ITEMS.map((item) => {
+        {NAV_ITEMS.filter((item) => uiMode === "dev" || !item.devOnly).map((item) => {
           const active = activeTab === item.key;
           const badge =
             item.key === "agents" && agentBadge
               ? agentBadge
-              : item.key === "evidence" && evidenceCount != null
+              : item.key === "evidence" && evidenceCount != null && evidenceCount > 0
                 ? String(evidenceCount)
                 : item.key === "trading" && openPositionsCount > 0
                   ? String(openPositionsCount)
                   : null;
+          const displayLabel = uiMode === "consumer" ? item.consumerLabel : item.label;
           return (
             <button
               key={item.key}
@@ -188,7 +196,7 @@ export default function Sidebar({
                 >
                   <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
                 </svg>
-                <span>{item.label}</span>
+                <span>{displayLabel}</span>
               </span>
               {badge && (
                 <span
@@ -461,6 +469,30 @@ export default function Sidebar({
               : "₹10,00,000"}
           </div>
         </button>
+
+        {/* Consumer / Developer Mode Switch */}
+        <div
+          className="grid grid-cols-2 rounded-xl border p-0.5 text-[11px] font-semibold"
+          style={{
+            backgroundColor: "var(--glass-tile)",
+            borderColor: "var(--glass-border)",
+          }}
+        >
+          {(["consumer", "dev"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => onUiModeChange(m)}
+              className="tr-press rounded-lg py-1 text-center transition-colors"
+              style={{
+                backgroundColor: uiMode === m ? "var(--accent-soft)" : "transparent",
+                color: uiMode === m ? "var(--accent-primary)" : "var(--text-secondary)",
+              }}
+            >
+              {m === "consumer" ? "Investor" : "Developer"}
+            </button>
+          ))}
+        </div>
 
         <div
           className="flex items-center justify-between px-1 pt-1 text-xs"

@@ -133,6 +133,10 @@ export type SymbolSearchResult = {
   exchange: string | null;
   quote_type: string | null;
   exchange_display: string | null;
+  isin?: string | null;
+  cik?: string | null;
+  currency?: string | null;
+  market?: string | null;
 };
 
 export type SymbolSearchResponse = {
@@ -1605,6 +1609,17 @@ export type MultiAgentAnalysisResponse = {
   chart_annotations?: ChartAnnotations | null;
   plain_english_summary?: string | null;
   company_overview?: string | null;
+  research_memory?: {
+    has_prior: boolean;
+    prior_action?: string;
+    current_action: string;
+    action_changed?: boolean;
+    prior_price?: number | null;
+    price_delta_pct?: number | null;
+    alpha_delta?: number | null;
+    prior_reviewed_at?: string | null;
+    delta_summary: string;
+  } | null;
   ml_prediction?: {
     model_version?: string | null;
     alpha_score_0_100?: number | null;
@@ -1695,6 +1710,108 @@ export async function pollAgentJob(
     `/api/v1/agents/jobs/${encodeURIComponent(jobId)}`,
     { signal },
   );
+}
+
+export async function streamAgentJob(
+  jobId: string,
+  onUpdate: (state: AgentJobState) => void,
+  signal?: AbortSignal,
+): Promise<MultiAgentAnalysisResponse | null> {
+  const token = getAccessToken();
+  const res = await fetch(`${API_URL}/api/v1/agents/jobs/${encodeURIComponent(jobId)}/stream`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`SSE unavailable (${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalResult: MultiAgentAnalysisResponse | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      const line = part.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      const state = JSON.parse(line.slice(6)) as AgentJobState;
+      onUpdate(state);
+      if (state.status === "COMPLETED" && state.result) {
+        finalResult = state.result;
+      } else if (state.status === "FAILED") {
+        throw new Error(state.error || "Multi-agent analysis failed.");
+      }
+    }
+  }
+  return finalResult;
+}
+
+export type QuickBriefNewsItem = {
+  title: string;
+  source: string;
+  url: string | null;
+  published_at: string | null;
+  snippet: string;
+};
+
+export type QuickBriefResponse = {
+  symbol: string;
+  company_name: string;
+  sector: string;
+  overview: string;
+  news: QuickBriefNewsItem[];
+};
+
+export async function fetchQuickBrief(
+  symbol: string,
+  signal?: AbortSignal,
+): Promise<QuickBriefResponse> {
+  return apiFetch<QuickBriefResponse>(
+    `/api/v1/research/${encodeURIComponent(symbol)}/quick-brief`,
+    { signal },
+  );
+}
+
+export async function streamStockNews(
+  symbol: string,
+  onArticle: (item: QuickBriefNewsItem) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const token = getAccessToken();
+  const res = await fetch(
+    `${API_URL}/api/v1/research/${encodeURIComponent(symbol)}/news-stream`,
+    {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal,
+    },
+  );
+  if (!res.ok || !res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop() ?? "";
+    for (const ev of events) {
+      if (ev.includes("event: done")) return;
+      const line = ev.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      try {
+        const parsed = JSON.parse(line.slice(6)) as QuickBriefNewsItem;
+        if (parsed.title) onArticle(parsed);
+      } catch {
+        /* ignore malformed frame */
+      }
+    }
+  }
 }
 
 export async function fetchTradePlan(
@@ -1983,7 +2100,7 @@ export async function runStrategyBacktest(payload: {
     | "donchian_turtle"
     | "macd_zero_cross"
     | "vwap_pullback";
-  period: "1y" | "2y" | "3y";
+  period: "1y" | "2y" | "3y" | "5y" | "10y";
   initial_capital?: number;
   brokerage_bps?: number;
   slippage_bps?: number;
@@ -1991,6 +2108,178 @@ export async function runStrategyBacktest(payload: {
   return apiFetch<BacktestResponse>("/api/v1/backtesting/run", {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+export type DSLRule = {
+  indicator:
+    | "price_vs_sma200"
+    | "price_vs_sma50"
+    | "price_vs_sma20"
+    | "rsi_14"
+    | "ret_20d_pct"
+    | "ret_60d_pct"
+    | "vol_ratio_20d"
+    | "dist_52w_high_pct"
+    | "atr_pct";
+  op: "gt" | "lt" | "gte" | "lte";
+  threshold: number;
+  label?: string;
+};
+
+export type StrategyDSL = {
+  name: string;
+  universe: "IN" | "US" | "ALL" | "SINGLE";
+  symbol?: string | null;
+  lookback_years: number;
+  entry_rules: DSLRule[];
+  stop_loss_atr: number;
+  take_profit_atr: number;
+  max_hold_days: number;
+  max_positions: number;
+};
+
+export async function compileNLStrategy(payload: {
+  prompt: string;
+  default_symbol?: string;
+  use_llm?: boolean;
+}): Promise<{ dsl: StrategyDSL; compiler: string }> {
+  return apiFetch("/api/v1/backtesting/compile-nl", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type RegimeSnapshot = {
+  regime: "TRENDING_UP" | "TRENDING_DOWN" | "RANGE" | "HIGH_VOL_CHOP" | "BREAKOUT_COIL";
+  confidence: number;
+  adx14: number;
+  bb_width_pctile: number;
+  hurst: number;
+  vol_ratio: number;
+  efficiency_ratio: number;
+  sma50_slope_pct: number;
+  allowed_strategies: string[];
+  stop_atr_mult: number;
+  target_atr_mult: number;
+  reward_risk_ratio: number;
+  explanation: string;
+};
+
+export type RegimeWalkForwardResponse = {
+  symbol: string;
+  period: string;
+  current_regime: RegimeSnapshot;
+  routed_backtest: {
+    return_pct: number;
+    buy_and_hold_pct: number;
+    trades: number;
+    win_rate_pct: number;
+    sharpe: number;
+    max_drawdown_pct: number;
+  };
+  walk_forward: {
+    folds_count: number;
+    oos_avg_return_pct: number;
+    oos_avg_sharpe: number;
+    oos_worst_drawdown_pct: number;
+    oos_total_trades: number;
+    deflated_sharpe_prob: number;
+    monte_carlo: {
+      n_sims: number;
+      return_p05_pct: number;
+      return_p50_pct: number;
+      return_p95_pct: number;
+      max_dd_p05_pct: number;
+      max_dd_p50_pct: number;
+      max_dd_p95_pct: number;
+    };
+  };
+};
+
+export async function fetchRegimeWalkForward(
+  symbol: string,
+  period: "1y" | "2y" | "3y" | "5y" | "10y" = "2y",
+  signal?: AbortSignal,
+): Promise<RegimeWalkForwardResponse> {
+  return apiFetch<RegimeWalkForwardResponse>(
+    `/api/v1/backtesting/regime/${encodeURIComponent(symbol)}?period=${period}`,
+    { signal },
+  );
+}
+
+export type PortfolioBacktestRequest = {
+  symbols: string[];
+  market: "IN" | "US";
+  period: "1y" | "2y" | "3y" | "5y" | "10y";
+  initial_capital?: number;
+  max_positions?: number;
+  max_corr?: number;
+};
+
+export type PortfolioBacktestResponse = {
+  symbols: string[];
+  market: "IN" | "US";
+  cost_bps: number;
+  initial_capital: number;
+  final_equity: number;
+  total_return_pct: number;
+  cagr_pct: number;
+  sharpe: number;
+  sortino: number;
+  calmar: number;
+  max_drawdown_pct: number;
+  trades: number;
+  win_rate_pct: number;
+  profit_factor: number;
+  turnover: number;
+  deflated_sharpe_prob: number;
+  hrp_weights?: Record<string, number>;
+  conformal_risk?: {
+    alpha: number;
+    target_coverage: number;
+    quantile_radius_pct: number;
+    lower_pct: number;
+    upper_pct: number;
+    conformal_size_scalar: number;
+  };
+  monte_carlo: {
+    n_sims: number;
+    return_p05_pct: number;
+    return_p50_pct: number;
+    return_p95_pct: number;
+    max_dd_p05_pct: number;
+    max_dd_p50_pct: number;
+    max_dd_p95_pct: number;
+  };
+  equity_curve: { date: string; equity: number }[];
+  recent_trades: {
+    symbol: string;
+    strategy: string;
+    regime: string;
+    return_pct: number;
+    exit_reason: string;
+    exit_date: string;
+  }[];
+};
+
+export async function runPortfolioSimulation(
+  payload: PortfolioBacktestRequest,
+  signal?: AbortSignal,
+): Promise<PortfolioBacktestResponse> {
+  return apiFetch<PortfolioBacktestResponse>("/api/v1/backtesting/portfolio", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function runDSLBacktest(
+  dsl: StrategyDSL
+): Promise<BacktestResponse & { stocks_scanned?: number; elapsed_sec?: number }> {
+  return apiFetch("/api/v1/backtesting/run-dsl", {
+    method: "POST",
+    body: JSON.stringify(dsl),
   });
 }
 
@@ -2140,12 +2429,14 @@ export type MLModelMetrics = {
   split?: Record<string, string>;
   mlflow_run_id?: string | null;
   alpha_ranker: {
+    family?: string;
     oos_rank_ic: number;
     oos_ic_ir: number;
     oos_top_bottom_decile_spread_pct: number;
     feature_importance: { feature: string; importance_pct: number }[];
   };
   meta_labeler: {
+    family?: string;
     oos_brier_raw: number | null;
     oos_brier_calibrated: number | null;
     oos_ece: number | null;
@@ -2160,6 +2451,24 @@ export type MLModelMetrics = {
       count: number;
     }[];
     feature_importance: { feature: string; importance_pct: number }[];
+  };
+  model_benchmark?: {
+    alpha_models?: {
+      family: string;
+      val_rank_ic: number;
+      oos_rank_ic: number;
+      oos_ic_ir: number;
+      oos_decile_spread_pct: number;
+      train_sec: number;
+    }[];
+    meta_models?: {
+      family: string;
+      val_roc_auc: number;
+      oos_roc_auc: number;
+      oos_brier: number | null;
+      oos_ece: number | null;
+      train_sec: number;
+    }[];
   };
 };
 
@@ -2198,6 +2507,13 @@ export type MLOpsOverviewResponse = {
         train_mean?: number;
         live_mean?: number;
       }[];
+    };
+    shadow_arena?: {
+      book_a_ml_only: { signals_count: number; graded_count: number; win_rate_pct: number | null; avg_return_pct: number | null };
+      book_b_rules_rr: { signals_count: number; graded_count: number; win_rate_pct: number | null; avg_return_pct: number | null };
+      book_c_full_committee: { signals_count: number; graded_count: number; win_rate_pct: number | null; avg_return_pct: number | null };
+      vetoes_count: number;
+      losses_avoided_by_veto: number;
     };
     recent_predictions: {
       id: string;
@@ -2252,4 +2568,369 @@ export async function triggerMLPromote(version?: string): Promise<Record<string,
     method: "POST",
     body: JSON.stringify({ version: version ?? null }),
   });
+}
+
+export type BasketPreset = {
+  id: string;
+  name: string;
+  description: string;
+  symbols: string[];
+  weights: number[];
+};
+
+export type BasketDiffItem = {
+  symbol: string;
+  weight_pct: number;
+  price: number;
+  current_shares: number;
+  target_shares: number;
+  delta_shares: number;
+  side: "BUY" | "SELL" | "HOLD";
+  estimated_value: number;
+  stop_loss: number;
+  target_price: number;
+  session_status: string;
+  blocked: boolean;
+};
+
+export type AuditTrailEvent = {
+  id: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+
+export async function fetchBasketPresets(): Promise<BasketPreset[]> {
+  return apiFetch<BasketPreset[]>("/api/v1/trading/baskets/presets");
+}
+
+export async function previewBasketRebalance(payload: {
+  symbols: string[];
+  weights?: number[];
+  capital_budget: number;
+  strict_hours?: boolean;
+}): Promise<{ capital_budget: number; cash_available: number; diffs: BasketDiffItem[] }> {
+  return apiFetch("/api/v1/trading/baskets/preview", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function executeBasketRebalance(payload: {
+  basket_name: string;
+  orders: BasketDiffItem[];
+  human_confirmed: boolean;
+  strict_hours?: boolean;
+}): Promise<{ basket_name: string; executed: Record<string, unknown>[]; skipped: Record<string, unknown>[] }> {
+  return apiFetch("/api/v1/trading/baskets/execute", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchAuditTrail(limit = 100): Promise<AuditTrailEvent[]> {
+  return apiFetch<AuditTrailEvent[]>(`/api/v1/trading/audit-trail?limit=${limit}`);
+}
+
+// ---------------------------------------------------------------------------
+// Phase U1-U5: Institutional Quant, Unbounded GraphRAG & 20Y Forensics API
+// ---------------------------------------------------------------------------
+
+export type QuantTearsheetResponse = {
+  symbol: string;
+  exchange_profile: {
+    market: string;
+    mic: string;
+    exchange: string;
+    currency: string;
+    round_trip_cost_bps: number;
+  };
+  bars_analyzed: number;
+  latest_price: number;
+  barra_factor_model: {
+    observations: number;
+    alpha_annualized_pct: number;
+    alpha_t_stat: number;
+    r_squared: number;
+    annualized_total_vol_pct: number;
+    annualized_idiosyncratic_vol_pct: number;
+    systematic_risk_share_pct: number;
+    idiosyncratic_alpha_share_pct: number;
+    investor_summary: string;
+    factor_exposures: {
+      factor: string;
+      beta: number;
+      t_stat: number;
+      p_value: number;
+      variance_contribution_pct: number;
+      significant: boolean;
+    }[];
+  };
+  volatility_econometrics: {
+    gjr_garch_annual_vol_pct: number;
+    gjr_asymmetric_leverage_gamma: number;
+    gjr_persistence: number;
+    har_rv_annual_vol_pct: number;
+    yang_zhang_ohlc_annual_vol_pct: number;
+    blended_forecast_annual_vol_pct: number;
+    downside_leverage_effect_present: boolean;
+  };
+  execution_and_impact: {
+    order_notional: number;
+    order_shares: number;
+    adv_notional: number;
+    adv_participation_pct: number;
+    square_root_impact_bps: number;
+    half_spread_bps: number;
+    total_expected_one_way_cost_bps: number;
+    almgren_chriss_urgency_kappa: number;
+    estimated_strategy_capacity_aum: number;
+    execution_schedule: {
+      slice: number;
+      shares: number;
+      pct_of_order: number;
+      notional: number;
+    }[];
+  };
+  accounting_forensics: {
+    years_available: number;
+    piotroski: {
+      f_score: number;
+      max_score: number;
+      tier: string;
+      signals: Record<string, number>;
+      investor_badge: string;
+    };
+    beneish: {
+      m_score: number;
+      threshold: number;
+      manipulation_flag: boolean;
+      components: Record<string, number>;
+      investor_badge: string;
+    };
+    solvency_and_eva: {
+      altman_z_score: number;
+      solvency_zone: string;
+      sloan_accrual_ratio: number;
+      roic_pct: number;
+      wacc_pct: number;
+      eva_spread_pct: number;
+      value_creator: boolean;
+      investor_badge: string;
+    };
+  };
+  cpcv_validation: {
+    combinatorial_splits: number;
+    median_oos_sharpe: number;
+    p10_oos_sharpe: number;
+    p90_oos_sharpe: number;
+    prob_oos_loss_pct: number;
+  };
+  wasserstein_drift: {
+    wasserstein_distance: number;
+    drift_z_ratio: number;
+    regime_break_alert: boolean;
+    recommended_risk_multiplier: number;
+  };
+  supply_chain_knowledge_graph: {
+    symbol: string;
+    nodes_count: number;
+    edges_count: number;
+    edges: {
+      hop: number;
+      source: string;
+      relation: string;
+      target: string;
+      weight: number;
+      valid_period: string;
+    }[];
+  };
+  sec_xbrl_20y?: {
+    available: boolean;
+    years_covered?: number;
+    earliest_fy?: number | null;
+    latest_fy?: number | null;
+  };
+  investor_badges: string[];
+};
+
+export type QuantAlphaMineResponse = {
+  universe_evaluated: string[];
+  observations: number;
+  worldquant_qlib_leaderboard: {
+    alpha: string;
+    rank_ic: number;
+    ic_ir: number;
+    t_stat: number;
+    daily_turnover: number;
+    grinold_expected_ir: number;
+  }[];
+  evolutionary_alpha_agent: {
+    accepted_count: number;
+    rejected_count: number;
+    accepted_alphas: {
+      name: string;
+      hypothesis: string;
+      expression: string;
+      generation: number;
+      ast_nodes: number;
+      ast_depth: number;
+      max_ast_similarity: number;
+      max_peer_corr: number;
+      rank_ic: number;
+      ic_ir: number;
+      t_stat: number;
+      daily_turnover: number;
+      latest_cross_sectional_scores: Record<string, number>;
+    }[];
+    rejected_alphas: {
+      name: string;
+      expression?: string;
+      reason: string;
+      generation: number;
+    }[];
+  };
+};
+
+export type QuantPortfolioOptimizeResponse = {
+  base_currency: string;
+  asset_currencies: Record<string, string>;
+  observations: number;
+  black_litterman: {
+    weights: Record<string, number>;
+    prior_equilibrium_returns_pct: Record<string, number>;
+    posterior_bl_returns_pct: Record<string, number>;
+    views_applied: number;
+    expected_annual_return_pct: number;
+    expected_annual_vol_pct: number;
+    expected_sharpe: number;
+    rmt_diagnostics: {
+      q_ratio: number;
+      marchenko_pastur_upper: number;
+      signal_eigenvalues: number;
+      noise_eigenvalues_cleaned: number;
+      condition_number_before: number;
+      condition_number_after: number;
+      raw_eigenvalues: number[];
+      cleaned_eigenvalues: number[];
+    };
+  };
+  nco_weights: Record<string, number>;
+  herc_weights: Record<string, number>;
+  cvar_and_evt_tail: {
+    cvar_optimal_weights: Record<string, number>;
+    daily_var_95_pct: number;
+    daily_cvar_95_pct: number;
+    evt_gpd_shape_xi: number;
+    evt_daily_var_99_pct: number;
+    evt_daily_es_99_pct: number;
+    recommended_quarter_kelly_exposure: number;
+  };
+  overfitting_firewall: {
+    cscv_pbo: {
+      pbo: number;
+      pbo_pct: number;
+      overfit_gate_passed: boolean;
+      combinations_tested: number;
+      is_oos_rank_corr: number;
+    };
+    hansen_spa_and_whites_rc: {
+      best_strategy: string;
+      whites_rc_p_value: number;
+      hansen_spa_p_value: number;
+      statistically_superior_5pct: boolean;
+    };
+  };
+};
+
+export type QuantStatArbResponse = {
+  universe_size: number;
+  observations: number;
+  johansen_trace_stat_r0: number;
+  johansen_max_eig_stat_r0: number;
+  johansen_eigenvalues: number[];
+  top_cointegrating_basket_weights: Record<string, number>;
+  cointegrated_pairs_found: number;
+  pairs: {
+    pair: string;
+    leg_y: string;
+    leg_x: string;
+    adf_t_stat: number;
+    mackinnon_5pct_cv: number;
+    cointegrated: boolean;
+    kalman_hedge_beta: number;
+    kalman_z_score: number;
+    half_life_days: number;
+    ou_signal: string;
+    optimal_entry_z: number;
+  }[];
+};
+
+export type MasterKnowledgeBaseResponse = {
+  security_master: {
+    total_indexed_securities: number;
+    isin_mapped: number;
+    cik_mapped: number;
+    markets_breakdown: Record<string, number>;
+    supported_exchanges: string[];
+  };
+  knowledge_base_links: Record<
+    string,
+    { name: string; jurisdiction: string; url: string; purpose: string }[]
+  >;
+};
+
+export async function fetchQuantTearsheet(
+  symbol: string,
+  period = "2y",
+  orderNotional = 250000,
+  signal?: AbortSignal,
+): Promise<QuantTearsheetResponse> {
+  const enc = encodeURIComponent(symbol.trim().toUpperCase());
+  return apiFetch<QuantTearsheetResponse>(
+    `/api/v1/quant/tearsheet/${enc}?period=${encodeURIComponent(period)}&order_notional=${orderNotional}`,
+    { signal },
+  );
+}
+
+export async function runQuantAlphaMining(payload: {
+  symbols: string[];
+  period?: string;
+  custom_expression?: string;
+  generations?: number;
+}): Promise<QuantAlphaMineResponse> {
+  return apiFetch<QuantAlphaMineResponse>("/api/v1/quant/alpha-mine", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runQuantPortfolioOptimize(payload: {
+  symbols: string[];
+  period?: string;
+  base_currency?: string;
+  agent_views?: Record<string, unknown>[];
+  risk_aversion?: number;
+  max_weight?: number;
+}): Promise<QuantPortfolioOptimizeResponse> {
+  return apiFetch<QuantPortfolioOptimizeResponse>("/api/v1/quant/portfolio-optimize", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function runQuantStatArb(payload: {
+  symbols: string[];
+  period?: string;
+}): Promise<QuantStatArbResponse> {
+  return apiFetch<QuantStatArbResponse>("/api/v1/quant/stat-arb", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchMasterKnowledgeBase(): Promise<MasterKnowledgeBaseResponse> {
+  return apiFetch<MasterKnowledgeBaseResponse>("/api/v1/quant/knowledge-base");
 }

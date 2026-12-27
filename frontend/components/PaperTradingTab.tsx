@@ -1,15 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   approveTradeProposal,
+  executeBasketRebalance,
   executePaperOrder,
+  fetchAuditTrail,
+  fetchBasketPresets,
   fetchPaperPortfolio,
   fetchPortfolioRiskStatus,
   fetchPortfolioXRay,
   fetchTradeReflection,
+  previewBasketRebalance,
   rejectTradeProposal,
   triggerEmergencyKillSwitch,
+  type AuditTrailEvent,
+  type BasketDiffItem,
+  type BasketPreset,
   type MultiAgentAnalysisResponse,
   type PaperPortfolioSnapshot,
   type PortfolioRiskStatus,
@@ -17,6 +24,7 @@ import {
   type TradeReflectionResponse,
 } from "@/lib/api";
 import { currencySymbolFor } from "@/lib/currency";
+import type { UIMode } from "@/lib/uiMode";
 
 function fmtNum(val: number | null | undefined, symbol = "₹"): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -28,10 +36,12 @@ function fmtNum(val: number | null | undefined, symbol = "₹"): string {
 }
 
 export default function PaperTradingTab({
+  uiMode = "consumer",
   selectedSymbol,
   currentPrice,
   agentResult,
 }: {
+  uiMode?: UIMode;
   selectedSymbol: string;
   currentPrice: number | null;
   agentResult: MultiAgentAnalysisResponse | null;
@@ -45,6 +55,7 @@ export default function PaperTradingTab({
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const [ticketSymbol, setTicketSymbol] = useState<string>(selectedSymbol);
   const [side, setSide] = useState<"BUY" | "SELL">("BUY");
   const [qty, setQty] = useState<string>("10");
   const [price, setPrice] = useState<string>("");
@@ -52,23 +63,55 @@ export default function PaperTradingTab({
   const [targetPrice, setTargetPrice] = useState<string>("");
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [baskets, setBaskets] = useState<BasketPreset[]>([]);
+  const [selectedBasketId, setSelectedBasketId] = useState<string>("");
+  const [basketBudget, setBasketBudget] = useState<string>("200000");
+  const [basketDiffs, setBasketDiffs] = useState<BasketDiffItem[] | null>(null);
+  const [basketBusy, setBasketBusy] = useState(false);
+  const [auditEvents, setAuditEvents] = useState<AuditTrailEvent[]>([]);
+  const [subTab, setSubTab] = useState<"desk" | "risk" | "history">("desk");
+  const [basketMenuOpen, setBasketMenuOpen] = useState(false);
+  const ticketRef = useRef<HTMLDivElement | null>(null);
+  const basketMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const curSym = currencySymbolFor(selectedSymbol);
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (basketMenuRef.current && !basketMenuRef.current.contains(e.target as Node)) {
+        setBasketMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBasketMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  const curSym = currencySymbolFor(ticketSymbol);
 
   const loadPortfolio = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [data, refl, risk, xr] = await Promise.all([
+      const [data, refl, risk, xr, presets, audits] = await Promise.all([
         fetchPaperPortfolio(),
         fetchTradeReflection().catch(() => null),
         fetchPortfolioRiskStatus().catch(() => null),
         fetchPortfolioXRay().catch(() => null),
+        fetchBasketPresets().catch(() => []),
+        fetchAuditTrail(20).catch(() => []),
       ]);
       setPortfolio(data);
       setReflection(refl);
       setRiskStatus(risk);
       setXray(xr);
+      setBaskets(presets);
+      if (presets.length > 0) setSelectedBasketId((prev) => prev || presets[0].id);
+      setAuditEvents(audits);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load paper portfolio.");
     } finally {
@@ -81,13 +124,18 @@ export default function PaperTradingTab({
   }, [loadPortfolio]);
 
   useEffect(() => {
+    setTicketSymbol(selectedSymbol);
+  }, [selectedSymbol]);
+
+  useEffect(() => {
+    if (ticketSymbol !== selectedSymbol) return;
     if (currentPrice != null && currentPrice > 0) {
       setPrice(currentPrice.toFixed(2));
     }
     const rv = agentResult?.risk_validation;
     if (rv?.stop_loss) setStopLoss(rv.stop_loss.toFixed(2));
     if (rv?.take_profit) setTargetPrice(rv.take_profit.toFixed(2));
-  }, [selectedSymbol, currentPrice, agentResult]);
+  }, [ticketSymbol, selectedSymbol, currentPrice, agentResult]);
 
   const handleDirectExecute = async () => {
     const numQty = Number(qty);
@@ -105,14 +153,15 @@ export default function PaperTradingTab({
     setStatusMsg(null);
     try {
       const res = await executePaperOrder({
-        symbol: selectedSymbol,
+        symbol: ticketSymbol,
         side,
         quantity: numQty,
         price: numPrice,
         stop_loss: stopLoss ? Number(stopLoss) : null,
         target_price: targetPrice ? Number(targetPrice) : null,
-        conviction_grade: agentResult?.conviction?.grade ?? null,
-        notes: `HITL ${side} ${selectedSymbol} @ ${numPrice}`,
+        conviction_grade:
+          ticketSymbol === selectedSymbol ? (agentResult?.conviction?.grade ?? null) : null,
+        notes: `HITL ${side} ${ticketSymbol} @ ${numPrice}`,
         human_confirmed: true,
       });
       setConfirmed(false);
@@ -182,7 +231,7 @@ export default function PaperTradingTab({
             {acct ? fmtNum(acct.total_equity, "₹") : "—"}
           </div>
           <div className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Persisted in PostgreSQL
+            {uiMode === "dev" ? "Persisted in PostgreSQL" : "Simulated paper balance"}
           </div>
         </div>
         <div className="pr-4">
@@ -230,8 +279,77 @@ export default function PaperTradingTab({
         </div>
       </div>
 
+      {/* Clean Sub-View Switcher (reduces information density by grouping secondary panels) */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex rounded-xl border p-1"
+          style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
+        >
+          {(
+            [
+              {
+                id: "desk" as const,
+                label: `Positions & Trade${(portfolio?.positions.length ?? 0) > 0 ? ` (${portfolio?.positions.length})` : ""}`,
+              },
+              {
+                id: "risk" as const,
+                label: `Risk & Baskets${xray && xray.alerts.length > 0 ? ` (${xray.alerts.length})` : ""}`,
+              },
+              {
+                id: "history" as const,
+                label: `History & Insights${(portfolio?.orders.length ?? 0) > 0 ? ` (${portfolio?.orders.length})` : ""}`,
+              },
+            ]
+          ).map((t) => {
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className="tr-press rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all"
+                style={{
+                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent-primary)" : "var(--text-secondary)",
+                }}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {xray && (
+          <button
+            type="button"
+            onClick={() => setSubTab("risk")}
+            className="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition hover:opacity-90"
+            style={{
+              borderColor: "var(--glass-border)",
+              backgroundColor: "var(--glass-tile)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span>Portfolio Health:</span>
+            <span
+              className="font-mono font-bold"
+              style={{
+                color:
+                  xray.health_grade === "A" || xray.health_grade === "B"
+                    ? "var(--positive-ink)"
+                    : xray.health_grade === "C"
+                      ? "var(--caution-ink)"
+                      : "var(--negative-ink)",
+              }}
+            >
+              {xray.health_grade} · {xray.diversification_score}/100
+            </span>
+          </button>
+        )}
+      </div>
+
       {/* Portfolio Risk & Concentration X-Ray */}
-      {xray && (
+      {subTab === "risk" && xray && (
         <div className="tr-surface p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -403,12 +521,13 @@ export default function PaperTradingTab({
       )}
 
       {/* Full-Width 2-Column Desk: HITL Order Ticket (5 cols) + Open Positions (7 cols) */}
+      {subTab === "desk" && (
       <div className="grid gap-4 xl:grid-cols-12">
-        <div className="tr-surface p-5 space-y-4 xl:col-span-5">
+        <div ref={ticketRef} className="tr-surface p-5 space-y-4 xl:col-span-5">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="tr-section-title">
-                Paper Order Ticket · {selectedSymbol}
+                Paper Order Ticket · {ticketSymbol}
               </h2>
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 Confirm exact price and quantity before execution
@@ -501,7 +620,7 @@ export default function PaperTradingTab({
               style={{ accentColor: "var(--accent)" }}
             />
             <span>
-              I confirm <strong style={{ color: "var(--text-primary)" }}>{side} {qty || 0} {selectedSymbol}</strong> at{" "}
+              I confirm <strong style={{ color: "var(--text-primary)" }}>{side} {qty || 0} {ticketSymbol}</strong> at{" "}
               <strong style={{ color: "var(--text-primary)" }}>{price ? fmtNum(Number(price), curSym) : "—"}</strong>
             </span>
           </label>
@@ -514,6 +633,26 @@ export default function PaperTradingTab({
           >
             {submitting ? "Executing…" : `Confirm & Paper ${side}`}
           </button>
+
+          {uiMode === "dev" && (
+            <div
+              className="rounded-lg border px-3 py-2 text-[11px]"
+              style={{
+                borderColor: "var(--glass-border)",
+                backgroundColor: "var(--glass-tile)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                Broker Staging (Phase 5 Standby):
+              </span>{" "}
+              {ticketSymbol.endsWith(".NS") || ticketSymbol.endsWith(".BO")
+                ? `Zerodha Kite / Upstox BRACKET_GTT · ${side} ${qty || 0} ${ticketSymbol}`
+                : `Alpaca BRACKET · ${side} ${qty || 0} ${ticketSymbol}`}
+              {stopLoss ? ` · SL ${stopLoss}` : ""}
+              {targetPrice ? ` · TP ${targetPrice}` : ""}
+            </div>
+          )}
         </div>
 
         <div className="tr-surface p-5 xl:col-span-7">
@@ -578,9 +717,17 @@ export default function PaperTradingTab({
                           <button
                             type="button"
                             onClick={() => {
+                              setTicketSymbol(pos.symbol);
                               setSide("SELL");
                               setQty(String(pos.quantity));
                               setPrice(pos.current_price.toFixed(2));
+                              setStopLoss("");
+                              setTargetPrice("");
+                              setConfirmed(false);
+                              ticketRef.current?.scrollIntoView({
+                                behavior: "smooth",
+                                block: "nearest",
+                              });
                             }}
                             className="rounded-md px-2.5 py-1 text-xs font-semibold"
                             style={{
@@ -600,9 +747,10 @@ export default function PaperTradingTab({
           )}
         </div>
       </div>
+      )}
 
       {/* Pending HITL Proposals */}
-      {(portfolio?.pending_proposals.length ?? 0) > 0 && (
+      {subTab === "desk" && (portfolio?.pending_proposals.length ?? 0) > 0 && (
         <div className="tr-surface p-5">
           <h3 className="tr-section-title" style={{ color: "var(--caution-ink)" }}>
             Pending Human Approvals ({portfolio?.pending_proposals.length})
@@ -648,42 +796,42 @@ export default function PaperTradingTab({
       )}
 
       {/* Reflection & Risk Guard */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {reflection && (
-          <div className="tr-surface p-5">
-            <div className="flex items-center justify-between">
-              <h3 className="tr-section-title">
-                Personal Trade Memory &amp; Reflection
-              </h3>
-              <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>
-                {reflection.closed_trades} closed · {reflection.win_rate_pct}% win · {reflection.profit_factor}x PF
-              </span>
-            </div>
-            <ul className="mt-3 space-y-2 text-sm">
-              {reflection.lessons.map((lesson, idx) => (
-                <li key={idx} className="flex items-start gap-2">
-                  <span
-                    className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: "var(--positive)" }}
-                  />
-                  <span>{lesson}</span>
-                </li>
-              ))}
-            </ul>
+      {subTab === "history" && reflection && (
+        <div className="tr-surface p-5">
+          <div className="flex items-center justify-between">
+            <h3 className="tr-section-title">
+              Personal Trade Memory &amp; Reflection
+            </h3>
+            <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>
+              {reflection.closed_trades} closed · {reflection.win_rate_pct}% win · {reflection.profit_factor}x PF
+            </span>
           </div>
-        )}
+          <ul className="mt-3 space-y-2 text-sm">
+            {reflection.lessons.map((lesson, idx) => (
+              <li key={idx} className="flex items-start gap-2">
+                <span
+                  className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: "var(--positive)" }}
+                />
+                <span>{lesson}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-        {riskStatus && (
-          <div className="tr-surface p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="tr-section-title">
-                Risk Guard &amp; Broker Adapters
-              </h3>
-              <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>
-                Exposure {riskStatus.exposure_pct}% · Max Pos {riskStatus.max_single_position_pct}%
-              </span>
-            </div>
+      {subTab === "risk" && riskStatus && (
+        <div className="tr-surface p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="tr-section-title">
+              {uiMode === "dev" ? "Risk Guard & Broker Adapters" : "Safety Controls & Risk Limits"}
+            </h3>
+            <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>
+              Exposure {riskStatus.exposure_pct}% · Max Pos {riskStatus.max_single_position_pct}%
+            </span>
+          </div>
 
+          {uiMode === "dev" && (
             <div className="flex flex-wrap gap-2">
               {riskStatus.brokers.map((b) => (
                 <span
@@ -698,61 +846,62 @@ export default function PaperTradingTab({
                 </span>
               ))}
             </div>
+          )}
 
-            {riskStatus.alerts.length > 0 && (
-              <div
-                className="rounded-md px-3 py-2 text-xs"
-                style={{ backgroundColor: "var(--caution-soft)", color: "var(--caution-ink)" }}
-              >
-                {riskStatus.alerts.join(" ")}
-              </div>
-            )}
-
+          {riskStatus.alerts.length > 0 && (
             <div
-              className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
-              style={{ borderColor: "var(--border-subtle)" }}
+              className="rounded-md px-3 py-2 text-xs"
+              style={{ backgroundColor: "var(--caution-soft)", color: "var(--caution-ink)" }}
             >
-              <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                Daily P&amp;L {fmtNum(riskStatus.daily_realized_pnl, "₹")} · Limit{" "}
-                {fmtNum(riskStatus.daily_loss_limit, "₹")}
-              </span>
-              {!confirmKill ? (
+              {riskStatus.alerts.join(" ")}
+            </div>
+          )}
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+              Daily P&amp;L {fmtNum(riskStatus.daily_realized_pnl, "₹")} · Limit{" "}
+              {fmtNum(riskStatus.daily_loss_limit, "₹")}
+            </span>
+            {!confirmKill ? (
+              <button
+                type="button"
+                onClick={() => setConfirmKill(true)}
+                className="rounded-md px-3 py-1.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--negative-soft)",
+                  color: "var(--negative-ink)",
+                }}
+              >
+                Emergency Kill Switch
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setConfirmKill(true)}
-                  className="rounded-md px-3 py-1.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor: "var(--negative-soft)",
-                    color: "var(--negative-ink)",
-                  }}
+                  onClick={() => void handleKillSwitch()}
+                  className="rounded-md px-3 py-1.5 text-xs font-bold text-white"
+                  style={{ backgroundColor: "var(--negative)" }}
                 >
-                  Emergency Kill Switch
+                  Confirm Flatten All
                 </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleKillSwitch()}
-                    className="rounded-md px-3 py-1.5 text-xs font-bold text-white"
-                    style={{ backgroundColor: "var(--negative)" }}
-                  >
-                    Confirm Flatten All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmKill(false)}
-                    className="tr-btn-secondary px-2.5 py-1.5 text-xs"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmKill(false)}
+                  className="tr-btn-secondary px-2.5 py-1.5 text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Persistent Trade History */}
+      {subTab === "history" && (
       <div className="tr-surface p-5">
         <h3 className="tr-section-title">
           Trade History ({portfolio?.orders.length ?? 0})
@@ -830,6 +979,221 @@ export default function PaperTradingTab({
           </div>
         )}
       </div>
+      )}
+
+      {/* Pillar 3: Thematic Research Baskets & Target-State Rebalancer */}
+      {subTab === "risk" && baskets.length > 0 && (
+        <div className="tr-glass-tile p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold">
+                {uiMode === "dev"
+                  ? "Thematic Research Baskets & Target-State Rebalancer"
+                  : "Thematic Baskets & Auto-Rebalance"}
+              </h3>
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                {uiMode === "dev"
+                  ? "Compute exact target-portfolio diffs (target shares minus current shares) and execute in one confirmed batch."
+                  : "Automatically calculate the exact buy/sell trades needed to match a themed basket, then confirm in one click."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div ref={basketMenuRef} className="relative">
+                {(() => {
+                  const activeBasket = baskets.find((b) => b.id === selectedBasketId) ?? baskets[0];
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setBasketMenuOpen((o) => !o)}
+                        className="tr-input flex min-w-[230px] items-center justify-between gap-2 px-3 py-1.5 text-left text-xs font-medium"
+                      >
+                        <span className="truncate">{activeBasket?.name ?? "Select Basket"}</span>
+                        <svg
+                          className={`h-3.5 w-3.5 shrink-0 transition-transform ${basketMenuOpen ? "rotate-180" : ""}`}
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </button>
+                      {basketMenuOpen && (
+                        <div
+                          className="tr-surface absolute right-0 z-30 mt-1.5 w-72 overflow-hidden border p-1.5 shadow-2xl"
+                          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-elevated)" }}
+                        >
+                          {baskets.map((b) => {
+                            const selected = b.id === selectedBasketId;
+                            return (
+                              <button
+                                key={b.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedBasketId(b.id);
+                                  setBasketDiffs(null);
+                                  setBasketMenuOpen(false);
+                                }}
+                                className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/[0.06]"
+                                style={{
+                                  backgroundColor: selected ? "var(--accent-soft)" : "transparent",
+                                }}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span
+                                    className="text-xs font-semibold"
+                                    style={{ color: selected ? "var(--accent-primary)" : "var(--text-primary)" }}
+                                  >
+                                    {b.name}
+                                  </span>
+                                  <span
+                                    className="rounded px-1.5 py-0.5 font-mono text-[10px]"
+                                    style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-muted)" }}
+                                  >
+                                    {b.symbols.length} stocks
+                                  </span>
+                                </div>
+                                <span className="truncate font-mono text-[10.5px]" style={{ color: "var(--text-secondary)" }}>
+                                  {b.symbols.slice(0, 4).join(" · ")}
+                                  {b.symbols.length > 4 ? ` +${b.symbols.length - 4}` : ""}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+              <input
+                type="number"
+                min={1000}
+                value={basketBudget}
+                onChange={(e) => setBasketBudget(e.target.value)}
+                className="tr-input w-28 px-2.5 py-1.5 text-xs font-mono"
+                title="Target allocation budget"
+              />
+              <button
+                type="button"
+                disabled={basketBusy}
+                onClick={async () => {
+                  const preset = baskets.find((b) => b.id === selectedBasketId);
+                  if (!preset) return;
+                  setBasketBusy(true);
+                  setError(null);
+                  try {
+                    const prev = await previewBasketRebalance({
+                      symbols: preset.symbols,
+                      weights: preset.weights,
+                      capital_budget: Number(basketBudget) || 200000,
+                    });
+                    setBasketDiffs(prev.diffs);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Basket preview failed.");
+                  } finally {
+                    setBasketBusy(false);
+                  }
+                }}
+                className="tr-btn-secondary px-3 py-1.5 text-xs font-semibold"
+              >
+                {basketBusy ? "Computing…" : "Preview Diffs"}
+              </button>
+              {basketDiffs && basketDiffs.some((d) => d.side !== "HOLD") && (
+                <button
+                  type="button"
+                  disabled={basketBusy}
+                  onClick={async () => {
+                    const preset = baskets.find((b) => b.id === selectedBasketId);
+                    if (!preset || !basketDiffs) return;
+                    setBasketBusy(true);
+                    setError(null);
+                    try {
+                      const execRes = await executeBasketRebalance({
+                        basket_name: preset.name,
+                        orders: basketDiffs.filter((d) => d.side !== "HOLD"),
+                        human_confirmed: true,
+                      });
+                      setStatusMsg(
+                        `Rebalanced ${execRes.basket_name}: ${execRes.executed.length} orders executed.`
+                      );
+                      setBasketDiffs(null);
+                      await loadPortfolio();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Basket rebalance failed.");
+                    } finally {
+                      setBasketBusy(false);
+                    }
+                  }}
+                  className="tr-btn-primary px-3 py-1.5 text-xs"
+                >
+                  Confirm &amp; Execute Batch
+                </button>
+              )}
+            </div>
+          </div>
+
+          {basketDiffs && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr style={{ color: "var(--text-muted)" }}>
+                    <th className="py-1.5">Symbol</th>
+                    <th className="py-1.5">Weight</th>
+                    <th className="py-1.5">Price</th>
+                    <th className="py-1.5">Current → Target</th>
+                    <th className="py-1.5">Action Diff</th>
+                    <th className="py-1.5">Session</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {basketDiffs.map((d) => (
+                    <tr key={d.symbol} className="border-t font-mono" style={{ borderColor: "var(--border-subtle)" }}>
+                      <td className="py-1.5 font-semibold">{d.symbol}</td>
+                      <td className="py-1.5">{d.weight_pct}%</td>
+                      <td className="py-1.5">{d.price}</td>
+                      <td className="py-1.5">{d.current_shares} → {d.target_shares}</td>
+                      <td className="py-1.5 font-semibold">{d.side} {d.delta_shares}</td>
+                      <td className="py-1.5 text-[11px]">
+                        {uiMode === "dev"
+                          ? d.session_status
+                          : /open/i.test(d.session_status)
+                            ? "Market Open"
+                            : "Closed (Simulated)"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Pillar 4: Event-Sourced Audit Trail (Developer Mode) */}
+      {subTab === "history" && uiMode === "dev" && auditEvents.length > 0 && (
+        <div className="tr-glass-tile p-4 space-y-2">
+          <h3 className="text-sm font-semibold">Event-Sourced OMS &amp; Risk Audit Trail</h3>
+          <div className="space-y-1.5 max-h-48 overflow-y-auto text-xs">
+            {auditEvents.slice(0, 12).map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-t pt-1.5"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <div className="flex items-center gap-2">
+                  <span className="tr-pill font-mono text-[10px]">{ev.action}</span>
+                  <span className="font-mono font-semibold">{ev.resource_id ?? ev.resource_type}</span>
+                </div>
+                <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  {new Date(ev.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

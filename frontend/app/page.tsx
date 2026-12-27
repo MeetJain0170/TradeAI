@@ -10,38 +10,53 @@ import {
   fetchHistory,
   fetchPaperPortfolio,
   fetchProfile,
+  fetchQuickBrief,
   fetchQuote,
   getAccessToken,
   getRefreshToken,
   logoutUser,
   pollAgentJob,
   startAgentJob,
+  streamAgentJob,
+  streamStockNews,
   type AgentRunSummary,
   type ForecastHorizon,
   type HistoryResponse,
   type MultiAgentAnalysisResponse,
   type PaperAccountSummary,
   type ProfileResponse,
+  type QuickBriefNewsItem,
+  type QuickBriefResponse,
   type QuoteResponse,
 } from "@/lib/api";
 import { useWatchlist } from "@/lib/useWatchlist";
+import { getUIMode, setUIMode, type UIMode } from "@/lib/uiMode";
 import AuthScreen from "@/components/AuthScreen";
 import Sidebar, { type WorkspaceTab } from "@/components/Sidebar";
 import CommandHeader from "@/components/CommandHeader";
 import TradePlanCard from "@/components/TradePlanCard";
 import QuickPaperWidget from "@/components/QuickPaperWidget";
-import AgentsTab from "@/components/AgentsTab";
-import EvidenceNewsTab from "@/components/EvidenceNewsTab";
-import OpportunitiesTab from "@/components/OpportunitiesTab";
-import CompareTab from "@/components/CompareTab";
-import BacktestTab from "@/components/BacktestTab";
-import PaperTradingTab from "@/components/PaperTradingTab";
-import ModelLabTab from "@/components/ModelLabTab";
 import PanelErrorBoundary from "@/components/PanelErrorBoundary";
 import {
   downloadMarkdownTearsheet,
   printInstitutionalTearsheet,
 } from "@/lib/exportTearsheet";
+
+const TabLoadingFallback = () => (
+  <div className="tr-surface p-6 space-y-3 animate-pulse">
+    <div className="h-5 w-48 rounded-lg" style={{ backgroundColor: "var(--glass-tile)" }} />
+    <div className="h-32 w-full rounded-xl" style={{ backgroundColor: "var(--glass-tile)" }} />
+  </div>
+);
+
+const AgentsTab = dynamic(() => import("@/components/AgentsTab"), { loading: TabLoadingFallback });
+const EvidenceNewsTab = dynamic(() => import("@/components/EvidenceNewsTab"), { loading: TabLoadingFallback });
+const OpportunitiesTab = dynamic(() => import("@/components/OpportunitiesTab"), { loading: TabLoadingFallback });
+const CompareTab = dynamic(() => import("@/components/CompareTab"), { loading: TabLoadingFallback });
+const BacktestTab = dynamic(() => import("@/components/BacktestTab"), { loading: TabLoadingFallback });
+const QuantLabTab = dynamic(() => import("@/components/QuantLabTab"), { loading: TabLoadingFallback });
+const PaperTradingTab = dynamic(() => import("@/components/PaperTradingTab"), { loading: TabLoadingFallback });
+const ModelLabTab = dynamic(() => import("@/components/ModelLabTab"), { loading: TabLoadingFallback });
 
 const CandlestickChart = dynamic(() => import("@/components/CandlestickChart"), {
   ssr: false,
@@ -79,6 +94,22 @@ export default function HomePage() {
 
   const [selectedSymbol, setSelectedSymbol] = useState<string>(DEFAULT_SYMBOL);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("decision");
+  const [uiMode, setUiModeState] = useState<UIMode>("consumer");
+
+  useEffect(() => {
+    setUiModeState(getUIMode());
+  }, []);
+
+  const handleUiModeChange = useCallback(
+    (next: UIMode) => {
+      setUIMode(next);
+      setUiModeState(next);
+      if (next === "consumer" && (activeTab === "mlops" || activeTab === "agents" || activeTab === "quant")) {
+        setActiveTab("decision");
+      }
+    },
+    [activeTab]
+  );
 
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -92,9 +123,14 @@ export default function HomePage() {
   const [useLlm, setUseLlm] = useState<boolean>(true);
   const [enabledAgents, setEnabledAgents] = useState<string[]>(DEFAULT_ENABLED_AGENTS);
   const [analyzing, setAnalyzing] = useState<boolean>(false);
+  const [analysisElapsedSec, setAnalysisElapsedSec] = useState<number>(0);
+  const [lastAnalysisDurationSec, setLastAnalysisDurationSec] = useState<number | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [stageText, setStageText] = useState<string>("");
   const [agentResult, setAgentResult] = useState<MultiAgentAnalysisResponse | null>(null);
+  const [quickBrief, setQuickBrief] = useState<QuickBriefResponse | null>(null);
+  const [streamedNews, setStreamedNews] = useState<QuickBriefNewsItem[]>([]);
+  const [newsStreaming, setNewsStreaming] = useState<boolean>(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [recentRuns, setRecentRuns] = useState<AgentRunSummary[]>([]);
 
@@ -260,6 +296,45 @@ export default function HomePage() {
     });
   }, []);
 
+  useEffect(() => {
+    if (!analyzing) return;
+    const started = performance.now();
+    setAnalysisElapsedSec(0);
+    const id = window.setInterval(() => {
+      setAnalysisElapsedSec(Math.floor((performance.now() - started) / 1000));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [analyzing]);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const ctrl = new AbortController();
+    setQuickBrief(null);
+    setStreamedNews([]);
+    setNewsStreaming(true);
+    fetchQuickBrief(selectedSymbol, ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted) setQuickBrief(res);
+      })
+      .catch(() => {});
+    streamStockNews(
+      selectedSymbol,
+      (item) => {
+        if (!ctrl.signal.aborted) {
+          setStreamedNews((prev) =>
+            prev.some((x) => x.title === item.title) ? prev : [...prev, item],
+          );
+        }
+      },
+      ctrl.signal,
+    )
+      .catch(() => {})
+      .finally(() => {
+        if (!ctrl.signal.aborted) setNewsStreaming(false);
+      });
+    return () => ctrl.abort();
+  }, [authenticated, selectedSymbol]);
+
   const handleRunDeepAnalysis = useCallback(async (forceRefresh = false) => {
     if (analyzing) return;
     if (activeTab === "decision") {
@@ -270,6 +345,8 @@ export default function HomePage() {
     analysisAbortRef.current = controller;
 
     setAnalyzing(true);
+    const runStartMs = performance.now();
+    setLastAnalysisDurationSec(null);
     setAnalysisError(null);
     setProgressPct(15);
     setStageText(forceRefresh ? "Forcing fresh filings, news & market signals…" : "Checking cache & fetching signals…");
@@ -289,26 +366,43 @@ export default function HomePage() {
       setProgressPct(job.progress_pct);
 
       let completed: MultiAgentAnalysisResponse | null = null;
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        if (controller.signal.aborted) return;
-        if (!(attempt === 0 && job.status === "COMPLETED")) {
-          await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (job.status !== "COMPLETED") {
+        try {
+          completed = await streamAgentJob(
+            job.job_id,
+            (state) => {
+              setStageText(state.stage.replace(/_/g, " "));
+              setProgressPct(state.progress_pct);
+            },
+            controller.signal,
+          );
+        } catch {
+          // Graceful fallback to polling if SSE stream is unavailable
         }
-        const state = await pollAgentJob(job.job_id, controller.signal);
-        setStageText(state.stage.replace(/_/g, " "));
-        setProgressPct(state.progress_pct);
-        if (state.status === "COMPLETED" && state.result) {
-          completed = state.result;
-          break;
-        }
-        if (state.status === "FAILED") {
-          throw new Error(state.error || "Multi-agent analysis failed.");
+      }
+      if (!completed) {
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          if (controller.signal.aborted) return;
+          if (!(attempt === 0 && job.status === "COMPLETED")) {
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+          }
+          const state = await pollAgentJob(job.job_id, controller.signal);
+          setStageText(state.stage.replace(/_/g, " "));
+          setProgressPct(state.progress_pct);
+          if (state.status === "COMPLETED" && state.result) {
+            completed = state.result;
+            break;
+          }
+          if (state.status === "FAILED") {
+            throw new Error(state.error || "Multi-agent analysis failed.");
+          }
         }
       }
       if (!completed) {
         throw new Error("Analysis timed out waiting for completion.");
       }
       setAgentResult(completed);
+      setLastAnalysisDurationSec(Math.round(((performance.now() - runStartMs) / 1000) * 10) / 10);
       fetchAgentRuns(selectedSymbol, 4)
         .then(setRecentRuns)
         .catch(() => {});
@@ -397,11 +491,14 @@ export default function HomePage() {
           paperAccount={paperAccount}
           openPositionsCount={openPositionsCount}
           onLogout={handleLogout}
+          uiMode={uiMode}
+          onUiModeChange={handleUiModeChange}
         />
 
         <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           <div className="w-full space-y-4">
             <CommandHeader
+              uiMode={uiMode}
               symbol={selectedSymbol}
               canonicalName={canonicalName}
               quote={quote}
@@ -414,6 +511,8 @@ export default function HomePage() {
               useLlm={useLlm}
               onUseLlmChange={setUseLlm}
               analyzing={analyzing}
+              analysisElapsedSec={analysisElapsedSec}
+              lastAnalysisDurationSec={lastAnalysisDurationSec}
               progressPct={progressPct}
               stageText={stageText}
               onRunDeepAnalysis={() => void handleRunDeepAnalysis(false)}
@@ -427,9 +526,11 @@ export default function HomePage() {
               }
             />
 
+            <div key={activeTab} className="tr-tab-transition">
             {activeTab === "opportunities" && (
               <PanelErrorBoundary label="Opportunities">
                 <OpportunitiesTab
+                  uiMode={uiMode}
                   watchlists={watchlists}
                   onSelectAndAnalyze={(sym) => {
                     handleSelectSymbol(sym);
@@ -451,6 +552,12 @@ export default function HomePage() {
                       symbol={selectedSymbol}
                       externalPlan={agentResult?.trade_plan ?? null}
                       conviction={agentResult?.conviction ?? null}
+                      agentResult={agentResult}
+                      quickBrief={quickBrief}
+                      onOpenBacktester={() => setActiveTab("backtest")}
+                      onOpenNews={() => setActiveTab("evidence")}
+                      onOpenChart={() => setActiveTab("chart")}
+                      onOpenPaperTrade={() => setActiveTab("trading")}
                     />
                   </PanelErrorBoundary>
                 </div>
@@ -467,9 +574,10 @@ export default function HomePage() {
               </div>
             )}
 
-            {activeTab === "agents" && (
+            {activeTab === "agents" && uiMode === "dev" && (
               <PanelErrorBoundary label="AI Agents">
                 <AgentsTab
+                  uiMode={uiMode}
                   symbol={selectedSymbol}
                   result={agentResult}
                   recentRuns={recentRuns}
@@ -488,8 +596,12 @@ export default function HomePage() {
             {activeTab === "evidence" && (
               <PanelErrorBoundary label="Filings & News">
                 <EvidenceNewsTab
+                  uiMode={uiMode}
                   symbol={selectedSymbol}
                   agentResult={agentResult}
+                  quickBrief={quickBrief}
+                  streamedNews={streamedNews}
+                  newsStreaming={newsStreaming}
                   error={analysisError}
                   analyzing={analyzing}
                   onRunDeepAnalysis={() => void handleRunDeepAnalysis(false)}
@@ -500,6 +612,7 @@ export default function HomePage() {
             {activeTab === "compare" && (
               <PanelErrorBoundary label="Compare Stocks">
                 <CompareTab
+                  uiMode={uiMode}
                   initialSymbol={selectedSymbol}
                   watchlist={watchlistSymbols}
                   onSelectAndAnalyze={(sym) => {
@@ -512,7 +625,22 @@ export default function HomePage() {
 
             {activeTab === "backtest" && (
               <PanelErrorBoundary label="Backtester">
-                <BacktestTab symbol={selectedSymbol} />
+                <BacktestTab
+                  symbol={selectedSymbol}
+                  uiMode={uiMode}
+                  agentResult={agentResult}
+                  watchlist={watchlistSymbols}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "quant" && uiMode === "dev" && (
+              <PanelErrorBoundary label="Quant Lab">
+                <QuantLabTab
+                  symbol={selectedSymbol}
+                  watchlist={watchlistSymbols}
+                  agentResult={agentResult}
+                />
               </PanelErrorBoundary>
             )}
 
@@ -534,6 +662,7 @@ export default function HomePage() {
             {activeTab === "trading" && (
               <PanelErrorBoundary label="Paper Portfolio">
                 <PaperTradingTab
+                  uiMode={uiMode}
                   selectedSymbol={selectedSymbol}
                   currentPrice={currentPrice}
                   agentResult={agentResult}
@@ -541,11 +670,12 @@ export default function HomePage() {
               </PanelErrorBoundary>
             )}
 
-            {activeTab === "mlops" && (
+            {activeTab === "mlops" && uiMode === "dev" && (
               <PanelErrorBoundary label="Model Lab">
                 <ModelLabTab />
               </PanelErrorBoundary>
             )}
+            </div>
 
             <footer
               className="border-t py-4 text-center text-xs"

@@ -1,23 +1,11 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import SmoothScrollProvider from "@/components/SmoothScrollProvider";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  variable: "--font-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
 export const metadata: Metadata = {
-  title: "TradeAI · Institutional Multi-Agent Research & Paper Trading",
+  title: "TradeAI · Stock Research & Paper Investing",
   description:
-    "Obsidian Telemetry equity intelligence powered by Hybrid RAG, multi-agent consensus, ATR risk management, and persistent paper trading.",
+    "Clear, plain-English stock research, strategy testing, and risk-free paper investing.",
 };
 
 const THEME_INIT_SCRIPT = `
@@ -45,13 +33,21 @@ export default function RootLayout({
     <html
       lang="en"
       data-theme="dark"
-      className={`dark ${plusJakarta.variable} ${jetbrainsMono.variable}`}
+      className="dark"
       suppressHydrationWarning
     >
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen antialiased">
+        <SmoothScrollProvider>{children}</SmoothScrollProvider>
+      </body>
     </html>
   );
 }

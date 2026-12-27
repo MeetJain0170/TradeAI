@@ -13,7 +13,7 @@ import {
 
 export default function StockSearch({
   onSelect,
-  placeholder = "Search stocks… (e.g. NVDA)",
+  placeholder = "Search global stocks or ISIN… (NVDA, BEL.NS, 7203.T)",
 }: {
   onSelect: (symbol: string) => void;
   placeholder?: string;
@@ -40,7 +40,7 @@ export default function StockSearch({
     const timeout = window.setTimeout(async () => {
       setLoading(true);
       try {
-        const response = await searchMarketSymbols(trimmed, 12, controller.signal);
+        const response = await searchMarketSymbols(trimmed, 25, controller.signal);
         if (!controller.signal.aborted) {
           setResults(response?.results ?? []);
           setActiveIndex(-1);
@@ -122,6 +122,7 @@ export default function StockSearch({
           aria-label="Search stocks"
           role="combobox"
           aria-expanded={open}
+          aria-controls="stock-search-listbox"
           aria-autocomplete="list"
         />
         {loading && <span className="shrink-0 text-[10px]" style={{ color: "var(--text-muted)" }}>Searching…</span>}
@@ -163,16 +164,27 @@ export default function StockSearch({
                 <p className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
                   {item.symbol}
                   {item.exchange_display && <>{" · "}{item.exchange_display}</>}
+                  {item.isin && <>{" · "}{item.isin}</>}
                 </p>
               </div>
-              {item.quote_type && (
-                <span
-                  className="ml-3 shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]"
-                  style={{ borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
-                >
-                  {item.quote_type}
-                </span>
-              )}
+              <div className="ml-3 flex shrink-0 items-center gap-1">
+                {item.currency && (
+                  <span
+                    className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                    style={{ borderColor: "var(--glass-border)", color: "var(--accent-primary)" }}
+                  >
+                    {item.currency}
+                  </span>
+                )}
+                {item.quote_type && (
+                  <span
+                    className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+                    style={{ borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
+                  >
+                    {item.quote_type}
+                  </span>
+                )}
+              </div>
             </button>
           ))}
         </div>
@@ -188,7 +200,7 @@ export default function StockSearch({
             boxShadow: "var(--glass-shadow)",
           }}
         >
-          Searching Yahoo Finance…
+          Searching 50,000+ global equities &amp; ISINs…
         </div>
       )}
 

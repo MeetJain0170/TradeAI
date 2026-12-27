@@ -354,12 +354,61 @@ export default function ModelLabTab() {
                 ))}
               </div>
             </div>
+
+            {champ.model_benchmark?.alpha_models && champ.model_benchmark.alpha_models.length > 0 && (
+              <div className="tr-glass-tile p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                    Multi-Model Cross-Examination (OOS Benchmark)
+                  </span>
+                  <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    Winner: {champ.alpha_ranker.family ?? "LightGBM"} · Meta: {champ.meta_labeler.family ?? "LightGBM"}
+                  </span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr style={{ color: "var(--text-muted)" }}>
+                        <th className="py-1 font-medium">Alpha Family</th>
+                        <th className="py-1 font-medium">Val IC</th>
+                        <th className="py-1 font-medium">OOS IC</th>
+                        <th className="py-1 font-medium">IC-IR</th>
+                        <th className="py-1 font-medium">20d Spread</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {champ.model_benchmark.alpha_models.map((row) => (
+                        <tr
+                          key={row.family}
+                          className="border-t font-mono"
+                          style={{
+                            borderColor: "var(--border-subtle)",
+                            color: row.family === champ.alpha_ranker.family ? "var(--positive-ink)" : "var(--text-primary)",
+                          }}
+                        >
+                          <td className="py-1 font-sans font-medium">{row.family}</td>
+                          <td className="py-1">{row.val_rank_ic.toFixed(4)}</td>
+                          <td className="py-1 font-semibold">{row.oos_rank_ic.toFixed(4)}</td>
+                          <td className="py-1">{row.oos_ic_ir.toFixed(3)}</td>
+                          <td className="py-1">{row.oos_decile_spread_pct >= 0 ? "+" : ""}{row.oos_decile_spread_pct}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Calibration Reliability Curve + QLoRA Eval Scorecard */}
           <div className="tr-surface p-5 lg:col-span-5 space-y-4">
             <div>
-              <h3 className="text-[15px] font-semibold">Isotonic Calibration Reliability Curve (OOS)</h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[15px] font-semibold">Platt Calibration Reliability Curve (OOS)</h3>
+                <span className="font-mono text-[11px]" style={{ color: "var(--accent-primary)" }}>
+                  Top-20% Hit {champ.meta_labeler.oos_top20_hit_rate_pct}% vs Base {champ.meta_labeler.oos_base_hit_rate_pct}%
+                </span>
+              </div>
               <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
                 Closer to the dashed diagonal means predicted win probabilities match real Triple-Barrier hit rates.
               </p>
@@ -397,6 +446,41 @@ export default function ModelLabTab() {
                 </div>
               </div>
             )}
+          </div>
+        </section>
+      )}
+
+      {/* Pillar 2: Three-Book Live A/B Shadow Arena */}
+      {ledger?.shadow_arena && (
+        <section className="tr-surface p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-[15px] font-semibold">Three-Book Live A/B Shadow Arena</h3>
+              <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                Empirical ablation comparing pure Quant-ML vs. Deterministic R:R Rules vs. Full 8-Agent Committee + RiskEngine Veto.
+              </p>
+            </div>
+            <span className="tr-pill font-mono text-xs" style={{ color: "var(--accent-primary)" }}>
+              Risk/LLM Vetoes: {ledger.shadow_arena.vetoes_count} · Losses Avoided: {ledger.shadow_arena.losses_avoided_by_veto}
+            </span>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            {[
+              { title: "Book A · Quant-ML Only", desc: "Alpha Rank >= 55", stats: ledger.shadow_arena.book_a_ml_only },
+              { title: "Book B · Quant + R:R Gate", desc: "Alpha >= 50 & R:R >= 1.5", stats: ledger.shadow_arena.book_b_rules_rr },
+              { title: "Book C · Full 8-Agent Committee", desc: "Approved BUY after RiskEngine Veto", stats: ledger.shadow_arena.book_c_full_committee },
+            ].map((b) => (
+              <div key={b.title} className="tr-glass-tile p-4 space-y-1.5">
+                <div className="text-xs font-semibold">{b.title}</div>
+                <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>{b.desc}</div>
+                <div className="mt-2 flex items-baseline justify-between font-mono text-xs">
+                  <span>Signals: <strong>{b.stats.signals_count}</strong> ({b.stats.graded_count} graded)</span>
+                  <span style={{ color: "var(--positive-ink)" }}>
+                    Win: {b.stats.win_rate_pct != null ? `${b.stats.win_rate_pct}%` : "—"} · Avg: {b.stats.avg_return_pct != null ? `${b.stats.avg_return_pct >= 0 ? "+" : ""}${b.stats.avg_return_pct}%` : "—"}
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </section>
       )}

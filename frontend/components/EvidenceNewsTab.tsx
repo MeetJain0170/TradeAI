@@ -5,9 +5,12 @@ import {
   askStockCopilot,
   uploadRagDocument,
   type MultiAgentAnalysisResponse,
+  type QuickBriefNewsItem,
+  type QuickBriefResponse,
   type RAGCitation,
   type RAGEvidence,
 } from "@/lib/api";
+import type { UIMode } from "@/lib/uiMode";
 
 function formatShortDate(raw?: string | null): string {
   if (!raw) return "Recent";
@@ -22,22 +25,36 @@ function formatShortDate(raw?: string | null): string {
 
 function shortSnippet(content: string, title: string): string {
   let clean = content.replace(/\s+/g, " ").trim();
-  if (clean.toLowerCase().startsWith(title.toLowerCase())) {
-    clean = clean.slice(title.length).replace(/^[\s.:—-]+/, "").trim();
-  }
+  const stripLeadingTitle = (text: string) => {
+    if (text.toLowerCase().startsWith(title.toLowerCase())) {
+      return text.slice(title.length).replace(/^[\s.:—-]+/, "").trim();
+    }
+    return text;
+  };
+  clean = stripLeadingTitle(clean);
+  clean = clean.replace(/^Reported by [^.]+\.\s*/i, "").trim();
+  clean = stripLeadingTitle(clean);
   if (!clean) return "";
-  return clean.length > 220 ? `${clean.slice(0, 217)}…` : clean;
+  return clean.length > 340 ? `${clean.slice(0, 337)}…` : clean;
 }
 
 export default function EvidenceNewsTab({
+  uiMode = "consumer",
   symbol,
   agentResult,
+  quickBrief = null,
+  streamedNews = [],
+  newsStreaming = false,
   error,
   analyzing,
   onRunDeepAnalysis,
 }: {
+  uiMode?: UIMode;
   symbol: string;
   agentResult: MultiAgentAnalysisResponse | null;
+  quickBrief?: QuickBriefResponse | null;
+  streamedNews?: QuickBriefNewsItem[];
+  newsStreaming?: boolean;
   error: string | null;
   analyzing: boolean;
   onRunDeepAnalysis: () => void;
@@ -88,7 +105,9 @@ export default function EvidenceNewsTab({
         title: file.name.replace(/\.[^.]+$/, ""),
       });
       setUploadMsg(
-        `Indexed "${file.name}" (${res.pages_parsed} pages → ${res.chunks_ingested} chunks in Qdrant). Re-run Analyze with AI to include it.`,
+        uiMode === "dev"
+          ? `Indexed "${file.name}" (${res.pages_parsed} pages → ${res.chunks_ingested} chunks in Qdrant). Re-run Analyze with AI to include it.`
+          : `Added "${file.name}" (${res.pages_parsed} pages) to your research library. Re-run Analyze with AI to include it.`,
       );
     } catch (err) {
       setUploadMsg(
@@ -132,7 +151,7 @@ export default function EvidenceNewsTab({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="tr-section-title">
-            Filings, News &amp; RAG Copilot
+            {uiMode === "dev" ? "Filings, News & RAG Copilot" : "News, Filings & AI Q&A"}
           </h2>
           <label className="tr-btn-secondary cursor-pointer px-3.5 py-1.5 text-xs">
             {uploading ? "Indexing PDF…" : "Upload Report PDF"}
@@ -163,7 +182,7 @@ export default function EvidenceNewsTab({
             onClick={() => void handleAskCopilot()}
             className="tr-btn-primary px-4 py-2 text-xs"
           >
-            {asking ? "Answering…" : "Ask Copilot"}
+            {asking ? "Answering…" : uiMode === "dev" ? "Ask Copilot" : "Ask AI"}
           </button>
         </div>
 
@@ -201,20 +220,88 @@ export default function EvidenceNewsTab({
 
       {!agentResult ? (
         <div
-          className="border-t pt-6 text-center"
+          className="border-t pt-6 space-y-4"
           style={{ borderColor: "var(--border-subtle)" }}
         >
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            Run Analyze with AI to pull verified SEC/NSE filings and company news for {symbol}.
-          </p>
-          <button
-            type="button"
-            onClick={onRunDeepAnalysis}
-            disabled={analyzing}
-            className="tr-btn-primary mt-4 px-5 py-2 text-xs"
-          >
-            {analyzing ? "Fetching Evidence…" : "Analyze with AI"}
-          </button>
+          {(() => {
+            const liveItems =
+              streamedNews.length > 0 ? streamedNews : (quickBrief?.news ?? []);
+            if (liveItems.length > 0 || newsStreaming) {
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                        Live Headlines for {symbol} ({liveItems.length})
+                      </span>
+                      {newsStreaming && (
+                        <span
+                          className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                          style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-primary)" }}
+                        >
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full" style={{ backgroundColor: "var(--accent-primary)" }} />
+                          Streaming articles…
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onRunDeepAnalysis}
+                      disabled={analyzing}
+                      className="tr-btn-secondary px-3 py-1 text-xs"
+                    >
+                      {analyzing ? "Analyzing…" : "Run Deep AI Verification"}
+                    </button>
+                  </div>
+                  <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                    {liveItems.map((item, idx) => {
+                      const ctx = shortSnippet(item.snippet, item.title);
+                      return (
+                        <article key={`${item.title}-${idx}`} className="py-3 tr-fade-in">
+                          <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-muted)" }}>
+                            <span>{item.source}</span>
+                            <span className="font-mono">{formatShortDate(item.published_at)}</span>
+                          </div>
+                          {item.url ? (
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1 inline-block text-sm font-semibold hover:underline"
+                            >
+                              {item.title}
+                            </a>
+                          ) : (
+                            <div className="mt-1 text-sm font-semibold">{item.title}</div>
+                          )}
+                          {ctx && (
+                            <p className="mt-1 text-[13.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                              {ctx}
+                            </p>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            }
+            return (
+              <div className="text-center">
+                <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                  Run Analyze with AI to pull verified SEC/NSE filings and company news for {symbol}.
+                </p>
+                <button
+                  type="button"
+                  onClick={onRunDeepAnalysis}
+                  disabled={analyzing}
+                  className="tr-btn-primary mt-4 px-5 py-2 text-xs"
+                >
+                  {analyzing ? "Fetching Evidence…" : "Analyze with AI"}
+                </button>
+              </div>
+            );
+          })()}
         </div>
       ) : (
         <>
@@ -390,7 +477,7 @@ export default function EvidenceNewsTab({
                               Primary Filing
                             </span>
                           )}
-                          {item.source_tier != null && (
+                          {uiMode === "dev" && item.source_tier != null && (
                             <span style={{ color: "var(--text-muted)" }}>
                               Tier {item.source_tier}
                             </span>
@@ -417,7 +504,7 @@ export default function EvidenceNewsTab({
 
                       {excerpt && (
                         <p
-                          className="mt-1 max-w-[78ch] text-xs leading-relaxed"
+                          className="mt-1 max-w-[78ch] text-[13.5px] leading-relaxed"
                           style={{ color: "var(--text-secondary)" }}
                         >
                           {excerpt}
@@ -430,41 +517,43 @@ export default function EvidenceNewsTab({
             )}
           </div>
 
-          <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
-            <button
-              type="button"
-              onClick={() => setShowDiagnostics((v) => !v)}
-              className="flex w-full items-center justify-between text-xs font-medium"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              <span>Pipeline Diagnostics</span>
-              <span>{showDiagnostics ? "Hide" : "Show"}</span>
-            </button>
-            {showDiagnostics && (
-              <div className="mt-3 grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Evidence Gate</div>
-                  <div className="mt-0.5 font-mono">{agentResult.evidence_status}</div>
-                </div>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Citations</div>
-                  <div className="mt-0.5 font-mono">{agentResult.citations.length}</div>
-                </div>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Total Time</div>
-                  <div className="mt-0.5 font-mono">
-                    {agentResult.timings_ms?.total
-                      ? `${(agentResult.timings_ms.total / 1000).toFixed(1)}s`
-                      : "—"}
+          {uiMode === "dev" && (
+            <div className="border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+              <button
+                type="button"
+                onClick={() => setShowDiagnostics((v) => !v)}
+                className="flex w-full items-center justify-between text-xs font-medium"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <span>Pipeline Diagnostics</span>
+                <span>{showDiagnostics ? "Hide" : "Show"}</span>
+              </button>
+              {showDiagnostics && (
+                <div className="mt-3 grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
+                  <div>
+                    <div style={{ color: "var(--text-muted)" }}>Evidence Gate</div>
+                    <div className="mt-0.5 font-mono">{agentResult.evidence_status}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-muted)" }}>Citations</div>
+                    <div className="mt-0.5 font-mono">{agentResult.citations.length}</div>
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-muted)" }}>Total Time</div>
+                    <div className="mt-0.5 font-mono">
+                      {agentResult.timings_ms?.total
+                        ? `${(agentResult.timings_ms.total / 1000).toFixed(1)}s`
+                        : "—"}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ color: "var(--text-muted)" }}>Run ID</div>
+                    <div className="mt-0.5 font-mono">{agentResult.run_id.slice(0, 8)}</div>
                   </div>
                 </div>
-                <div>
-                  <div style={{ color: "var(--text-muted)" }}>Run ID</div>
-                  <div className="mt-0.5 font-mono">{agentResult.run_id.slice(0, 8)}</div>
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>

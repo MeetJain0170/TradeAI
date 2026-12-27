@@ -7,6 +7,142 @@ import {
   type CompareStocksResponse,
 } from "@/lib/api";
 import StockSearch from "@/components/StockSearch";
+import type { UIMode } from "@/lib/uiMode";
+
+type ComparisonNarrative = {
+  headline: string;
+  bullets: string[];
+  devBreakdown: { dimension: string; winner: string; margin: string }[];
+};
+
+function buildComparisonNarrative(data: CompareStocksResponse): ComparisonNarrative {
+  const items = [...data.items].sort((a, b) => b.composite_score - a.composite_score);
+  if (items.length < 2) {
+    return { headline: "", bullets: [], devBreakdown: [] };
+  }
+  const top = items[0];
+  const runner = items[1];
+  const scoreGap = top.composite_score - runner.composite_score;
+
+  const strengthOf = (it: CompareStockItem): string[] => {
+    const out: string[] = [];
+    if (it.ret_60d_pct != null && it.ret_60d_pct > 2) out.push(`strong 60-day trend (${fmtPct(it.ret_60d_pct)})`);
+    if (it.roe_pct != null && it.roe_pct >= 15) out.push(`healthy ${it.roe_pct.toFixed(1)}% ROE`);
+    if (it.revenue_growth_pct != null && it.revenue_growth_pct >= 10) out.push(`${fmtPct(it.revenue_growth_pct)} revenue growth`);
+    if (it.debt_to_equity != null && it.debt_to_equity <= 0.6) out.push(`low debt (${it.debt_to_equity.toFixed(2)}x)`);
+    if (it.pe != null && it.pe > 0 && it.pe <= 22) out.push(`reasonable ${it.pe.toFixed(1)}x P/E`);
+    return out;
+  };
+
+  let headline = "";
+  if (scoreGap <= 4) {
+    const topStr = strengthOf(top).slice(0, 2).join(" and ") || `an overall score of ${top.composite_score}/100`;
+    const runStr = strengthOf(runner).slice(0, 1)[0] || `${runner.composite_score}/100 score`;
+    headline = `${top.symbol} (${top.composite_score}/100) and ${runner.symbol} (${runner.composite_score}/100) are in a very close race, separated by just ${scoreGap} point${scoreGap === 1 ? "" : "s"}. ${top.symbol} edges ahead thanks to ${topStr}, while ${runner.symbol} remains highly competitive with ${runStr}.`;
+  } else {
+    const topStr = strengthOf(top).slice(0, 2).join(" and ") || `a ${top.composite_score}/100 composite score`;
+    headline = `${top.symbol} leads this comparison at ${top.composite_score}/100 (${top.grade}), standing out on ${topStr} ahead of ${runner.symbol} (${runner.composite_score}/100).`;
+  }
+
+  const bullets: string[] = [];
+  const devBreakdown: { dimension: string; winner: string; margin: string }[] = [];
+
+  // 1. Momentum comparison (with near-tie detection)
+  const withMom = items.filter((i) => i.ret_60d_pct != null).sort((a, b) => (b.ret_60d_pct ?? -999) - (a.ret_60d_pct ?? -999));
+  if (withMom.length >= 2) {
+    const m1 = withMom[0];
+    const m2 = withMom[1];
+    const diff = Math.abs((m1.ret_60d_pct ?? 0) - (m2.ret_60d_pct ?? 0));
+    devBreakdown.push({
+      dimension: "60D Momentum",
+      winner: m1.symbol,
+      margin: `${diff.toFixed(1)}% ahead of ${m2.symbol}`,
+    });
+    if (diff <= 2.5) {
+      bullets.push(
+        `Momentum is nearly neck-and-neck: ${m1.symbol} (${fmtPct(m1.ret_60d_pct)}) and ${m2.symbol} (${fmtPct(m2.ret_60d_pct)}) are within ${diff.toFixed(1)}% over the past 60 trading days.`
+      );
+    } else {
+      bullets.push(
+        `Momentum leader: ${m1.symbol} (${fmtPct(m1.ret_60d_pct)}) outpaced ${m2.symbol} (${fmtPct(m2.ret_60d_pct)}) by ${diff.toFixed(1)} percentage points over 60 days.`
+      );
+    }
+  }
+
+  // 2. Profitability & Growth (with near-tie detection)
+  const withRoe = items.filter((i) => i.roe_pct != null).sort((a, b) => (b.roe_pct ?? -999) - (a.roe_pct ?? -999));
+  if (withRoe.length >= 2) {
+    const r1 = withRoe[0];
+    const r2 = withRoe[1];
+    const diff = Math.abs((r1.roe_pct ?? 0) - (r2.roe_pct ?? 0));
+    devBreakdown.push({
+      dimension: "Profitability (ROE)",
+      winner: r1.symbol,
+      margin: `${diff.toFixed(1)}% ahead of ${r2.symbol}`,
+    });
+    if (diff <= 2.5) {
+      bullets.push(
+        `Profitability is closely matched: ${r1.symbol} (${r1.roe_pct?.toFixed(1)}% ROE) and ${r2.symbol} (${r2.roe_pct?.toFixed(1)}% ROE) deliver nearly identical capital efficiency.`
+      );
+    } else {
+      bullets.push(
+        `Business quality leader: ${r1.symbol} generates ${r1.roe_pct?.toFixed(1)}% ROE${r1.operating_margin_pct != null ? ` (${r1.operating_margin_pct.toFixed(1)}% operating margin)` : ""}, ahead of ${r2.symbol} (${r2.roe_pct?.toFixed(1)}% ROE).`
+      );
+    }
+  }
+
+  // 3. Valuation
+  const withPe = items.filter((i) => i.pe != null && i.pe > 0).sort((a, b) => (a.pe ?? 9999) - (b.pe ?? 9999));
+  if (withPe.length >= 2) {
+    const v1 = withPe[0];
+    const v2 = withPe[1];
+    const peDiff = Math.abs((v2.pe ?? 0) - (v1.pe ?? 0));
+    devBreakdown.push({
+      dimension: "Valuation (P/E)",
+      winner: v1.symbol,
+      margin: `${peDiff.toFixed(1)}x cheaper than ${v2.symbol}`,
+    });
+    if (peDiff <= 2.5) {
+      bullets.push(
+        `Valuation is tightly clustered: ${v1.symbol} (${v1.pe?.toFixed(1)}x P/E) and ${v2.symbol} (${v2.pe?.toFixed(1)}x P/E) trade at nearly the same earnings multiple.`
+      );
+    } else {
+      bullets.push(
+        `Best value multiple: ${v1.symbol} trades at ${v1.pe?.toFixed(1)}x P/E, noticeably cheaper than ${v2.symbol} (${v2.pe?.toFixed(1)}x).`
+      );
+    }
+  }
+
+  // 4. Explain every runner-up / non-winner (what it did well + why it trailed)
+  for (const other of items.slice(1)) {
+    const pros = strengthOf(other);
+    const cons: string[] = [];
+    if (top.ret_60d_pct != null && other.ret_60d_pct != null && top.ret_60d_pct - other.ret_60d_pct > 2.5) {
+      cons.push(`weaker 60D momentum (${fmtPct(other.ret_60d_pct)} vs ${fmtPct(top.ret_60d_pct)})`);
+    }
+    if (top.roe_pct != null && other.roe_pct != null && top.roe_pct - other.roe_pct > 3) {
+      cons.push(`lower ROE (${other.roe_pct.toFixed(1)}% vs ${top.roe_pct.toFixed(1)}%)`);
+    }
+    if (top.revenue_growth_pct != null && other.revenue_growth_pct != null && top.revenue_growth_pct - other.revenue_growth_pct > 4) {
+      cons.push(`slower revenue growth (${fmtPct(other.revenue_growth_pct)} vs ${fmtPct(top.revenue_growth_pct)})`);
+    }
+    if (top.pe != null && other.pe != null && other.pe - top.pe > 5) {
+      cons.push(`a higher P/E (${other.pe.toFixed(1)}x vs ${top.pe.toFixed(1)}x)`);
+    }
+    if (other.debt_to_equity != null && other.debt_to_equity > 1.5) {
+      cons.push(`higher debt (${other.debt_to_equity.toFixed(2)}x D/E)`);
+    }
+
+    const proText = pros.length > 0 ? `showed ${pros.slice(0, 2).join(" and ")}` : `scored ${other.composite_score}/100`;
+    const conText =
+      cons.length > 0
+        ? `but trailed ${top.symbol} due to ${cons.slice(0, 2).join(" and ")}.`
+        : `remaining just behind ${top.symbol} on overall balance (${other.composite_score} vs ${top.composite_score}).`;
+    bullets.push(`Why ${other.symbol} didn't take #1: ${other.symbol} ${proText}, ${conText}`);
+  }
+
+  return { headline, bullets, devBreakdown };
+}
 
 const PRESETS: { label: string; symbols: string[] }[] = [
   { label: "India Mid-Caps", symbols: ["CAMS.NS", "KPRMILL.NS", "SUPREMEIND.NS"] },
@@ -30,10 +166,12 @@ function fmtPct(val: number | null): string {
 }
 
 export default function CompareTab({
+  uiMode = "consumer",
   initialSymbol,
   watchlist,
   onSelectAndAnalyze,
 }: {
+  uiMode?: UIMode;
   initialSymbol: string;
   watchlist: string[];
   onSelectAndAnalyze: (symbol: string) => void;
@@ -106,6 +244,7 @@ export default function CompareTab({
 
   const rows: {
     label: string;
+    devOnly?: boolean;
     winnerKey?: keyof CompareStocksResponse["winners"];
     render: (item: CompareStockItem) => { text: string; tone?: "pos" | "neg" | "muted" };
   }[] = [
@@ -137,6 +276,7 @@ export default function CompareTab({
     },
     {
       label: "Trend & RSI-14",
+      devOnly: true,
       render: (it) => ({
         text: `${it.trend} · RSI ${it.rsi14 != null ? it.rsi14.toFixed(1) : "—"}`,
         tone: it.trend === "BULLISH" ? "pos" : it.trend === "BEARISH" ? "neg" : "muted",
@@ -144,6 +284,7 @@ export default function CompareTab({
     },
     {
       label: "Market Cap",
+      devOnly: true,
       render: (it) => ({ text: fmtCompactMcap(it.market_cap, it.currency) }),
     },
     {
@@ -153,6 +294,7 @@ export default function CompareTab({
     },
     {
       label: "Price / Book",
+      devOnly: true,
       render: (it) => ({ text: it.pb != null ? `${it.pb.toFixed(2)}x` : "—" }),
     },
     {
@@ -173,12 +315,14 @@ export default function CompareTab({
     },
     {
       label: "Operating Margin",
+      devOnly: true,
       render: (it) => ({
         text: it.operating_margin_pct != null ? `${it.operating_margin_pct.toFixed(1)}%` : "—",
       }),
     },
     {
       label: "Debt / Equity",
+      devOnly: true,
       render: (it) => ({
         text: it.debt_to_equity != null ? it.debt_to_equity.toFixed(2) : "—",
         tone: it.debt_to_equity != null && it.debt_to_equity > 1.5 ? "neg" : undefined,
@@ -186,6 +330,7 @@ export default function CompareTab({
     },
     {
       label: "Free Cash Flow",
+      devOnly: true,
       render: (it) => ({
         text: fmtCompactMcap(it.free_cash_flow, it.currency),
         tone: it.free_cash_flow != null ? (it.free_cash_flow >= 0 ? "pos" : "neg") : "muted",
@@ -363,6 +508,54 @@ export default function CompareTab({
               })}
             </div>
 
+            {/* Plain-English Narrative Verdict & Runner-Up Breakdown */}
+            {(() => {
+              const narrative = buildComparisonNarrative(data);
+              if (!narrative.headline) return null;
+              return (
+                <div className="tr-glass-tile mt-5 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                      How These Stocks Compare
+                    </span>
+                    <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {data.items.length} stocks evaluated
+                    </span>
+                  </div>
+                  <p className="text-[13.5px] leading-relaxed font-medium" style={{ color: "var(--text-primary)" }}>
+                    {narrative.headline}
+                  </p>
+                  <ul className="space-y-1.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                    {narrative.bullets.map((b, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span
+                          className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: "var(--accent-primary)" }}
+                        />
+                        <span>{b}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {uiMode === "dev" && narrative.devBreakdown.length > 0 && (
+                    <div
+                      className="flex flex-wrap gap-2 border-t pt-2.5"
+                      style={{ borderColor: "var(--glass-border)" }}
+                    >
+                      {narrative.devBreakdown.map((d) => (
+                        <span
+                          key={d.dimension}
+                          className="rounded-md px-2 py-1 font-mono text-[11px]"
+                          style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}
+                        >
+                          {d.dimension}: <strong style={{ color: "var(--positive-ink)" }}>{d.winner}</strong> ({d.margin})
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Side-by-Side Metric Matrix */}
             <div className="mt-5 overflow-x-auto rounded-xl border" style={{ borderColor: "var(--glass-border)" }}>
               <table className="w-full text-left text-xs">
@@ -377,7 +570,9 @@ export default function CompareTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row) => (
+                  {rows
+                    .filter((row) => uiMode === "dev" || !row.devOnly)
+                    .map((row) => (
                     <tr
                       key={row.label}
                       className="transition-colors hover:bg-white/[0.03]"

@@ -11,15 +11,18 @@ import {
   type WatchlistAlertItem,
 } from "@/lib/api";
 import type { WatchlistGroup } from "@/lib/useWatchlist";
+import type { UIMode } from "@/lib/uiMode";
 
 const _CLIENT_SCAN_CACHE = new Map<"ALL" | "IN" | "US", OpportunityItem[]>();
 let _CLIENT_REGIME_CACHE: MarketRegimeResponse | null = null;
 
 export default function OpportunitiesTab({
+  uiMode = "consumer",
   watchlists = [],
   onSelectAndAnalyze,
   onSelectAndTrade,
 }: {
+  uiMode?: UIMode;
   watchlists?: WatchlistGroup[];
   onSelectAndAnalyze: (symbol: string) => void;
   onSelectAndTrade: (symbol: string) => void;
@@ -592,9 +595,13 @@ export default function OpportunitiesTab({
                   <th className="tr-micro-label py-3 pr-4">Symbol &amp; Sector</th>
                   <th className="tr-micro-label py-3 pr-4">Conviction</th>
                   <th className="tr-micro-label py-3 pr-4">Price</th>
-                  <th className="tr-micro-label py-3 pr-4">60D RS vs Index</th>
+                  <th className="tr-micro-label py-3 pr-4">
+                    {uiMode === "dev" ? "60D RS vs Index" : "60D vs Market"}
+                  </th>
                   <th className="tr-micro-label py-3 pr-4">RSI</th>
-                  <th className="tr-micro-label py-3 pr-4">R:R</th>
+                  <th className="tr-micro-label py-3 pr-4">
+                    {uiMode === "dev" ? "R:R" : "Reward/Risk"}
+                  </th>
                   <th className="tr-micro-label py-3 pr-4">Key Signals</th>
                   <th className="tr-micro-label py-3 text-right">Action</th>
                 </tr>
