@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from math import exp
-from hashlib import sha256
 from collections import OrderedDict
+from dataclasses import dataclass, field
+from hashlib import sha256
+from math import exp
 from threading import Lock
 from time import perf_counter
-from typing import TYPE_CHECKING, Any, ClassVar, cast, List
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 if TYPE_CHECKING:
     from sentence_transformers import CrossEncoder
@@ -51,7 +51,7 @@ class _RerankerRuntime:
     load_lock: Lock = field(default_factory=Lock)
     inference_lock: Lock = field(default_factory=Lock)
     # Cache for query-document pair scores
-    cache: OrderedDict[str, List[float]] = field(default_factory=OrderedDict)
+    cache: OrderedDict[str, list[float]] = field(default_factory=OrderedDict)
     cache_hits: int = 0
 
 

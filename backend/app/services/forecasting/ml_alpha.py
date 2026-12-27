@@ -115,8 +115,8 @@ class GradientBoostedAlphaProvider(ForecastProvider):
             dist50 = float(arr[idx] / max(sma50, 1e-9) - 1.0)
             diffs = np.diff(arr[idx - 14 : idx + 1])
             g = float(np.mean(np.maximum(diffs, 0.0)))
-            l = float(np.mean(np.maximum(-diffs, 0.0)))
-            rsi = 100.0 if l <= 1e-9 else 100.0 - (100.0 / (1.0 + g / l))
+            loss = float(np.mean(np.maximum(-diffs, 0.0)))
+            rsi = 100.0 if loss <= 1e-9 else 100.0 - (100.0 / (1.0 + g / loss))
             return [r5, r20, r50, vol20, dist50, rsi / 100.0]
 
         xs = [_features_at(i) for i in range(55, n - target_h)]

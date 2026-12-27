@@ -194,8 +194,9 @@ async def get_symbol_trade_plan(
     if len(bars) < 20:
         # Direct Yahoo Finance fallback so Command Center never renders blank levels
         try:
-            from app.domain.schemas.market_data import OHLCVBar
             from external.yahoo_finance.client import YahooFinanceClient
+
+            from app.domain.schemas.market_data import OHLCVBar
 
             raw_bars = await asyncio.to_thread(
                 YahooFinanceClient().fetch_history, clean, "2y", "1d"
@@ -209,6 +210,9 @@ async def get_symbol_trade_plan(
                         low=rb["low"],
                         close=rb["close"],
                         volume=rb["volume"],
+                        interval="1d",
+                        provider="yahoo",
+                        provider_symbol=clean,
                     )
                     for rb in raw_bars
                 ]
@@ -303,7 +307,9 @@ async def get_quick_brief(
     """Fast 1-2s company overview (2-3 lines) + latest live news headlines on stock select."""
     del user
     import re
-    import yfinance as yf
+
+    import yfinance as yf  # type: ignore[import-untyped]
+
     from app.services.research.providers import GoogleNewsSymbolRSSProvider
 
     sym = symbol.strip().upper()
@@ -384,13 +390,16 @@ async def stream_symbol_news(
     """Stream live news articles one-by-one over SSE as soon as each article is retrieved & enriched."""
     del user
     import re
+
     from app.services.research.article_content import ArticleContentFetcher
     from app.services.research.providers import GoogleNewsSymbolRSSProvider
 
     sym = symbol.strip().upper()
     clean_sym = re.sub(r"\.(NS|BO)$", "", sym, flags=re.IGNORECASE)
 
-    async def _gen():
+    from collections.abc import AsyncIterator
+
+    async def _gen() -> AsyncIterator[str]:
         try:
             articles = await asyncio.wait_for(
                 GoogleNewsSymbolRSSProvider().search(sym, clean_sym, 10),

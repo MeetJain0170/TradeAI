@@ -493,7 +493,7 @@ async def upload_rag_document(
         },
     )
     service = get_rag_service()
-    res = await service.ingest(RAGIngestRequest(document=rag_doc))
+    res = await service.ingest(rag_doc)
     await _persist_document_metadata(session, [rag_doc], [res])
     return success_response(
         {
@@ -516,6 +516,7 @@ async def ask_stock_copilot(
 ) -> SuccessResponse[dict[str, object]]:
     """Interactive Ask-TradeAI RAG Copilot grounded in indexed filings & news."""
     import asyncio
+
     from fastapi import HTTPException
 
     symbol = str(payload.get("symbol") or "").strip().upper()

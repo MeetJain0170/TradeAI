@@ -11,7 +11,7 @@ import asyncio
 import re
 import time
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from pydantic import HttpUrl
 
@@ -1245,6 +1245,8 @@ class ResearchOrchestrator:
         if price is None or price <= 0:
             return None
         normalized = signal.upper()
+        action: Literal["BUY", "SELL", "HOLD", "NO-TRADE"]
+        sig_dir: Literal["BULLISH", "BEARISH", "NEUTRAL", "UNAVAILABLE"]
         if normalized in {"BULLISH", "WATCH_BULLISH"}:
             if support and ((price - min(support)) / price) < 0.002:
                 return None
