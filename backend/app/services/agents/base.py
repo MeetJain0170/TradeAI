@@ -53,9 +53,10 @@ class AgentExecutionContext:
     use_llm: bool = True
     llm: OllamaQwenProvider | None = None
     prompt_service: PromptService | None = None
-    llm_timeout_seconds: float = 45.0
+    llm_timeout_seconds: float = 8.5
+    llm_tripped: bool = False
     llm_semaphore: asyncio.Semaphore = field(
-        default_factory=lambda: asyncio.Semaphore(1)
+        default_factory=lambda: asyncio.Semaphore(3)
     )
     specialist_reports: list[AgentReport] = field(default_factory=list)
 
@@ -116,7 +117,7 @@ class BaseAgent(ABC):
         fallback: Callable[[], AgentReport],
     ) -> AgentReport:
         """Invoke local Qwen with strict citation & timeout guard, else deterministic fallback."""
-        if not ctx.use_llm or ctx.llm is None or not self.prompt_name:
+        if not ctx.use_llm or ctx.llm is None or not self.prompt_name or ctx.llm_tripped:
             return fallback()
 
         prompts = ctx.prompt_service or get_prompt_service()
@@ -127,6 +128,8 @@ class BaseAgent(ABC):
 
         try:
             async with ctx.llm_semaphore:
+                if ctx.llm_tripped:
+                    return fallback()
                 raw = await asyncio.wait_for(
                     ctx.llm.generate_json(
                         system_msg, human_msg, schema=AGENT_REPORT_JSON_SCHEMA
@@ -134,6 +137,8 @@ class BaseAgent(ABC):
                     timeout=ctx.llm_timeout_seconds,
                 )
         except Exception as exc:
+            if isinstance(exc, TimeoutError | asyncio.TimeoutError) or "connect" in str(exc).lower():
+                ctx.llm_tripped = True
             fb = fallback()
             return fb.model_copy(
                 update={

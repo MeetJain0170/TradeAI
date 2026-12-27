@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Protocol
 
 import duckdb
-import numpy as np
 import pandas as pd
 import yfinance as yf
 
@@ -46,7 +45,7 @@ BENCHMARK_TICKERS: dict[str, str] = {
 class MarketDataSource(Protocol):
     """Provider-agnostic interface for historical OHLCV ingestion (Yahoo / Polygon / EODHD / Zerodha)."""
 
-    def download_batch(self, symbols: list[str], period: str = "4y") -> pd.DataFrame: ...
+    def download_batch(self, symbols: list[str], period: str = "10y") -> pd.DataFrame: ...
 
 
 class YahooBatchSource:
@@ -55,7 +54,7 @@ class YahooBatchSource:
     def __init__(self, chunk_size: int = 80) -> None:
         self.chunk_size = chunk_size
 
-    def download_batch(self, symbols: list[str], period: str = "4y") -> pd.DataFrame:
+    def download_batch(self, symbols: list[str], period: str = "10y") -> pd.DataFrame:
         frames: list[pd.DataFrame] = []
         clean = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))
         for i in range(0, len(clean), self.chunk_size):
@@ -127,7 +126,7 @@ class YahooBatchSource:
         return combined.sort_values(["symbol", "date"]).reset_index(drop=True)
 
 
-def get_training_universe(max_per_market: int = 200) -> tuple[list[str], dict[str, str]]:
+def get_training_universe(max_per_market: int = 500) -> tuple[list[str], dict[str, str]]:
     """Fetch liquid NIFTY 500 + S&P 500 constituents (with sectors) for lakehouse ingestion."""
     from app.services.intelligence.scanner import _load_universes_sync
 
@@ -143,8 +142,8 @@ def get_training_universe(max_per_market: int = 200) -> tuple[list[str], dict[st
 
 def ingest_lakehouse(
     *,
-    max_per_market: int = 200,
-    period: str = "4y",
+    max_per_market: int = 500,
+    period: str = "10y",
     source: MarketDataSource | None = None,
 ) -> dict[str, object]:
     """Ingest multi-year OHLCV + regional benchmarks into Parquet Lakehouse."""

@@ -309,8 +309,9 @@ class MultiAgentGraphRunner:
                 # Resilient direct Yahoo Finance fallback so Technical/Chart/Forecast/Backtest
                 # agents never come back UNAVAILABLE due to a transient DB or session error.
                 try:
-                    from app.domain.schemas.market_data import OHLCVBar
                     from external.yahoo_finance.client import YahooFinanceClient
+
+                    from app.domain.schemas.market_data import OHLCVBar
 
                     raw_bars = await asyncio.to_thread(
                         YahooFinanceClient().fetch_history, symbol, "2y", "1d"
@@ -421,6 +422,18 @@ class MultiAgentGraphRunner:
 
             t_qdrant = time.perf_counter()
             rag = self._rag_service or get_rag_service()
+            if not getattr(self, "_books_indexed", False):
+                self._books_indexed = True
+                try:
+                    from app.services.rag.book_loader import ensure_local_books_indexed
+                    from app.services.rag.ta_playbook import (
+                        ensure_ta_playbook_indexed_in_qdrant,
+                    )
+
+                    asyncio.create_task(ensure_ta_playbook_indexed_in_qdrant(rag))
+                    asyncio.create_task(ensure_local_books_indexed(rag))
+                except Exception:
+                    pass
             query = f"{identity.canonical_name} ({symbol}) {question}"
             resp = await rag.search(
                 RAGSearchRequest(
@@ -455,10 +468,10 @@ class MultiAgentGraphRunner:
                 else:
                     qualified.append(item)
             news_policy = SelectionPolicy(
-                max_selected=25,
-                max_context_only=6,
-                max_per_source=6,
-                max_per_event_cluster=3,
+                max_selected=60,
+                max_context_only=15,
+                max_per_source=12,
+                max_per_event_cluster=5,
                 min_decision_relevance=0.18,
                 min_content_quality=0.30,
             )
@@ -490,12 +503,26 @@ class MultiAgentGraphRunner:
                         PublisherRSSProvider,
                         TavilyNewsProvider,
                     )
+                    from app.services.research.providers.sec_xbrl import (
+                        SECFinancialSheetProvider,
+                    )
 
                     t_live = time.perf_counter()
+                    import re as _re
+
+                    _short_name = _re.sub(
+                        r"\b(limited|ltd\.?|inc\.?|incorporated|corp\.?|corporation|plc|co\.?|holdings?|s\.a\.|n\.v\.|ag|se)\b",
+                        "",
+                        identity.canonical_name or symbol,
+                        flags=_re.IGNORECASE,
+                    )
+                    search_name = " ".join(_short_name.split()).strip(" ,.-") or identity.canonical_name or symbol
                     providers_used.extend(
                         [
                             "PrimaryFilings",
+                            "SEC_XBRL_Sheets",
                             "GoogleNewsRSS",
+                            "IR_Whitepapers",
                             "PublisherRSS",
                             "Finnhub",
                             "Tavily",
@@ -508,31 +535,43 @@ class MultiAgentGraphRunner:
                             timeout=7.5,
                         ),
                         asyncio.wait_for(
-                            FinnhubNewsProvider().search(symbol, identity.canonical_name, 16),
+                            SECFinancialSheetProvider().search(symbol, identity.canonical_name, 2),
+                            timeout=6.0,
+                        ),
+                        asyncio.wait_for(
+                            FinnhubNewsProvider().search(symbol, search_name, 16),
                             timeout=5.5,
                         ),
                         asyncio.wait_for(
-                            TavilyNewsProvider().search(symbol, identity.canonical_name, 10),
+                            TavilyNewsProvider().search(symbol, search_name, 10),
                             timeout=6.5,
                         ),
                         asyncio.wait_for(
-                            GoogleNewsSymbolRSSProvider().search(symbol, identity.canonical_name, 20),
+                            GoogleNewsSymbolRSSProvider().search(symbol, search_name, 20),
                             timeout=5.5,
                         ),
                         asyncio.wait_for(
                             GoogleNewsSymbolRSSProvider().search(
                                 symbol,
-                                f"{identity.canonical_name} earnings OR analyst OR guidance OR forecast",
+                                f"{search_name} earnings OR analyst OR guidance OR forecast",
                                 15,
                             ),
                             timeout=5.5,
                         ),
                         asyncio.wait_for(
-                            PublisherRSSProvider().search(symbol, identity.canonical_name, 14),
+                            GoogleNewsSymbolRSSProvider().search(
+                                symbol,
+                                f"{search_name} \"investor presentation\" OR \"annual report\" OR whitepaper OR \"quarterly results\"",
+                                10,
+                            ),
                             timeout=5.5,
                         ),
                         asyncio.wait_for(
-                            GDELTProvider().search(symbol, identity.canonical_name, 14),
+                            PublisherRSSProvider().search(symbol, search_name, 14),
+                            timeout=5.5,
+                        ),
+                        asyncio.wait_for(
+                            GDELTProvider().search(symbol, search_name, 14),
                             timeout=5.0,
                         ),
                         return_exceptions=True,
@@ -580,15 +619,15 @@ class MultiAgentGraphRunner:
                                 != "FILING"
                             ]
                             enriched_news, _ = await ArticleContentFetcher(
-                                limit=8,
-                                concurrency=12,
+                                limit=40,
+                                concurrency=14,
                                 timeout_seconds=3.0,
-                                total_budget_seconds=4.5,
+                                total_budget_seconds=5.5,
                             ).enrich(news_only)
                             live_articles = filings + enriched_news
                     seen_ids = {item.document_id for item in qualified}
                     newly_verified_docs: list[RAGIngestRequest] = []
-                    for idx, art in enumerate(live_articles[:65]):
+                    for idx, art in enumerate(live_articles[:160]):
                         if art.id in seen_ids:
                             continue
                         meta = dict(art.metadata or {})
@@ -664,8 +703,9 @@ class MultiAgentGraphRunner:
                             is_symbol_tagged
                             or (
                                 not rel.is_directory_or_list
+                                and not rel.negative_entity_match
                                 and rel.rejection_reason != "non_financial_product_document"
-                                and rel.score >= 0.75
+                                and (rel.score >= 0.55 or search_name.lower() in f"{art.title} {content_body}".lower())
                             )
                         )
                         if passes_entity:
@@ -1258,6 +1298,7 @@ class MultiAgentGraphRunner:
         if len(closes) >= 60:
             try:
                 import numpy as _np
+
                 from app.ml.features import compute_live_feature_vector
                 from app.ml.registry import get_quant_registry
                 from app.services.mlops.metrics import ML_INFERENCE_LATENCY
@@ -1271,6 +1312,7 @@ class MultiAgentGraphRunner:
                     m_reg = ctx.macro_regime or {}
                     reg_indices = m_reg.get("regional_indices") or {}
                     home_idx = reg_indices.get(ctx.region) or reg_indices.get("US") or {}
+                    b20 = float(home_idx.get("ret_20_pct") or 0.0) / 100.0
                     b60 = float(home_idx.get("ret_60_pct") or 0.0) / 100.0
                     vix_v = float(m_reg.get("india_vix") if ctx.region == "IN" and m_reg.get("india_vix") else (m_reg.get("us_vix") or 16.0))
                     fvec = compute_live_feature_vector(
@@ -1278,6 +1320,7 @@ class MultiAgentGraphRunner:
                         highs=highs,
                         lows=lows,
                         volumes=vols,
+                        bench_ret_20d=b20,
                         bench_ret_60d=b60,
                         vix_level=vix_v,
                     )
@@ -1302,6 +1345,23 @@ class MultiAgentGraphRunner:
             except Exception:
                 ml_prediction = None
 
+        research_memory: dict[str, Any] | None = None
+        try:
+            from app.services.agents.memory import compare_and_update_memory
+
+            px_now = ctx.market_snapshot.get("price")
+            alpha_now = (ml_prediction or {}).get("alpha_score_0_100")
+            research_memory = compare_and_update_memory(
+                symbol=ctx.symbol,
+                horizon=request.horizon,
+                action=str(decision.action),
+                price=float(px_now) if isinstance(px_now, (int, float)) else None,
+                ml_alpha=float(alpha_now) if isinstance(alpha_now, (int, float)) else None,
+                summary=plain_summary,
+            )
+        except Exception:
+            research_memory = None
+
         return MultiAgentAnalysisResponse(
             run_id=str(uuid.uuid4()),
             symbol=ctx.symbol,
@@ -1320,6 +1380,7 @@ class MultiAgentGraphRunner:
             plain_english_summary=plain_summary,
             company_overview=company_overview,
             ml_prediction=ml_prediction,
+            research_memory=research_memory,
             conviction=conviction,
             rag_trace=rag_trace,
             evidence=list(ctx.evidence),

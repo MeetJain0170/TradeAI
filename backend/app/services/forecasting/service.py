@@ -22,19 +22,22 @@ from app.services.forecasting.providers import (
     VolatilityBootstrapProvider,
 )
 
+_CHRONOS_SINGLETON = ChronosProvider()
+_TIMESFM_SINGLETON = TimesFMProvider()
+
 
 def _default_providers() -> list[ForecastProvider]:
-    """Return 4 fast CPU-native Quant + ML models; opt-in GPU models via env."""
+    """Return 4 fast Quant + ML models plus pre-warmed Foundation Time-Series models (Chronos & TimesFM)."""
     providers: list[ForecastProvider] = [
         DampedETSProvider(),
         RidgeLagProvider(),
         VolatilityBootstrapProvider(),
         GradientBoostedAlphaProvider(),
     ]
-    if os.getenv("ENABLE_CHRONOS", "").strip().lower() in {"1", "true", "yes"}:
-        providers.append(ChronosProvider())
-    if os.getenv("ENABLE_TIMESFM", "").strip().lower() in {"1", "true", "yes"}:
-        providers.append(TimesFMProvider())
+    if os.getenv("ENABLE_CHRONOS", "true").strip().lower() not in {"0", "false", "no"}:
+        providers.append(_CHRONOS_SINGLETON)
+    if os.getenv("ENABLE_TIMESFM", "true").strip().lower() not in {"0", "false", "no"}:
+        providers.append(_TIMESFM_SINGLETON)
     return providers
 
 
@@ -135,7 +138,15 @@ class ForecastingService:
         # Baseline has intentionally low influence. Model outputs are weighted
         # by provider reliability until walk-forward evaluation supplies learned
         # weights. Missing optional models never make the baseline disappear.
-        provider_weights = {"naive": 0.15, "chronos": 0.425, "timesfm": 0.425}
+        provider_weights = {
+            "naive": 0.10,
+            "damped_ets": 0.14,
+            "ridge_lag": 0.15,
+            "vol_bootstrap": 0.12,
+            "gbt_alpha": 0.19,
+            "chronos": 0.20,
+            "timesfm": 0.20,
+        }
         max_length = min(len(item.point_forecast) for item in available)
         weighted_paths = [0.0] * max_length
         weighted_lower = [0.0] * max_length

@@ -1,7 +1,7 @@
-"""Point-in-Time Cross-Sectional Feature Engine (24 Strictly Causal Features).
+"""Point-in-Time Cross-Sectional Feature Engine (34 Strictly Causal Institutional Features).
 
 Shared identically by:
-1. Offline batch training (Parquet + DuckDB -> LightGBM Alpha Ranker & Meta-Labeler)
+1. Offline batch training (Parquet + DuckDB -> Multi-Model Alpha Ranker & Stacked Meta-Labeler)
 2. Live single-symbol and batch scanner inference (zero train/serve skew!)
 """
 
@@ -35,6 +35,17 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "rel_str_60d",
     "vix_level",
     "cs_ret20_rank",
+    # 10 v2 Institutional Signal & Regime Features
+    "vol_adj_mom_20d",
+    "vol_adj_mom_60d",
+    "short_rev_spread",
+    "donchian_pos_20d",
+    "donchian_pos_60d",
+    "up_down_vol_20d",
+    "atr_ratio_5_20",
+    "max_dd_60d",
+    "vix_vol_interact",
+    "cs_rel_str_rank",
 )
 
 
@@ -133,8 +144,33 @@ def _compute_symbol_features(
     else:
         out["vix_level"] = 16.0
 
-    # Default placeholder overwritten during cross-sectional ranking
+    # 10 v2 institutional risk-adjusted momentum, range & volume-pressure features
+    out["vol_adj_mom_20d"] = (out["ret_20d"] / vol_20.clip(lower=0.05)).clip(-6.0, 6.0)
+    out["vol_adj_mom_60d"] = (out["ret_60d"] / vol_60.clip(lower=0.05)).clip(-6.0, 6.0)
+    out["short_rev_spread"] = out["ret_5d"] - (out["ret_20d"] / 4.0)
+
+    hi20 = high.rolling(20, min_periods=10).max()
+    lo20 = low.rolling(20, min_periods=10).min()
+    out["donchian_pos_20d"] = ((close - lo20) / (hi20 - lo20).clip(lower=1e-6)).clip(0.0, 1.0)
+    hi60 = high.rolling(60, min_periods=20).max()
+    lo60 = low.rolling(60, min_periods=20).min()
+    out["donchian_pos_60d"] = ((close - lo60) / (hi60 - lo60).clip(lower=1e-6)).clip(0.0, 1.0)
+
+    up_vol = vol.where(daily_ret > 0.0, 0.0).rolling(20, min_periods=10).sum()
+    dn_vol = vol.where(daily_ret < 0.0, 0.0).rolling(20, min_periods=10).sum()
+    out["up_down_vol_20d"] = (np.log1p(up_vol.clip(lower=0.0)) - np.log1p(dn_vol.clip(lower=0.0))).clip(-3.0, 3.0)
+
+    atr5 = tr.rolling(5, min_periods=5).mean()
+    atr20 = tr.rolling(20, min_periods=14).mean()
+    out["atr_ratio_5_20"] = (atr5 / atr20.replace(0.0, np.nan)).clip(0.3, 3.0)
+
+    roll_max_60 = close.rolling(60, min_periods=20).max()
+    out["max_dd_60d"] = (close / roll_max_60.replace(0.0, np.nan)) - 1.0
+    out["vix_vol_interact"] = (pd.to_numeric(out["vix_level"], errors="coerce").fillna(16.0) / 20.0) * vol_20.fillna(0.25)
+
+    # Default placeholders overwritten during cross-sectional batch ranking
     out["cs_ret20_rank"] = 0.5
+    out["cs_rel_str_rank"] = 0.5
     return out
 
 
@@ -180,9 +216,14 @@ def build_feature_panel(
         return pd.DataFrame()
 
     panel = pd.concat(parts, ignore_index=True)
-    # Cross-sectional daily momentum rank within each market (strictly point-in-time on date t!)
+    # Cross-sectional daily momentum & relative-strength ranks within each market (point-in-time on date t!)
     panel["cs_ret20_rank"] = (
         panel.groupby(["date", "market"])["ret_20d"]
+        .rank(pct=True)
+        .fillna(0.5)
+    )
+    panel["cs_rel_str_rank"] = (
+        panel.groupby(["date", "market"])["rel_str_20d"]
         .rank(pct=True)
         .fillna(0.5)
     )
@@ -201,9 +242,9 @@ def compute_live_feature_vector(
     bench_ret_20d: float = 0.0,
     bench_ret_60d: float = 0.0,
     vix_level: float = 16.0,
-    cs_ret20_rank: float = 0.5,
+    cs_ret20_rank: float | None = None,
 ) -> dict[str, float] | None:
-    """Compute the exact 24-feature live vector for real-time serving (zero train/serve skew)."""
+    """Compute the exact 34-feature live vector for real-time serving (zero train/serve skew)."""
     c = np.asarray(closes, dtype=float)
     if len(c) < 60:
         return None
@@ -229,9 +270,12 @@ def compute_live_feature_vector(
         val = last.get(col)
         vec[col] = float(val) if pd.notna(val) and np.isfinite(val) else 0.0
 
-    # Inject live benchmark relative strength, VIX, and cross-sectional rank
+    # Inject live benchmark relative strength, VIX regime interaction, and smooth cross-sectional rank estimates
     vec["rel_str_20d"] = vec["ret_20d"] - float(bench_ret_20d)
     vec["rel_str_60d"] = vec["ret_60d"] - float(bench_ret_60d)
     vec["vix_level"] = float(vix_level)
-    vec["cs_ret20_rank"] = float(cs_ret20_rank)
+    vec["vix_vol_interact"] = (float(vix_level) / 20.0) * float(vec.get("vol_20d") or 0.25)
+    est_rank = float(np.clip(0.5 + (vec["rel_str_20d"] / 0.22), 0.03, 0.97))
+    vec["cs_ret20_rank"] = float(cs_ret20_rank) if cs_ret20_rank is not None else est_rank
+    vec["cs_rel_str_rank"] = est_rank
     return vec

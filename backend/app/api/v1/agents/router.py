@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import time
 import uuid
@@ -11,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import (
     AutomationOrActiveUserDep,
@@ -23,6 +25,7 @@ from app.domain.schemas.agents import (
     MultiAgentAnalyzeRequest,
 )
 from app.infrastructure.database.repositories.agent_repository import AgentRepository
+from app.infrastructure.redis.scaling import DistributedJobStore
 from app.services.agents.graph import MultiAgentGraphRunner
 from app.services.notifications import WebhookDispatcher
 
@@ -30,7 +33,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/agents", tags=["Agents & Decisions"])
 
-# Bounded in-memory async job registry (eliminates HTTP read timeouts during long runs)
+# Redis-backed distributed job & cache store (graceful in-memory fallback when Redis is offline)
+_DISTRIBUTED_STORE = DistributedJobStore(job_ttl_seconds=3600, cache_ttl_seconds=600)
 _AGENT_JOBS: dict[str, dict[str, Any]] = {}
 _AGENT_JOB_TASKS: set[asyncio.Task[Any]] = set()
 # Per-symbol analysis cache (10-minute TTL unless force_refresh=True)
@@ -46,21 +50,27 @@ def _cache_key_for(payload: MultiAgentAnalyzeRequest) -> tuple[str, str, bool, t
 def _get_cached_analysis(payload: MultiAgentAnalyzeRequest) -> dict[str, Any] | None:
     if payload.force_refresh:
         return None
-    entry = _ANALYSIS_CACHE.get(_cache_key_for(payload))
+    key_tuple = _cache_key_for(payload)
+    redis_hit = _DISTRIBUTED_STORE.get_cache("|".join(map(str, key_tuple)))
+    if redis_hit is not None:
+        return redis_hit
+    entry = _ANALYSIS_CACHE.get(key_tuple)
     if entry is None:
         return None
     ts, data = entry
     if (time.monotonic() - ts) > _ANALYSIS_CACHE_TTL_SECONDS:
-        _ANALYSIS_CACHE.pop(_cache_key_for(payload), None)
+        _ANALYSIS_CACHE.pop(key_tuple, None)
         return None
     return data
 
 
 def _store_cached_analysis(payload: MultiAgentAnalyzeRequest, data: dict[str, Any]) -> None:
+    key_tuple = _cache_key_for(payload)
+    _DISTRIBUTED_STORE.set_cache("|".join(map(str, key_tuple)), data)
     if len(_ANALYSIS_CACHE) > 80:
         oldest = next(iter(_ANALYSIS_CACHE))
         _ANALYSIS_CACHE.pop(oldest, None)
-    _ANALYSIS_CACHE[_cache_key_for(payload)] = (time.monotonic(), data)
+    _ANALYSIS_CACHE[key_tuple] = (time.monotonic(), data)
 
 
 @router.post("/jobs", response_model=SuccessResponse[dict[str, Any]])
@@ -182,6 +192,43 @@ async def get_agent_job(
     if job is None:
         raise HTTPException(status_code=404, detail="Agent job not found")
     return success_response(job)
+
+
+@router.get("/jobs/{job_id}/stream")
+async def stream_agent_job(
+    job_id: str,
+    user: AutomationOrActiveUserDep,
+) -> StreamingResponse:
+    """Phase 3: Server-Sent Events (SSE) stream of live stage updates and final analysis."""
+    del user
+    if job_id not in _AGENT_JOBS:
+        raise HTTPException(status_code=404, detail="Agent job not found")
+
+    async def _event_gen():
+        last_sent = ""
+        for _ in range(300):
+            job = _AGENT_JOBS.get(job_id)
+            if job is None:
+                yield f"data: {json.dumps({'status': 'FAILED', 'error': 'Job expired'})}\n\n"
+                return
+            snap = {
+                "job_id": job["job_id"],
+                "status": job["status"],
+                "stage": job["stage"],
+                "progress_pct": job["progress_pct"],
+                "error": job.get("error"),
+            }
+            if job["status"] == "COMPLETED":
+                snap["result"] = job["result"]
+            payload = json.dumps(snap)
+            if payload != last_sent:
+                yield f"data: {payload}\n\n"
+                last_sent = payload
+            if job["status"] in {"COMPLETED", "FAILED"}:
+                return
+            await asyncio.sleep(0.8)
+
+    return StreamingResponse(_event_gen(), media_type="text/event-stream")
 
 
 @router.post("/run/{agent_name}", response_model=SuccessResponse[dict[str, Any]])

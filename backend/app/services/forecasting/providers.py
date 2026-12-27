@@ -135,11 +135,11 @@ class NaiveForecastProvider(ForecastProvider):
 
 
 class ChronosProvider(ForecastProvider):
-    """Lazy adapter for Chronos-2 from the supplied Amazon reference."""
+    """Fast CPU-safe adapter for Amazon Chronos-Bolt-Tiny (~90ms warm inference)."""
 
     name = "chronos"
 
-    def __init__(self, model_id: str = "amazon/chronos-2") -> None:
+    def __init__(self, model_id: str = "amazon/chronos-bolt-tiny") -> None:
         self.model_id = model_id
         self._pipeline: Any | None = None
         self._lock = Lock()
@@ -150,11 +150,14 @@ class ChronosProvider(ForecastProvider):
         with self._lock:
             if self._pipeline is not None:
                 return self._pipeline
+            import torch
+
             module = importlib.import_module("chronos")
-            pipeline_cls = module.Chronos2Pipeline
+            pipeline_cls = getattr(module, "BaseChronosPipeline", None) or module.Chronos2Pipeline
             self._pipeline = pipeline_cls.from_pretrained(
                 self.model_id,
-                device_map="auto",
+                device_map="cpu",
+                torch_dtype=torch.float32,
             )
             return self._pipeline
 
@@ -167,32 +170,29 @@ class ChronosProvider(ForecastProvider):
     ) -> ForecastResult:
         started = time.perf_counter()
         try:
-            import pandas as pd
+            import torch
 
+            if len(values) < 20:
+                raise ValueError("Need at least 20 observations for Chronos")
             pipeline = await _to_thread(self._load)
-            frame = pd.DataFrame(
-                {
-                    "id": [symbol] * len(values),
-                    "timestamp": timestamps,
-                    "target": values,
-                }
-            )
-            predicted = await _to_thread(
-                pipeline.predict_df,
-                frame,
-                prediction_length=horizon_steps(horizon),
-                quantile_levels=[0.1, 0.5, 0.9],
-                id_column="id",
-                timestamp_column="timestamp",
-                target="target",
-            )
-            row = predicted[predicted["id"] == symbol]
-            point = row["0.5"].to_numpy(dtype=float).tolist()
-            lower = row["0.1"].to_numpy(dtype=float).tolist()
-            upper = row["0.9"].to_numpy(dtype=float).tolist()
+            steps = horizon_steps(horizon)
+            ctx = torch.tensor(np.asarray(values[-256:], dtype=np.float32), dtype=torch.float32)
+
+            def _infer() -> tuple[list[float], list[float], list[float]]:
+                quantiles, _mean = pipeline.predict_quantiles(
+                    inputs=ctx,
+                    prediction_length=steps,
+                    quantile_levels=[0.1, 0.5, 0.9],
+                )
+                arr = quantiles[0].detach().cpu().numpy()
+                return arr[:, 0].tolist(), arr[:, 1].tolist(), arr[:, 2].tolist()
+
+            lower, point, upper = await _to_thread(_infer)
             current = float(values[-1])
-            expected = float(point[-1] / current - 1.0) if point else None
-            out_ts = row["timestamp"].tolist()
+            expected = float(point[-1] / current - 1.0) if point and current > 0 else None
+            step_days = 1 if len(timestamps) < 2 else max(1, round((timestamps[-1] - timestamps[-2]).total_seconds() / 86400))
+            last_ts = timestamps[-1] if timestamps else datetime.now(UTC)
+            out_ts = [last_ts + timedelta(days=step_days * (i + 1)) for i in range(len(point))]
             return ForecastResult(
                 symbol=symbol,
                 horizon=horizon,
@@ -206,10 +206,7 @@ class ChronosProvider(ForecastProvider):
                 direction=_direction(expected),
                 confidence=_confidence(
                     expected,
-                    float(
-                        np.std(np.asarray(upper) - np.asarray(lower))
-                        / max(current, 1e-9)
-                    ),
+                    float(np.std(np.asarray(upper) - np.asarray(lower)) / max(current, 1e-9)),
                 ),
                 latency_ms=(time.perf_counter() - started) * 1000,
                 context_points=len(values),

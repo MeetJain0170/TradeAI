@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any
@@ -409,6 +410,23 @@ class FundamentalAnalysisAgent(BaseAgent):
                 if (isinstance(pe, (int, float)) and 0 < pe <= 28)
                 else "mixed valuation"
             )
+            from app.services.rag.ta_playbook import retrieve_ta_playbook_rules
+
+            ftags: list[str] = ["fund_value", "fund_moat"]
+            if isinstance(roe, (int, float)) and roe >= 0.15:
+                ftags.append("fund_roe_high")
+            if isinstance(fcf, (int, float)):
+                ftags.append("fund_fcf_strong" if fcf > 0 else "fund_fcf_negative")
+            if isinstance(pe, (int, float)) and pe >= 42:
+                ftags.append("pe_high")
+            elif isinstance(pe, (int, float)) and 0 < pe <= 22:
+                ftags.append("pe_low")
+            if isinstance(dte, (int, float)) and dte > 1.0:
+                ftags.append("debt_high")
+            if rev_trend == "deteriorating" or pat_trend == "deteriorating":
+                ftags.append("fund_qoq_weak")
+            fund_rules = retrieve_ta_playbook_rules(ftags, top_k=2)
+
             return AgentReport(
                 agent=self.name,
                 role=self.role,
@@ -419,7 +437,11 @@ class FundamentalAnalysisAgent(BaseAgent):
                 direction=direction,
                 confidence=conf,
                 signals=signals[:6],
-                supporting_data={**f, "fundamental_score_raw": round(score, 3)},
+                supporting_data={
+                    **f,
+                    "fundamental_score_raw": round(score, 3),
+                    "fundamental_playbook": fund_rules,
+                },
                 evidence_ids=[c.citation_id for c in ctx.citations[:3]],
             )
 
@@ -973,6 +995,26 @@ class MacroAnalysisAgent(BaseAgent):
         else:
             macro_fx_note = ""
 
+        peer_data: dict[str, Any] = {"available": False, "peers": []}
+        try:
+            from app.services.intelligence.sector_peers import (
+                get_sector_peers_telemetry,
+            )
+
+            peer_data = await asyncio.wait_for(
+                get_sector_peers_telemetry(ctx.symbol, ctx.region, sector, industry),
+                timeout=3.5,
+            )
+            if peer_data.get("available"):
+                alpha_p20 = peer_data.get("alpha_vs_peers_20d_pct")
+                if isinstance(alpha_p20, (int, float)):
+                    if alpha_p20 >= 3.0:
+                        score += 0.15
+                    elif alpha_p20 <= -3.0:
+                        score -= 0.15
+        except Exception:
+            peer_data = {"available": False, "peers": []}
+
         if score >= 0.25:
             direction: AgentDirection = "BULLISH"
         elif score <= -0.25:
@@ -982,6 +1024,14 @@ class MacroAnalysisAgent(BaseAgent):
         conf = round(min(0.84, max(0.54, 0.56 + abs(score) * 0.32)), 3)
 
         signals = [f"Regime: {regime_label}", f"Sector: {sector}"]
+        if peer_data.get("available"):
+            p_rank = peer_data.get("peer_rank_20d")
+            p_med20 = peer_data.get("peer_median_ret_20d_pct")
+            alpha_p20 = peer_data.get("alpha_vs_peers_20d_pct")
+            if p_rank is not None and p_med20 is not None and alpha_p20 is not None:
+                signals.append(
+                    f"Sector Peers ({sector} rank {p_rank}): Median 20d {p_med20:+.1f}%, Alpha {alpha_p20:+.1f}%"
+                )
         if isinstance(home_idx, dict) and home_idx.get("available"):
             signals.append(
                 f"{home_idx.get('name')}: {home_idx.get('trend')} ({home_idx.get('day_change_pct'):+}%)"
@@ -1019,6 +1069,14 @@ class MacroAnalysisAgent(BaseAgent):
         else:
             summary_parts.append(f"{ctx.canonical_name} operates in {sector} ({industry}).")
 
+        if peer_data.get("available"):
+            p_list = ", ".join(f"{p['symbol']} ({p['ret_20d_pct']:+.1f}%)" for p in (peer_data.get("peers") or [])[:4])
+            summary_parts.append(
+                f"Against same-sector peers [{p_list}], median 20d return is "
+                f"{peer_data.get('peer_median_ret_20d_pct'):+.1f}% "
+                f"(peer rank {peer_data.get('peer_rank_20d')}, alpha {peer_data.get('alpha_vs_peers_20d_pct'):+.1f}%)."
+            )
+
         if macro_fx_note:
             summary_parts.append(macro_fx_note)
 
@@ -1037,6 +1095,7 @@ class MacroAnalysisAgent(BaseAgent):
                 "us_10y_yield": us_10y,
                 "home_benchmark": home_idx,
                 "relative_strength_60d_pct": rel_strength_60,
+                "sector_peers": peer_data,
                 "fx_pair": fx_key,
                 "fx_rate": fx_val,
                 "sector": sector,

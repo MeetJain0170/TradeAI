@@ -85,7 +85,7 @@ class ExplainerAgent:
         primary_horizon: TradeHorizon = "positional",
         use_llm: bool = False,
         llm: OllamaQwenProvider | None = None,
-        timeout_seconds: float = 35.0,
+        timeout_seconds: float = 10.0,
     ) -> str:
         fallback = deterministic_plain_english(plan, primary_horizon=primary_horizon)
         if not use_llm or llm is None:

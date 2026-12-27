@@ -252,6 +252,42 @@ async def get_ledger_dashboard(session: AsyncSession, *, limit: int = 30) -> dic
     ]
     drift = get_quant_registry().compute_drift(live_vecs)
 
+    # Pillar 2: Three-Book Live A/B Shadow Arena (Quant-ML vs Rules vs Full Committee+RiskGate)
+    def _book_stats(selected: list[MLPredictionLedger]) -> dict[str, Any]:
+        g_rows = [x for x in selected if x.actual_outcome != "PENDING"]
+        w_rows = [x for x in g_rows if x.actual_outcome == "TARGET_HIT" or (x.realized_return_pct or 0.0) >= 1.0]
+        rets = [float(x.realized_return_pct) for x in g_rows if x.realized_return_pct is not None]
+        return {
+            "signals_count": len(selected),
+            "graded_count": len(g_rows),
+            "win_rate_pct": round((len(w_rows) / len(g_rows)) * 100.0, 1) if g_rows else None,
+            "avg_return_pct": round(sum(rets) / len(rets), 2) if rets else None,
+        }
+
+    book_a_rows = [r for r in rows if (r.alpha_score or 0.0) >= 55.0]
+    book_b_rows = [
+        r for r in rows
+        if (r.alpha_score or 0.0) >= 50.0
+        and r.entry_price
+        and r.stop_loss
+        and r.target_1
+        and ((r.target_1 - r.entry_price) / max(r.entry_price - r.stop_loss, 1e-6)) >= 1.5
+    ]
+    book_c_rows = [r for r in rows if str(r.predicted_action).upper() == "BUY"]
+    vetoed_rows = [r for r in rows if str(r.predicted_action).upper() in {"HOLD", "NO-TRADE", "NO_TRADE"}]
+    vetoed_graded = [r for r in vetoed_rows if r.actual_outcome != "PENDING"]
+    losses_avoided = sum(
+        1 for r in vetoed_graded
+        if r.actual_outcome == "STOP_HIT" or (r.realized_return_pct or 0.0) < 0.0
+    )
+    shadow_arena = {
+        "book_a_ml_only": _book_stats(book_a_rows),
+        "book_b_rules_rr": _book_stats(book_b_rows),
+        "book_c_full_committee": _book_stats(book_c_rows),
+        "vetoes_count": len(vetoed_rows),
+        "losses_avoided_by_veto": losses_avoided,
+    }
+
     return {
         "total_logged": len(rows),
         "graded_count": len(graded),
@@ -260,6 +296,7 @@ async def get_ledger_dashboard(session: AsyncSession, *, limit: int = 30) -> dic
         "live_brier_score": live_cal.get("brier_score"),
         "live_calibration_bins": live_cal.get("bins") or [],
         "drift": drift,
+        "shadow_arena": shadow_arena,
         "recent_predictions": [
             {
                 "id": str(r.id),

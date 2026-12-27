@@ -73,7 +73,11 @@ def compute_psi_report(
         edges = _decode_edges(bstat["edges"])
         expected = np.asarray(bstat["expected"], dtype=float)
         counts, _ = np.histogram(vals, bins=edges)
-        actual = np.maximum(counts / max(len(vals), 1), 1e-4)
+        # Jeffreys / Laplace smoothing prevents zero-count quantile bins on small live windows (n<50)
+        # from inflating ln(actual/expected) while preserving sensitivity to genuine shift.
+        k_bins = max(len(expected), 1)
+        actual = (counts + 0.5) / (float(len(vals)) + 0.5 * float(k_bins))
+        actual = actual / max(float(np.sum(actual)), 1e-9)
         psi = float(np.sum((actual - expected) * np.log(actual / expected)))
         psi = round(max(0.0, psi), 4)
         status = "DRIFTED" if psi >= 0.25 else "WATCH" if psi >= 0.10 else "HEALTHY"
@@ -124,13 +128,16 @@ def compute_calibration_curve(
         return {"brier_score": None, "ece": None, "bins": []}
 
     brier = round(float(np.mean((yp - yt) ** 2)), 4)
-    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    # Use quantile edges when predicted probabilities cluster in a narrow band so calibration curve remains informative
+    q_edges = np.unique(np.quantile(yp, np.linspace(0.0, 1.0, n_bins + 1)))
+    edges = q_edges if len(q_edges) >= 4 else np.linspace(0.0, 1.0, n_bins + 1)
+    n_eff = len(edges) - 1
     bins: list[dict[str, Any]] = []
     ece = 0.0
     total = len(yt)
-    for i in range(n_bins):
-        lo, hi = edges[i], edges[i + 1]
-        in_bin = (yp >= lo) & (yp <= hi if i == n_bins - 1 else yp < hi)
+    for i in range(n_eff):
+        lo, hi = float(edges[i]), float(edges[i + 1])
+        in_bin = (yp >= lo) & (yp <= hi if i == n_eff - 1 else yp < hi)
         cnt = int(np.sum(in_bin))
         if cnt == 0:
             continue
