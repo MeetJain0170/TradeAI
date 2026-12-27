@@ -74,6 +74,13 @@ backend/external/FinRL/
 backend/external/timesfm/
 reference/
 
+# Commercial Skill Bundles, Packaged Zips & Local Training Telemetry (Local Only)
+agensi-skill/
+agensi/
+tradeai-equity-research.zip
+catboost_info/
+**/catboost_info/
+
 # Logs, Docker & Build Artifacts
 *.log
 logs/
