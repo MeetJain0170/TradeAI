@@ -439,10 +439,10 @@ class YahooFundamentalsProvider:
         add_trend("ebitda", ebitda_series)
         add_trend("operating_cash_flow", ocf_series)
 
-        # Statement-derived fallbacks when Yahoo's summary `.info` is throttled/empty
+        # Statement-derived multi-cycle fallbacks (up to 20 years, zero 2-year cap)
         if revenue_growth is None:
             ann_rev = _statement_series(
-                annual_income, ("Total Revenue", "Operating Revenue"), limit=2
+                annual_income, ("Total Revenue", "Operating Revenue"), limit=20
             )
             if len(ann_rev) >= 2:
                 revenue_growth = _pct_change(ann_rev[0], ann_rev[1])

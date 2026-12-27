@@ -157,15 +157,15 @@ class CandidateAccounting:
 
 @dataclass(frozen=True, slots=True)
 class SelectionPolicy:
-    """Tunable, deterministic selection policy."""
+    """Tunable, deterministic selection policy (v4 expanded multi-filing capacity)."""
 
-    max_selected: int = 10
-    max_context_only: int = 4
-    max_per_source: int = 3
-    max_per_event_cluster: int = 2
-    min_decision_relevance: float = 0.22
-    min_content_quality: float = 0.40
-    max_document_age_days: int = 1_095
+    max_selected: int = 50
+    max_context_only: int = 12
+    max_per_source: int = 10
+    max_per_event_cluster: int = 5
+    min_decision_relevance: float = 0.20
+    min_content_quality: float = 0.35
+    max_document_age_days: int = 7_300
 
 
 @dataclass(frozen=True, slots=True)

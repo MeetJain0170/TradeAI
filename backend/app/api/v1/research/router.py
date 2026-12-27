@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
 from typing import Any
 
 from config.settings import get_settings
 from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import (
     AutomationOrActiveUserDep,
@@ -290,3 +293,132 @@ async def research_status(
             sentiment_provider="finance_event_lexicon_v2",
         )
     )
+
+
+@router.get("/{symbol}/quick-brief", response_model=SuccessResponse[dict[str, Any]])
+async def get_quick_brief(
+    symbol: str,
+    user: AutomationOrActiveUserDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Fast 1-2s company overview (2-3 lines) + latest live news headlines on stock select."""
+    del user
+    import re
+    import yfinance as yf
+    from app.services.research.providers import GoogleNewsSymbolRSSProvider
+
+    sym = symbol.strip().upper()
+
+    def _fetch_info() -> tuple[str, str, str]:
+        try:
+            info = yf.Ticker(sym).info or {}
+        except Exception:
+            info = {}
+        name = str(info.get("shortName") or info.get("longName") or sym)
+        sector = str(info.get("sector") or "Equities")
+        raw_desc = str(info.get("longBusinessSummary") or "").strip()
+        if raw_desc:
+            sentences = re.split(r"(?<=[.!?])\s+", raw_desc)
+            overview = " ".join(sentences[:3]).strip()
+        else:
+            overview = f"{name} ({sym}) is a publicly traded company in the {sector} sector."
+        return name, sector, overview
+
+    try:
+        name, sector, overview = await asyncio.wait_for(
+            asyncio.to_thread(_fetch_info), timeout=3.0
+        )
+    except Exception:
+        name, sector, overview = sym, "Equities", f"{sym} is a publicly traded equity."
+    clean_name = re.sub(
+        r"\b(limited|ltd\.?|inc\.?|incorporated|corp\.?|corporation|plc|co\.?|holdings?)\b",
+        "",
+        name,
+        flags=re.IGNORECASE,
+    )
+    search_name = " ".join(clean_name.split()).strip(" ,.-") or sym
+
+    news_items: list[dict[str, Any]] = []
+    try:
+        from app.services.research.article_content import ArticleContentFetcher
+
+        articles = await asyncio.wait_for(
+            GoogleNewsSymbolRSSProvider().search(sym, search_name, 8),
+            timeout=2.5,
+        )
+        with contextlib.suppress(Exception):
+            articles, _ = await ArticleContentFetcher(
+                limit=8,
+                concurrency=8,
+                timeout_seconds=2.0,
+                total_budget_seconds=2.5,
+            ).enrich(articles[:8])
+        for art in articles[:8]:
+            news_items.append(
+                {
+                    "title": art.title,
+                    "source": art.source,
+                    "url": art.source_url,
+                    "published_at": art.published_at.isoformat() if art.published_at else None,
+                    "snippet": " ".join((art.content or "").split())[:500],
+                }
+            )
+    except Exception:
+        news_items = []
+
+    return success_response(
+        {
+            "symbol": sym,
+            "company_name": name,
+            "sector": sector,
+            "overview": overview,
+            "news": news_items,
+        }
+    )
+
+
+@router.get("/{symbol}/news-stream")
+async def stream_symbol_news(
+    symbol: str,
+    user: AutomationOrActiveUserDep,
+) -> StreamingResponse:
+    """Stream live news articles one-by-one over SSE as soon as each article is retrieved & enriched."""
+    del user
+    import re
+    from app.services.research.article_content import ArticleContentFetcher
+    from app.services.research.providers import GoogleNewsSymbolRSSProvider
+
+    sym = symbol.strip().upper()
+    clean_sym = re.sub(r"\.(NS|BO)$", "", sym, flags=re.IGNORECASE)
+
+    async def _gen():
+        try:
+            articles = await asyncio.wait_for(
+                GoogleNewsSymbolRSSProvider().search(sym, clean_sym, 10),
+                timeout=3.5,
+            )
+        except Exception:
+            articles = []
+
+        fetcher = ArticleContentFetcher(
+            limit=1,
+            concurrency=2,
+            timeout_seconds=1.8,
+            total_budget_seconds=2.0,
+        )
+        for art in articles[:10]:
+            enriched = art
+            with contextlib.suppress(Exception):
+                res_list, _ = await fetcher.enrich([art])
+                if res_list:
+                    enriched = res_list[0]
+            payload = {
+                "title": enriched.title,
+                "source": enriched.source,
+                "url": enriched.source_url,
+                "published_at": enriched.published_at.isoformat() if enriched.published_at else None,
+                "snippet": " ".join((enriched.content or "").split())[:500],
+            }
+            yield f"data: {json.dumps(payload)}\n\n"
+        yield "event: done\ndata: {}\n\n"
+
+    return StreamingResponse(_gen(), media_type="text/event-stream")

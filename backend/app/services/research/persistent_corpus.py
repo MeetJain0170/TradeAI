@@ -70,8 +70,8 @@ def parse_date(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def pdf_text(data: bytes, *, max_pages: int = 40) -> str:
-    """Extract text from a PDF, returning an empty string when unavailable."""
+def pdf_text(data: bytes, *, max_pages: int | None = None) -> str:
+    """Extract text from a PDF with zero default page truncation and `[Page N]` deep-link anchors."""
 
     if not data:
         return ""
@@ -81,7 +81,12 @@ def pdf_text(data: bytes, *, max_pages: int = 40) -> str:
         return ""
     try:
         reader = PdfReader(io.BytesIO(data))
-        pages = [page.extract_text() or "" for page in reader.pages[:max_pages]]
+        selected_pages = reader.pages if max_pages is None or max_pages <= 0 else reader.pages[:max_pages]
+        pages = []
+        for idx, page in enumerate(selected_pages, start=1):
+            txt = (page.extract_text() or "").strip()
+            if txt:
+                pages.append(f"[Page {idx}] {txt}")
     except Exception:
         return ""
     return clean(" ".join(pages))

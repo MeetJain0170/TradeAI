@@ -81,8 +81,8 @@ class BGERerankerProvider(RerankerProvider):
         model_name: str,
         device: str,
         batch_size: int,
-        max_length: int = 512,
-        document_chars: int = 1_200,
+        max_length: int = 8_192,
+        document_chars: int = 24_000,
         cache_size: int = 4_096,
     ) -> None:
         self.model_name = model_name

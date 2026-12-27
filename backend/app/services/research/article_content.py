@@ -26,6 +26,7 @@ from typing import Any
 import httpx
 
 from app.domain.schemas.research import NewsArticle
+from app.security.ssrf import is_safe_public_http_url
 from app.services.research.evidence_quality import assess_content_quality
 from app.services.research.source_registry import is_discovery_url
 
@@ -212,7 +213,7 @@ class ArticleContentFetcher:
         targets: list[tuple[int, str]] = []
         for index, article in enumerate(materialised):
             url = self._fetch_url(article)
-            if url is None or self._already_substantive(article):
+            if url is None or not is_safe_public_http_url(url) or self._already_substantive(article):
                 summary["skipped"] += 1
                 continue
             targets.append((index, url))

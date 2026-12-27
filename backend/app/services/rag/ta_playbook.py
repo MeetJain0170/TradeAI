@@ -192,6 +192,116 @@ TA_PLAYBOOK_RULES: tuple[TAPlaybookRule, ...] = (
         ),
         action_bias="TREND",
     ),
+    # --- Expanded Candlestick, Market Structure & Fundamental Valuation Manuals ---
+    TAPlaybookRule(
+        id="ta_nison_morning_evening_star",
+        book="Japanese Candlestick Charting Techniques",
+        author="Steve Nison",
+        topic="Morning Star & Evening Star 3-Bar Reversals",
+        tags=("morning_star", "evening_star", "rsi_oversold", "rsi_overbought"),
+        rule=(
+            "A Morning Star (tall red bar, small star/doji, strong green close above the midpoint of bar 1) marks "
+            "seller exhaustion at demand zones; an Evening Star marks institutional distribution at swing highs."
+        ),
+        action_bias="REVERSAL",
+    ),
+    TAPlaybookRule(
+        id="ta_nison_marubozu_harami",
+        book="Beyond Candlesticks",
+        author="Steve Nison",
+        topic="Marubozu Conviction vs Harami Inside Indecision",
+        tags=("marubozu", "inside_bar", "harami", "nr7", "volume_surge"),
+        rule=(
+            "Full-body Marubozu candles closing near session highs on >1.5x volume confirm institutional initiative; "
+            "Harami/Inside Bars signal temporary equilibrium before directional expansion."
+        ),
+        action_bias="BREAKOUT_WATCH",
+    ),
+    TAPlaybookRule(
+        id="ta_wyckoff_accumulation",
+        book="Studies in Tape Reading & Wyckoff Method",
+        author="Richard D. Wyckoff",
+        topic="Wyckoff Spring, Sign of Strength & Accumulation",
+        tags=("volume_surge", "obv_bull", "above_vwap", "hammer", "donchian_breakout"),
+        rule=(
+            "True institutional accumulation exhibits shrinking volume on pullbacks (dry supply) and expanding volume "
+            "on upward thrusts (Sign of Strength). A false breakdown below range lows (Spring) that rapidly reclaims "
+            "support often precedes major mark-up waves."
+        ),
+        action_bias="BULLISH",
+    ),
+    TAPlaybookRule(
+        id="ta_weinstein_stages",
+        book="Secrets for Profiting in Bull and Bear Markets",
+        author="Stan Weinstein",
+        topic="Four-Stage Market Cycle Analysis",
+        tags=("above_200dma", "below_200dma", "ma_bull_stack", "ma_bear_stack"),
+        rule=(
+            "Avoid long swings in Stage 4 downtrends (below a declining 30-week/150-day SMA); highest-expectancy "
+            "entries occur only at the Stage 1→Stage 2 breakout above flattening long-term moving averages on volume."
+        ),
+        action_bias="FILTER",
+    ),
+    TAPlaybookRule(
+        id="ta_bulkowski_measured_move",
+        book="Encyclopedia of Chart Patterns",
+        author="Thomas N. Bulkowski",
+        topic="Flag / Coil Breakout & Throwback Behavior",
+        tags=("ttm_squeeze", "bb_squeeze", "donchian_breakout", "above_50dma"),
+        rule=(
+            "Tight high-and-tight flags after an initial impulse leg resolve in the prior trend direction ~70% of the "
+            "time; initial pullbacks ('throwbacks') to the breakout neckline on declining volume offer low-risk adds."
+        ),
+        action_bias="BULLISH",
+    ),
+    TAPlaybookRule(
+        id="fund_graham_margin_of_safety",
+        book="The Intelligent Investor",
+        author="Benjamin Graham",
+        topic="Margin of Safety & Leverage Discipline",
+        tags=("fund_value", "fund_leverage", "fund_safety", "pe_low", "debt_high"),
+        rule=(
+            "Intrinsic value must materially exceed market price to provide a Margin of Safety against forecast error. "
+            "Elevated debt-to-equity combined with compressed interest coverage erodes margin of safety in downturns."
+        ),
+        action_bias="FUNDAMENTAL",
+    ),
+    TAPlaybookRule(
+        id="fund_buffett_moat_roic",
+        book="The Warren Buffett Way & Berkshire Letters",
+        author="Robert Hagstrom / Warren Buffett",
+        topic="Economic Moat, ROE/ROIC & Free Cash Flow Conversion",
+        tags=("fund_moat", "fund_roe_high", "fund_fcf_strong", "fund_margin_high"),
+        rule=(
+            "Durable competitive advantages (Moats) manifest as sustained high Return on Equity (>15%), wide operating "
+            "margins, and free cash flow consistently tracking or exceeding net income without excessive financial leverage."
+        ),
+        action_bias="FUNDAMENTAL",
+    ),
+    TAPlaybookRule(
+        id="fund_lynch_garp_peg",
+        book="One Up On Wall Street",
+        author="Peter Lynch",
+        topic="Growth at a Reasonable Price (PEG Discipline)",
+        tags=("fund_peg", "fund_growth", "pe_high", "pe_low"),
+        rule=(
+            "Fairly valued growth equities typically trade near a PEG ratio (P/E divided by annual earnings/sales growth) "
+            "of 1.0–1.5; multiples above 45–60x require durable >30% compounding or face severe multiple compression."
+        ),
+        action_bias="FUNDAMENTAL",
+    ),
+    TAPlaybookRule(
+        id="fund_piotroski_fscore",
+        book="Value Investing: The Use of Historical Financial Statement Information",
+        author="Joseph D. Piotroski",
+        topic="Financial Health & Accrual Quality Check",
+        tags=("fund_qoq_weak", "fund_qoq_strong", "fund_fcf_negative", "fund_fcf_strong"),
+        rule=(
+            "Sequential deterioration in operating margins, negative operating/free cash flow relative to reported net "
+            "income (weak accruals), and rising leverage warn of fundamental value traps even at low nominal P/E."
+        ),
+        action_bias="FUNDAMENTAL",
+    ),
 )
 
 
