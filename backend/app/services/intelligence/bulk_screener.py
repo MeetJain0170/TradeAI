@@ -52,20 +52,46 @@ _SCREENER_COLUMNS: list[str] = [
 ]
 
 
+_LIVE_SCREENER_SNAPSHOTS: dict[str, dict[str, Any]] = {}
+
+
+def get_screener_snapshot(symbol: str) -> dict[str, Any] | None:
+    """Return latest bulk-screener snapshot for a symbol if recently scanned."""
+    return _LIVE_SCREENER_SNAPSHOTS.get(symbol.strip().upper())
+
+
 async def _fetch_tv_market(
     client: httpx.AsyncClient,
     *,
     market: str,
 ) -> list[dict[str, Any]]:
-    """Fetch all active equities for India (NSE) or US (NYSE/NASDAQ) in one bulk HTTP POST."""
+    """Fetch all active Mainboard equities for India (NSE) or US (NYSE/NASDAQ) in one bulk HTTP POST."""
+    nse_mainboard_set: set[str] | None = None
     if market == "IN":
+        try:
+            from app.services.market_data.security_master import SECURITY_MASTER
+
+            if SECURITY_MASTER.stats()["nse_official_loaded"] < 500:
+                await SECURITY_MASTER.ensure_synced()
+            # Keep only verified NSE Mainboard EQ symbols (excludes illiquid NSE EMERGE SME tickers unsupported by Yahoo)
+            nse_mainboard_set = {
+                sym
+                for sym, rec in SECURITY_MASTER._by_symbol.items()
+                if rec.market == "IN" and sym.endswith(".NS") and rec.source == "nse_official_csv"
+            }
+            if len(nse_mainboard_set) < 500:
+                nse_mainboard_set = None
+        except Exception:
+            nse_mainboard_set = None
+
         url = _TV_INDIA_URL
         payload = {
             "filter": [
                 {"left": "type", "operation": "equal", "right": "stock"},
                 {"left": "exchange", "operation": "equal", "right": "NSE"},
-                {"left": "close", "operation": "greater", "right": 5},
-                {"left": "volume", "operation": "greater", "right": 0},
+                {"left": "close", "operation": "greater", "right": 10},
+                {"left": "average_volume_30d_calc", "operation": "greater", "right": 10_000},
+                {"left": "market_cap_basic", "operation": "greater", "right": 1_000_000_000},
             ],
             "options": {"lang": "en"},
             "markets": ["india"],
@@ -79,8 +105,9 @@ async def _fetch_tv_market(
             "filter": [
                 {"left": "type", "operation": "equal", "right": "stock"},
                 {"left": "exchange", "operation": "in_range", "right": ["NYSE", "NASDAQ"]},
-                {"left": "market_cap_basic", "operation": "greater", "right": 100_000_000},
-                {"left": "close", "operation": "greater", "right": 2},
+                {"left": "market_cap_basic", "operation": "greater", "right": 250_000_000},
+                {"left": "average_volume_30d_calc", "operation": "greater", "right": 50_000},
+                {"left": "close", "operation": "greater", "right": 3},
             ],
             "options": {"lang": "en"},
             "markets": ["america"],
@@ -110,38 +137,40 @@ async def _fetch_tv_market(
         if not raw_sym or close is None or float(close) <= 0:
             continue
         symbol = f"{raw_sym}.NS" if market == "IN" else raw_sym.replace(".", "-")
-        parsed.append(
-            {
-                "symbol": symbol,
-                "name": str(vals[1] or raw_sym).strip(),
-                "market": market,
-                "currency": "₹" if market == "IN" else "$",
-                "close": float(close),
-                "change": float(vals[3] or 0.0),
-                "volume": float(vals[4] or 0.0),
-                "avg_vol_30": float(vals[5] or 0.0),
-                "rsi": float(vals[6]) if vals[6] is not None else 50.0,
-                "sma20": float(vals[7]) if vals[7] is not None else float(close),
-                "sma50": float(vals[8]) if vals[8] is not None else float(close),
-                "sma200": float(vals[9]) if vals[9] is not None else float(close),
-                "atr": float(vals[10]) if vals[10] is not None else float(close) * 0.025,
-                "adx": float(vals[11]) if vals[11] is not None else 20.0,
-                "macd": float(vals[12] or 0.0),
-                "macd_sig": float(vals[13] or 0.0),
-                "perf_w": float(vals[14] or 0.0),
-                "perf_1m": float(vals[15] or 0.0),
-                "perf_3m": float(vals[16] or 0.0),
-                "perf_6m": float(vals[17] or 0.0),
-                "perf_y": float(vals[18] or 0.0),
-                "high_52w": float(vals[19]) if vals[19] is not None else float(close),
-                "vol_d": float(vals[20] or 1.8),
-                "vol_m": float(vals[21] or 2.0),
-                "market_cap": float(vals[22] or 0.0),
-                "pe": float(vals[23]) if vals[23] is not None else None,
-                "roe": float(vals[24]) if vals[24] is not None else None,
-                "sector": str(vals[25] or "Equities").strip(),
-            }
-        )
+        if market == "IN" and nse_mainboard_set is not None and symbol not in nse_mainboard_set:
+            continue
+        row_obj = {
+            "symbol": symbol,
+            "name": str(vals[1] or raw_sym).strip(),
+            "market": market,
+            "currency": "₹" if market == "IN" else "$",
+            "close": float(close),
+            "change": float(vals[3] or 0.0),
+            "volume": float(vals[4] or 0.0),
+            "avg_vol_30": float(vals[5] or 0.0),
+            "rsi": float(vals[6]) if vals[6] is not None else 50.0,
+            "sma20": float(vals[7]) if vals[7] is not None else float(close),
+            "sma50": float(vals[8]) if vals[8] is not None else float(close),
+            "sma200": float(vals[9]) if vals[9] is not None else float(close),
+            "atr": float(vals[10]) if vals[10] is not None else float(close) * 0.025,
+            "adx": float(vals[11]) if vals[11] is not None else 20.0,
+            "macd": float(vals[12] or 0.0),
+            "macd_sig": float(vals[13] or 0.0),
+            "perf_w": float(vals[14] or 0.0),
+            "perf_1m": float(vals[15] or 0.0),
+            "perf_3m": float(vals[16] or 0.0),
+            "perf_6m": float(vals[17] or 0.0),
+            "perf_y": float(vals[18] or 0.0),
+            "high_52w": float(vals[19]) if vals[19] is not None else float(close),
+            "vol_d": float(vals[20] or 1.8),
+            "vol_m": float(vals[21] or 2.0),
+            "market_cap": float(vals[22] or 0.0),
+            "pe": float(vals[23]) if vals[23] is not None else None,
+            "roe": float(vals[24]) if vals[24] is not None else None,
+            "sector": str(vals[25] or "Equities").strip(),
+        }
+        _LIVE_SCREENER_SNAPSHOTS[symbol] = row_obj
+        parsed.append(row_obj)
     return parsed
 
 
