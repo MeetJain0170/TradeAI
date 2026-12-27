@@ -6,7 +6,7 @@ import contextlib
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.api.dependencies import (
@@ -16,6 +16,17 @@ from app.api.dependencies import (
 )
 from app.api.envelope import SuccessResponse, success_response
 from app.services.notifications import WebhookDispatcher
+from app.services.trading.baskets import (
+    BASKET_PRESETS,
+    execute_basket_rebalance,
+    preview_basket_rebalance,
+)
+from app.services.trading.market_guards import (
+    check_market_session,
+    list_audit_events,
+    record_audit_event,
+    validate_price_band,
+)
 from app.services.trading.paper_broker import (
     SYSTEM_PAPER_USER_ID,
     PaperTradingService,
@@ -62,6 +73,21 @@ class DirectPaperOrderRequest(BaseModel):
     conviction_grade: str | None = None
     notes: str | None = None
     human_confirmed: bool = False
+    strict_hours: bool = False
+
+
+class BasketPreviewRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, description="Unbounded basket constituent symbols (supports 100-500+ direct-indexing baskets).")
+    weights: list[float] | None = None
+    capital_budget: float = Field(gt=0)
+    strict_hours: bool = False
+
+
+class BasketExecuteRequest(BaseModel):
+    basket_name: str = Field(min_length=1, max_length=80)
+    orders: list[dict[str, Any]]
+    human_confirmed: bool = False
+    strict_hours: bool = False
 
 
 @router.get("/portfolio", response_model=SuccessResponse[dict[str, Any]])
@@ -88,6 +114,7 @@ async def get_portfolio_xray(
 ) -> SuccessResponse[dict[str, Any]]:
     """Compute Portfolio Risk & Concentration X-Ray (sector/currency exposure, HHI, and SL/Target proximity)."""
     import asyncio
+
     from app.services.decision.horizons import currency_symbol_for
     from app.services.intelligence.scanner import _load_universes_sync
 
@@ -340,48 +367,6 @@ async def approve_trade_proposal(
     return success_response(result)
 
 
-@router.get("/reflection", response_model=SuccessResponse[dict[str, Any]])
-async def get_personal_trade_reflection(
-    user: AutomationOrActiveUserDep,
-    session: DbSession,
-) -> SuccessResponse[dict[str, Any]]:
-    """Return personalized trade memory, win rate, profit factor, and coaching lessons."""
-    svc = PaperTradingService(session)
-    return success_response(await svc.get_trade_reflection(user_id=_resolve_user_id(user)))
-
-
-@router.get("/risk-status", response_model=SuccessResponse[dict[str, Any]])
-async def get_portfolio_risk_status(
-    user: AutomationOrActiveUserDep,
-    session: DbSession,
-    market_data: MarketDataServiceDep,
-) -> SuccessResponse[dict[str, Any]]:
-    """Return exposure %, concentration alerts, daily loss guard, and broker status."""
-    svc = PaperTradingService(session)
-    data = await svc.get_risk_status(
-        user_id=_resolve_user_id(user), market_data=market_data
-    )
-    await session.commit()
-    return success_response(data)
-
-
-@router.post("/kill-switch", response_model=SuccessResponse[dict[str, Any]])
-async def trigger_emergency_kill_switch(
-    user: AutomationOrActiveUserDep,
-    session: DbSession,
-    market_data: MarketDataServiceDep,
-) -> SuccessResponse[dict[str, Any]]:
-    """Emergency Kill Switch: cancel all pending HITL proposals and flatten open paper positions."""
-    svc = PaperTradingService(session)
-    res = await svc.trigger_kill_switch(
-        user_id=_resolve_user_id(user), market_data=market_data
-    )
-    await session.commit()
-    with contextlib.suppress(Exception):
-        await WebhookDispatcher().emit("trading.kill_switch", res)
-    return success_response(res)
-
-
 @router.post(
     "/proposals/{proposal_id}/reject",
     response_model=SuccessResponse[dict[str, Any]],
@@ -420,6 +405,24 @@ async def execute_human_confirmed_paper_order(
         )
     svc = PaperTradingService(session)
     uid = _resolve_user_id(user)
+    guard = check_market_session(payload.symbol, strict_hours=payload.strict_hours)
+    if guard["blocked"]:
+        await record_audit_event(
+            session,
+            user_id=uid,
+            action="ORDER_BLOCKED_MARKET_CLOSED",
+            resource_type="trade",
+            resource_id=payload.symbol.upper(),
+            details=guard,
+        )
+        await session.commit()
+        raise HTTPException(status_code=400, detail=guard["warning"] or "Market closed (Strict Mode).")
+
+    band = validate_price_band(payload.price)
+    if not band["valid"]:
+        raise HTTPException(status_code=400, detail=band["reason"])
+
+    note_suffix = f" [{guard['session_status']}]"
     try:
         prop = await svc.create_proposal(
             user_id=uid,
@@ -430,7 +433,7 @@ async def execute_human_confirmed_paper_order(
             stop_loss=payload.stop_loss,
             target_price=payload.target_price,
             conviction_grade=payload.conviction_grade,
-            rationale=payload.notes,
+            rationale=(payload.notes or "") + note_suffix,
         )
         _, order = await svc.approve_proposal(
             user_id=uid,
@@ -439,6 +442,20 @@ async def execute_human_confirmed_paper_order(
             approved_qty=payload.quantity,
             stop_loss=payload.stop_loss,
             target_price=payload.target_price,
+        )
+        await record_audit_event(
+            session,
+            user_id=uid,
+            action="PAPER_ORDER_EXECUTED",
+            resource_type="trade",
+            resource_id=order.symbol,
+            details={
+                "order_id": str(order.id),
+                "side": order.side,
+                "quantity": order.quantity,
+                "filled_price": order.filled_price,
+                "session_status": guard["session_status"],
+            },
         )
         await session.commit()
     except ValueError as exc:
@@ -454,6 +471,8 @@ async def execute_human_confirmed_paper_order(
         "total_value": order.total_value,
         "realized_pnl": order.realized_pnl,
         "status": order.status,
+        "session_status": guard["session_status"],
+        "market_warning": guard["warning"],
         "executed_at": order.executed_at.isoformat(),
     }
     with contextlib.suppress(Exception):
@@ -494,10 +513,95 @@ async def trigger_emergency_kill_switch(
 ) -> SuccessResponse[dict[str, Any]]:
     """Emergency Kill Switch: cancel all pending HITL proposals and flatten open paper positions."""
     svc = PaperTradingService(session)
+    uid = _resolve_user_id(user)
     res = await svc.trigger_kill_switch(
-        user_id=_resolve_user_id(user), market_data=market_data
+        user_id=uid, market_data=market_data
+    )
+    await record_audit_event(
+        session,
+        user_id=uid,
+        action="EMERGENCY_KILL_SWITCH",
+        resource_type="portfolio",
+        resource_id=str(uid),
+        details=res,
     )
     await session.commit()
     with contextlib.suppress(Exception):
         await WebhookDispatcher().emit("trading.kill_switch", res)
+    return success_response(res)
+
+
+@router.get("/market-guard/{symbol}", response_model=SuccessResponse[dict[str, Any]])
+async def get_market_guard_status(
+    symbol: str,
+    _user: AutomationOrActiveUserDep,
+    strict_hours: bool = False,
+) -> SuccessResponse[dict[str, Any]]:
+    """Return real-time NSE/US exchange session status & strict guard check."""
+    return success_response(check_market_session(symbol, strict_hours=strict_hours))
+
+
+@router.get("/audit-trail", response_model=SuccessResponse[list[dict[str, Any]]])
+async def get_audit_trail(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+    limit: int = Query(default=100, ge=1, le=10_000),
+) -> SuccessResponse[list[dict[str, Any]]]:
+    """Return immutable event-sourced audit log with high-capacity export support (up to 10,000 events per page)."""
+    events = await list_audit_events(session, user_id=_resolve_user_id(user), limit=max(1, limit))
+    return success_response(events)
+
+
+@router.get("/baskets/presets", response_model=SuccessResponse[list[dict[str, Any]]])
+async def get_basket_presets(
+    _user: AutomationOrActiveUserDep,
+) -> SuccessResponse[list[dict[str, Any]]]:
+    """Return curated thematic research baskets."""
+    return success_response(list(BASKET_PRESETS.values()))
+
+
+@router.post("/baskets/preview", response_model=SuccessResponse[dict[str, Any]])
+async def preview_thematic_basket_rebalance(
+    payload: BasketPreviewRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+    market_data: MarketDataServiceDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Compute target-state order diffs (target_shares - current_shares) for a thematic basket."""
+    svc = PaperTradingService(session)
+    try:
+        res = await preview_basket_rebalance(
+            paper_service=svc,
+            user_id=_resolve_user_id(user),
+            market_data=market_data,
+            symbols=payload.symbols,
+            weights=payload.weights,
+            capital_budget=payload.capital_budget,
+            strict_hours=payload.strict_hours,
+        )
+        await session.commit()
+        return success_response(res)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/baskets/execute", response_model=SuccessResponse[dict[str, Any]])
+async def execute_thematic_basket_rebalance(
+    payload: BasketExecuteRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    """Execute confirmed target-state basket rebalance orders."""
+    if not payload.human_confirmed:
+        raise HTTPException(status_code=400, detail="Human confirmation required before executing basket rebalance.")
+    svc = PaperTradingService(session)
+    res = await execute_basket_rebalance(
+        paper_service=svc,
+        session=session,
+        user_id=_resolve_user_id(user),
+        orders=payload.orders,
+        basket_name=payload.basket_name,
+        strict_hours=payload.strict_hours,
+    )
+    await session.commit()
     return success_response(res)
