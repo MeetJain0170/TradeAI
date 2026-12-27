@@ -12,7 +12,7 @@ import numpy as np
 
 from app.ml.drift import compute_psi_report
 from app.ml.features import FEATURE_COLUMNS
-from app.ml.train_models import MODELS_DIR
+from app.ml.train_models import MODELS_DIR, augment_meta_features
 
 
 class QuantModelRegistry:
@@ -49,9 +49,27 @@ class QuantModelRegistry:
     def _load_bundle(self, version: str | None) -> dict[str, Any] | None:
         if not version:
             return None
-        path = self.models_dir / str(version) / "bundle.pkl"
+        import hashlib
+        import re
+
+        ver_str = str(version).strip()
+        if not re.match(r"^[A-Za-z0-9._-]{1,80}$", ver_str):
+            return None
+        root = self.models_dir.resolve()
+        path = (root / ver_str / "bundle.pkl").resolve()
+        try:
+            path.relative_to(root)
+        except ValueError:
+            return None
         if not path.exists():
             return None
+        # Optional SHA-256 sidecar verification before unpickling (Strix hardening)
+        sha_path = path.with_suffix(".pkl.sha256")
+        if sha_path.exists():
+            expected_hex = sha_path.read_text(encoding="utf-8").strip().split()[0].lower()
+            actual_hex = hashlib.sha256(path.read_bytes()).hexdigest().lower()
+            if actual_hex != expected_hex:
+                return None
         try:
             with path.open("rb") as fh:
                 obj = pickle.load(fh)
@@ -106,9 +124,10 @@ class QuantModelRegistry:
         return self.get_summary()
 
     @staticmethod
-    def _to_matrix(feature_vec: dict[str, float]) -> np.ndarray:
+    def _to_matrix(feature_vec: dict[str, float], bundle: dict[str, Any] | None = None) -> np.ndarray:
+        cols = tuple((bundle or {}).get("feature_columns") or FEATURE_COLUMNS)
         return np.asarray(
-            [[float(feature_vec.get(col, 0.0)) for col in FEATURE_COLUMNS]],
+            [[float(feature_vec.get(col, 0.0)) for col in cols]],
             dtype=float,
         )
 
@@ -128,17 +147,46 @@ class QuantModelRegistry:
                 out.append(f"{fname}: {val:.2f}")
         return out
 
+    @staticmethod
+    def _predict_alpha_z(bundle: dict[str, Any], X: np.ndarray) -> float:
+        ens = bundle.get("alpha_ensemble")
+        if isinstance(ens, list) and ens:
+            z_tot = 0.0
+            for item in ens:
+                raw = float(item["model"].predict(X)[0])
+                mu = float(item.get("mean") or 0.5)
+                sd = max(float(item.get("std") or 0.025), 1e-4)
+                z_tot += float(item.get("weight") or 1.0) * ((raw - mu) / sd)
+            return z_tot
+        raw_rank = float(bundle["alpha_model"].predict(X)[0])
+        pred_mean = float(bundle.get("alpha_pred_mean") or 0.5)
+        pred_std = float(bundle.get("alpha_pred_std") or 0.025)
+        return (raw_rank - pred_mean) / max(pred_std, 1e-4)
+
+    @staticmethod
+    def _predict_meta_raw(bundle: dict[str, Any], X: np.ndarray, feature_vec: dict[str, float]) -> float:
+        cols = tuple(bundle.get("feature_columns") or FEATURE_COLUMNS)
+        if bundle.get("meta_uses_stacked_alpha"):
+            az = QuantModelRegistry._predict_alpha_z(bundle, X)
+            X_meta = augment_meta_features(X, np.asarray([az], dtype=float), cols)
+        else:
+            X_meta = X
+        ens = bundle.get("meta_ensemble")
+        if isinstance(ens, list) and ens:
+            p_tot = 0.0
+            for item in ens:
+                p_i = float(item["model"].predict_proba(X_meta)[0, 1])
+                p_tot += float(item.get("weight") or 1.0) * p_i
+            return p_tot
+        return float(bundle["meta_model"].predict_proba(X_meta)[0, 1])
+
     def predict_alpha_rank(self, feature_vec: dict[str, float]) -> dict[str, Any] | None:
         """Predict cross-sectional 20d excess alpha rank percentile [0..100] using Champion Alpha Ranker."""
         self.reload_if_needed()
         if self._champion is None:
             return None
-        X = self._to_matrix(feature_vec)
-        raw_rank = float(self._champion["alpha_model"].predict(X)[0])
-        # Z-score calibrate raw L2-shrunk predictions onto full 0-100 cross-sectional percentile scale
-        pred_mean = float(self._champion.get("alpha_pred_mean") or 0.5)
-        pred_std = float(self._champion.get("alpha_pred_std") or 0.025)
-        z = (raw_rank - pred_mean) / max(pred_std, 1e-4)
+        X = self._to_matrix(feature_vec, self._champion)
+        z = self._predict_alpha_z(self._champion, X)
         score_100 = round(float(max(5.0, min(98.0, 50.0 + 18.0 * z))), 1)
         rank_clipped = round(score_100 / 100.0, 4)
         return {
@@ -151,8 +199,13 @@ class QuantModelRegistry:
     @staticmethod
     def _apply_calibrator(bundle: dict[str, Any], raw_p: float) -> float:
         p = float(np.clip(raw_p, 1e-4, 1.0 - 1e-4))
+        kind = bundle.get("meta_calibrator_kind")
+        if kind == "logit_offset":
+            offset = float(bundle.get("meta_logit_offset") or 0.0)
+            logit = np.log(p / (1.0 - p)) + offset
+            return float(np.clip(1.0 / (1.0 + np.exp(-logit)), 0.05, 0.95))
         cal = bundle["meta_calibrator"]
-        if bundle.get("meta_calibrator_kind") == "platt":
+        if kind == "platt":
             logit = np.asarray([[np.log(p / (1.0 - p))]], dtype=float)
             return float(np.clip(cal.predict_proba(logit)[0, 1], 0.05, 0.95))
         return float(np.clip(cal.transform([p])[0], 0.05, 0.95))
@@ -162,15 +215,16 @@ class QuantModelRegistry:
         self.reload_if_needed()
         if self._champion is None:
             return None
-        X = self._to_matrix(feature_vec)
-        raw_p = float(self._champion["meta_model"].predict_proba(X)[0, 1])
+        X = self._to_matrix(feature_vec, self._champion)
+        raw_p = self._predict_meta_raw(self._champion, X, feature_vec)
         cal_p = round(self._apply_calibrator(self._champion, raw_p), 4)
 
         chall_p: float | None = None
         chall_ver: str | None = None
         if self._challenger is not None:
             try:
-                c_raw = float(self._challenger["meta_model"].predict_proba(X)[0, 1])
+                Xc = self._to_matrix(feature_vec, self._challenger)
+                c_raw = self._predict_meta_raw(self._challenger, Xc, feature_vec)
                 chall_p = round(self._apply_calibrator(self._challenger, c_raw), 4)
                 chall_ver = str(self._challenger.get("version"))
             except Exception:

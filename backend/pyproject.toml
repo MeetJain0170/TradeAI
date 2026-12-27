@@ -9,6 +9,8 @@ dependencies = [
     "asyncpg>=0.29.0",
     "bcrypt>=4.0.0",
     "celery[redis]>=5.4.0",
+    "catboost>=1.2.0",
+    "chronos-forecasting>=1.4.0",
     "duckdb>=1.1.0",
     "email-validator>=2.3.0",
     "fastapi>=0.115.0",
@@ -36,8 +38,10 @@ dependencies = [
     "trafilatura>=1.8.0",
     "sqlalchemy[asyncio]>=2.0.0",
     "ta>=0.11.0",
+    "timesfm>=1.0.0",
     "torch>=2.5.0",
     "uvicorn[standard]>=0.32.0",
+    "xgboost>=2.1.0",
     "yfinance>=0.2.40",
 ]
 
