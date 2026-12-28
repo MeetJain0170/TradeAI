@@ -15,7 +15,9 @@ const CONSUMER_AGENT_TITLES: Record<string, string> = {
   fundamental: "Company Financials & Valuation",
   news: "News & Official Filings",
   forecast: "Price Outlook & Range",
-  macro: "Market & Sector Peers",
+  macro: "Market & Sector Backdrop",
+  competitor: "Competitor Standing",
+  competitorbenchmark: "Competitor Standing",
   backtest: "Historical Strategy Check",
   risk: "Risk & Downside Check",
 };
@@ -33,7 +35,8 @@ const TOGGLEABLE_AGENTS = [
   { id: "news", label: "News & Filings", desc: "SEC/NSE + multi-source news" },
   { id: "forecast", label: "Forecast 4/4", desc: "ETS, Ridge, Vol, GBDT" },
   { id: "macro", label: "Macro", desc: "Sector & market regime" },
-  { id: "backtest", label: "Backtester", desc: "2Y 4-strategy edge validation" },
+  { id: "competitor", label: "Competitors", desc: "Industry peer standing & rank" },
+  { id: "backtest", label: "Backtester", desc: "2Y 9-strategy edge validation" },
 ];
 
 function dirStyle(direction: string): { bg: string; fg: string; bar: string } {

@@ -22,13 +22,14 @@ _DIRECTION_TO_SIGN: dict[str, float] = {
 
 # Deterministic weights preserve market/fundamental priority over qualitative text.
 _AGENT_WEIGHTS: dict[str, float] = {
-    "TechnicalAnalysisAgent": 0.22,
-    "ChartPatternAgent": 0.14,
-    "FundamentalAnalysisAgent": 0.20,
-    "ForecastAgent": 0.16,
-    "NewsAnalysisAgent": 0.12,
-    "MacroAnalysisAgent": 0.08,
-    "BacktestValidationAgent": 0.08,
+    "TechnicalAnalysisAgent": 0.20,
+    "ChartPatternAgent": 0.13,
+    "FundamentalAnalysisAgent": 0.19,
+    "ForecastAgent": 0.15,
+    "NewsAnalysisAgent": 0.11,
+    "MacroAnalysisAgent": 0.07,
+    "BacktestValidationAgent": 0.07,
+    "CompetitorBenchmarkAgent": 0.08,
 }
 
 

@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import {
   API_URL,
   ApiError,
+  compareStocks,
   fetchAgentRuns,
+  fetchCompetitorPeers,
   fetchHealth,
   fetchHistory,
   fetchPaperPortfolio,
@@ -20,6 +22,7 @@ import {
   streamAgentJob,
   streamStockNews,
   type AgentRunSummary,
+  type CompareStocksResponse,
   type ForecastHorizon,
   type HistoryResponse,
   type MultiAgentAnalysisResponse,
@@ -37,6 +40,7 @@ import CommandHeader from "@/components/CommandHeader";
 import TradePlanCard from "@/components/TradePlanCard";
 import QuickPaperWidget from "@/components/QuickPaperWidget";
 import PanelErrorBoundary from "@/components/PanelErrorBoundary";
+import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
 import {
   downloadMarkdownTearsheet,
   printInstitutionalTearsheet,
@@ -132,6 +136,11 @@ export default function HomePage() {
   const [quickBrief, setQuickBrief] = useState<QuickBriefResponse | null>(null);
   const [streamedNews, setStreamedNews] = useState<QuickBriefNewsItem[]>([]);
   const [newsStreaming, setNewsStreaming] = useState<boolean>(false);
+  const [preloadedCompare, setPreloadedCompare] = useState<{
+    anchor: string;
+    symbols: string[];
+    data: CompareStocksResponse;
+  } | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [recentRuns, setRecentRuns] = useState<AgentRunSummary[]>([]);
 
@@ -241,6 +250,7 @@ export default function HomePage() {
     analysisAbortRef.current?.abort();
     setAnalyzing(false);
     setAgentResult(null);
+    setPreloadedCompare(null);
     setAnalysisError(null);
     setHistory(null);
     loadQuote(selectedSymbol);
@@ -338,8 +348,10 @@ export default function HomePage() {
 
   const handleRunDeepAnalysis = useCallback(async (forceRefresh = false) => {
     if (analyzing) return;
-    if (activeTab === "decision") {
+    if (uiMode === "dev" && activeTab === "decision") {
       setActiveTab("agents");
+    } else if (uiMode === "consumer" && activeTab === "agents") {
+      setActiveTab("decision");
     }
     analysisAbortRef.current?.abort();
     const controller = new AbortController();
@@ -407,6 +419,37 @@ export default function HomePage() {
       fetchAgentRuns(selectedSymbol, 4)
         .then(setRecentRuns)
         .catch(() => {});
+
+      // Auto-preload competitor comparison right alongside AI analysis (zero extra click in Compare Stocks)
+      void (async () => {
+        try {
+          const anchor = completed.symbol.toUpperCase();
+          const compRep = completed.agent_reports?.find((r) =>
+            r.agent.toLowerCase().includes("competitor"),
+          );
+          const rawPeers = (
+            compRep?.supporting_data as { peers?: { symbol?: string }[] } | undefined
+          )?.peers;
+          let peerSyms: string[] = Array.isArray(rawPeers)
+            ? rawPeers
+                .map((p) => String(p?.symbol ?? "").trim().toUpperCase())
+                .filter((s) => s && s !== anchor)
+            : [];
+          if (peerSyms.length === 0) {
+            const peerRes = await fetchCompetitorPeers(anchor);
+            peerSyms = (peerRes.peers ?? [])
+              .map((p) => p.symbol.toUpperCase())
+              .filter((s) => s && s !== anchor);
+          }
+          const merged = Array.from(new Set([anchor, ...peerSyms])).slice(0, 10);
+          if (merged.length >= 2) {
+            const cmp = await compareStocks(merged);
+            setPreloadedCompare({ anchor, symbols: merged, data: cmp });
+          }
+        } catch {
+          // Non-fatal: CompareTab can still fetch on demand
+        }
+      })();
     } catch (err) {
       if (controller.signal.aborted) return;
       if (err instanceof ApiError && err.status === 401) {
@@ -418,7 +461,7 @@ export default function HomePage() {
     } finally {
       if (!controller.signal.aborted) setAnalyzing(false);
     }
-  }, [activeTab, analyzing, selectedSymbol, horizon, useLlm, enabledAgents]);
+  }, [activeTab, analyzing, selectedSymbol, horizon, useLlm, enabledAgents, uiMode]);
 
   if (authenticated === null) {
     return (
@@ -546,35 +589,44 @@ export default function HomePage() {
             )}
 
             {activeTab === "decision" && (
-              <div className="grid gap-4 xl:grid-cols-12">
-                <div className="xl:col-span-8">
-                  <PanelErrorBoundary label="Command Center">
-                    <TradePlanCard
-                      uiMode={uiMode}
-                      symbol={selectedSymbol}
-                      externalPlan={agentResult?.trade_plan ?? null}
-                      conviction={agentResult?.conviction ?? null}
-                      agentResult={agentResult}
-                      quickBrief={quickBrief}
-                      onOpenBacktester={() => setActiveTab("backtest")}
-                      onOpenNews={() => setActiveTab("evidence")}
-                      onOpenChart={() => setActiveTab("chart")}
-                      onOpenCompare={() => setActiveTab("compare")}
-                      onOpenPaperTrade={() => setActiveTab("trading")}
-                    />
-                  </PanelErrorBoundary>
+              <>
+                {analyzing && uiMode === "consumer" && (
+                  <AnalysisWaitTheater
+                    symbol={selectedSymbol}
+                    progressPct={progressPct}
+                    stageText={stageText}
+                  />
+                )}
+                <div className="grid gap-4 xl:grid-cols-12">
+                  <div className="xl:col-span-8">
+                    <PanelErrorBoundary label="Command Center">
+                      <TradePlanCard
+                        uiMode={uiMode}
+                        symbol={selectedSymbol}
+                        externalPlan={agentResult?.trade_plan ?? null}
+                        conviction={agentResult?.conviction ?? null}
+                        agentResult={agentResult}
+                        quickBrief={quickBrief}
+                        onOpenBacktester={() => setActiveTab("backtest")}
+                        onOpenNews={() => setActiveTab("evidence")}
+                        onOpenChart={() => setActiveTab("chart")}
+                        onOpenCompare={() => setActiveTab("compare")}
+                        onOpenPaperTrade={() => setActiveTab("trading")}
+                      />
+                    </PanelErrorBoundary>
+                  </div>
+                  <div className="xl:col-span-4">
+                    <PanelErrorBoundary label="Quick Paper Ticket">
+                      <QuickPaperWidget
+                        symbol={selectedSymbol}
+                        currentPrice={currentPrice}
+                        agentResult={agentResult}
+                        onOrderExecuted={refreshSidebarPortfolio}
+                      />
+                    </PanelErrorBoundary>
+                  </div>
                 </div>
-                <div className="xl:col-span-4">
-                  <PanelErrorBoundary label="Quick Paper Ticket">
-                    <QuickPaperWidget
-                      symbol={selectedSymbol}
-                      currentPrice={currentPrice}
-                      agentResult={agentResult}
-                      onOrderExecuted={refreshSidebarPortfolio}
-                    />
-                  </PanelErrorBoundary>
-                </div>
-              </div>
+              </>
             )}
 
             {activeTab === "agents" && uiMode === "dev" && (
@@ -619,6 +671,7 @@ export default function HomePage() {
                   initialSymbol={selectedSymbol}
                   watchlist={watchlistSymbols}
                   agentResult={agentResult}
+                  preloadedCompare={preloadedCompare}
                   onSelectAndAnalyze={(sym) => {
                     handleSelectSymbol(sym);
                     setActiveTab("decision");

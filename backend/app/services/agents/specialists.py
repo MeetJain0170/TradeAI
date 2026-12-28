@@ -1126,11 +1126,19 @@ class MacroAnalysisAgent(BaseAgent):
             summary_parts.append(f"{ctx.canonical_name} operates in {sector} ({industry}).")
 
         if peer_data.get("available"):
-            p_list = ", ".join(f"{p['symbol']} ({p['ret_20d_pct']:+.1f}%)" for p in (peer_data.get("peers") or [])[:4])
+            p_list = ", ".join(
+                f"{p['symbol']} ({float(p.get('ret_20d_pct') or 0.0):+.1f}%)"
+                for p in (peer_data.get("peers") or [])[:4]
+            )
+            p_med20 = peer_data.get("peer_median_ret_20d_pct")
+            p_rank = peer_data.get("peer_rank_20d")
+            alpha_p20 = peer_data.get("alpha_vs_peers_20d_pct")
+            med_str = f"{float(p_med20):+.1f}%" if isinstance(p_med20, (int, float)) else "N/A"
+            alpha_str = f"{float(alpha_p20):+.1f}%" if isinstance(alpha_p20, (int, float)) else "N/A"
+            rank_str = str(p_rank) if p_rank else "N/A"
             summary_parts.append(
                 f"Against same-sector peers [{p_list}], median 20d return is "
-                f"{peer_data.get('peer_median_ret_20d_pct'):+.1f}% "
-                f"(peer rank {peer_data.get('peer_rank_20d')}, alpha {peer_data.get('alpha_vs_peers_20d_pct'):+.1f}%)."
+                f"{med_str} (peer rank {rank_str}, alpha {alpha_str})."
             )
 
         if macro_fx_note:
@@ -1465,7 +1473,7 @@ class CompetitorBenchmarkAgent(BaseAgent):
         try:
             peer_data = await asyncio.wait_for(
                 get_sector_peers_telemetry(ctx.symbol, ctx.region, sector, industry),
-                timeout=6.0,
+                timeout=12.0,
             )
         except Exception:
             peer_data = {"available": False, "peers": []}

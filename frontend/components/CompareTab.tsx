@@ -172,15 +172,27 @@ export default function CompareTab({
   initialSymbol,
   watchlist,
   agentResult = null,
+  preloadedCompare = null,
   onSelectAndAnalyze,
 }: {
   uiMode?: UIMode;
   initialSymbol: string;
   watchlist: string[];
   agentResult?: MultiAgentAnalysisResponse | null;
+  preloadedCompare?: {
+    anchor: string;
+    symbols: string[];
+    data: CompareStocksResponse;
+  } | null;
   onSelectAndAnalyze: (symbol: string) => void;
 }) {
+  const matchesPreloaded =
+    preloadedCompare != null &&
+    preloadedCompare.anchor === initialSymbol.toUpperCase() &&
+    preloadedCompare.symbols.length >= 2;
+
   const defaultPair = (() => {
+    if (matchesPreloaded) return preloadedCompare.symbols;
     const base = [initialSymbol.toUpperCase()];
     for (const s of watchlist) {
       const up = s.toUpperCase();
@@ -194,7 +206,9 @@ export default function CompareTab({
   })();
 
   const [symbols, setSymbols] = useState<string[]>(defaultPair);
-  const [data, setData] = useState<CompareStocksResponse | null>(null);
+  const [data, setData] = useState<CompareStocksResponse | null>(
+    matchesPreloaded ? preloadedCompare.data : null,
+  );
   const [loading, setLoading] = useState(false);
   const [peersLoading, setPeersLoading] = useState(false);
   const [showMetricTable, setShowMetricTable] = useState(false);
@@ -245,8 +259,18 @@ export default function CompareTab({
     r.agent.toLowerCase().includes("competitor"),
   );
 
-  // Sync automatically whenever "Analyze with AI" completes with CompetitorBenchmarkAgent peers
+  // Sync immediately if page.tsx already preloaded competitor comparison alongside Analyze with AI
   useEffect(() => {
+    if (
+      preloadedCompare &&
+      preloadedCompare.anchor === initialSymbol.toUpperCase() &&
+      preloadedCompare.symbols.length >= 2
+    ) {
+      setSymbols(preloadedCompare.symbols);
+      setData(preloadedCompare.data);
+      setError(null);
+      return;
+    }
     if (!agentResult || !competitorReport) return;
     const rawPeers = (competitorReport.supporting_data as { peers?: { symbol?: string }[] } | undefined)?.peers;
     if (!Array.isArray(rawPeers) || rawPeers.length === 0) return;
@@ -259,9 +283,10 @@ export default function CompareTab({
       setSymbols(merged);
       void runCompare(merged);
     }
-  }, [agentResult?.run_id, agentResult, competitorReport, runCompare]);
+  }, [preloadedCompare, initialSymbol, agentResult?.run_id, agentResult, competitorReport, runCompare]);
 
   useEffect(() => {
+    if (matchesPreloaded) return;
     void runCompare(symbols);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

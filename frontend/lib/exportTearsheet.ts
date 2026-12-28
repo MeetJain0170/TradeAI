@@ -159,26 +159,28 @@ export function printInstitutionalTearsheet(
   <meta charset="utf-8" />
   <title>${esc(result.canonical_name)} (${esc(result.symbol)}) — TradeAI Tearsheet</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 28px 34px; line-height: 1.5; font-size: 12.5px; }
-    h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
-    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #334155; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; margin: 18px 0 8px; }
-    .meta { color: #475569; font-size: 12px; margin-top: 4px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0; }
-    .kpi { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; background: #f8fafc; }
-    .kpi .lbl { font-size: 10px; text-transform: uppercase; color: #64748b; font-weight: 700; }
-    .kpi .val { font-size: 15px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, monospace; }
-    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-    th { background: #f1f5f9; font-size: 10.5px; text-transform: uppercase; }
-    .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-    .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; break-inside: avoid; }
-    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-    .pill { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #e2e8f0; }
-    .sigs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-    .sigs span { font-size: 10px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; padding: 1px 5px; }
-    ul { margin: 4px 0; padding-left: 18px; }
-    .footer { margin-top: 22px; font-size: 10.5px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 8px; }
-    @media print { body { margin: 12mm; } }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 20px 28px; line-height: 1.42; font-size: 11.5px; }
+    h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #334155; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin: 12px 0 6px; break-after: avoid; }
+    .meta { color: #475569; font-size: 11px; margin-top: 3px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+    .kpi { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; background: #f8fafc; }
+    .kpi .lbl { font-size: 9.5px; text-transform: uppercase; color: #64748b; font-weight: 700; }
+    .kpi .val { font-size: 14px; font-weight: 700; margin-top: 2px; font-family: ui-monospace, monospace; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th, td { border: 1px solid #cbd5e1; padding: 5px 7px; text-align: left; }
+    th { background: #f1f5f9; font-size: 10px; text-transform: uppercase; }
+    .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 8px; break-inside: avoid; }
+    .card p { margin: 3px 0 0; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+    .pill { font-size: 9.5px; font-weight: 700; padding: 1.5px 5px; border-radius: 4px; background: #e2e8f0; }
+    .sigs { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+    .sigs span { font-size: 9.5px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; padding: 1px 4px; }
+    ul { margin: 4px 0; padding-left: 16px; }
+    li { margin-bottom: 2px; }
+    .footer { margin-top: 12px; font-size: 10px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 6px; break-inside: avoid; }
+    @media print { body { margin: 9mm 10mm; } }
   </style>
 </head>
 <body>
