@@ -559,6 +559,7 @@ export default function HomePage() {
                       onOpenBacktester={() => setActiveTab("backtest")}
                       onOpenNews={() => setActiveTab("evidence")}
                       onOpenChart={() => setActiveTab("chart")}
+                      onOpenCompare={() => setActiveTab("compare")}
                       onOpenPaperTrade={() => setActiveTab("trading")}
                     />
                   </PanelErrorBoundary>
@@ -617,6 +618,7 @@ export default function HomePage() {
                   uiMode={uiMode}
                   initialSymbol={selectedSymbol}
                   watchlist={watchlistSymbols}
+                  agentResult={agentResult}
                   onSelectAndAnalyze={(sym) => {
                     handleSelectSymbol(sym);
                     setActiveTab("decision");

@@ -6,6 +6,7 @@ import {
   fetchCompetitorPeers,
   type CompareStockItem,
   type CompareStocksResponse,
+  type MultiAgentAnalysisResponse,
 } from "@/lib/api";
 import StockSearch from "@/components/StockSearch";
 import type { UIMode } from "@/lib/uiMode";
@@ -170,11 +171,13 @@ export default function CompareTab({
   uiMode = "consumer",
   initialSymbol,
   watchlist,
+  agentResult = null,
   onSelectAndAnalyze,
 }: {
   uiMode?: UIMode;
   initialSymbol: string;
   watchlist: string[];
+  agentResult?: MultiAgentAnalysisResponse | null;
   onSelectAndAnalyze: (symbol: string) => void;
 }) {
   const defaultPair = (() => {
@@ -237,6 +240,26 @@ export default function CompareTab({
       setPeersLoading(false);
     }
   }, [symbols, initialSymbol, runCompare]);
+
+  const competitorReport = agentResult?.agent_reports?.find((r) =>
+    r.agent.toLowerCase().includes("competitor"),
+  );
+
+  // Sync automatically whenever "Analyze with AI" completes with CompetitorBenchmarkAgent peers
+  useEffect(() => {
+    if (!agentResult || !competitorReport) return;
+    const rawPeers = (competitorReport.supporting_data as { peers?: { symbol?: string }[] } | undefined)?.peers;
+    if (!Array.isArray(rawPeers) || rawPeers.length === 0) return;
+    const anchor = agentResult.symbol.toUpperCase();
+    const peerSyms = rawPeers
+      .map((p) => String(p?.symbol ?? "").trim().toUpperCase())
+      .filter((s) => s && s !== anchor);
+    const merged = Array.from(new Set([anchor, ...peerSyms])).slice(0, 10);
+    if (merged.length >= 2) {
+      setSymbols(merged);
+      void runCompare(merged);
+    }
+  }, [agentResult?.run_id, agentResult, competitorReport, runCompare]);
 
   useEffect(() => {
     void runCompare(symbols);
@@ -473,6 +496,33 @@ export default function CompareTab({
           <p className="mt-3 text-xs" style={{ color: "var(--negative-ink)" }}>
             {error}
           </p>
+        )}
+
+        {/* Linked CompetitorBenchmarkAgent Standing Banner (populated automatically by Analyze with AI) */}
+        {competitorReport && (
+          <div
+            className="tr-glass-tile mt-4 border-l-2 px-4 py-3"
+            style={{
+              borderLeftColor:
+                competitorReport.direction === "BULLISH"
+                  ? "var(--bullish)"
+                  : competitorReport.direction === "BEARISH"
+                    ? "var(--bearish)"
+                    : "var(--accent-primary)",
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                AI Competitor Standing · {agentResult?.symbol}
+              </span>
+              <span className="font-mono text-[11px] font-bold" style={{ color: "var(--text-secondary)" }}>
+                {competitorReport.direction} · {Math.round(competitorReport.confidence * 100)}%
+              </span>
+            </div>
+            <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+              {competitorReport.summary}
+            </p>
+          </div>
         )}
 
         {/* Comparison Table */}

@@ -231,6 +231,7 @@ export default function TradePlanCard({
   onOpenBacktester,
   onOpenNews,
   onOpenChart,
+  onOpenCompare,
   onOpenPaperTrade,
 }: {
   uiMode?: UIMode;
@@ -242,6 +243,7 @@ export default function TradePlanCard({
   onOpenBacktester?: () => void;
   onOpenNews?: () => void;
   onOpenChart?: () => void;
+  onOpenCompare?: () => void;
   onOpenPaperTrade?: () => void;
 }) {
   const [plan, setPlan] = useState<TradePlan | null>(externalPlan ?? null);
@@ -514,6 +516,11 @@ export default function TradePlanCard({
                 <span>{showDeepDetails ? "↑" : "↓"}</span>
               </button>
               <div className="flex flex-wrap gap-2">
+                {onOpenCompare && (
+                  <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
+                    Compare Peers →
+                  </button>
+                )}
                 {onOpenNews && (
                   <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
                     News →
@@ -673,12 +680,22 @@ export default function TradePlanCard({
                   7-Channel Research Summary
                 </h3>
                 <div className="flex flex-wrap gap-2">
+                  {onOpenCompare && (
+                    <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1 text-xs">
+                      Compare Competitors →
+                    </button>
+                  )}
                   {onOpenBacktester && (
                     <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-2.5 py-1 text-xs">
                       Strategy Tester →
                     </button>
                   )}
-                  {onOpenNews && (
+                  {onOpenCompare && (
+                  <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
+                    Compare Peers →
+                  </button>
+                )}
+                {onOpenNews && (
                     <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1 text-xs">
                       News &amp; Filings →
                     </button>
