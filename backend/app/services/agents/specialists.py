@@ -427,12 +427,32 @@ class FundamentalAnalysisAgent(BaseAgent):
                 ftags.append("fund_qoq_weak")
             fund_rules = retrieve_ta_playbook_rules(ftags, top_k=2)
 
+            # Specific, data-backed narrative instead of generic boilerplate
+            highlights: list[str] = []
+            if isinstance(rev_g, (int, float)):
+                highlights.append(
+                    f"{'strong' if rev_g >= 0.15 else 'steady' if rev_g >= 0.05 else 'sluggish'} revenue growth ({rev_g * 100:+.1f}%)"
+                )
+            if isinstance(op_m, (int, float)):
+                highlights.append(
+                    f"{'healthy' if op_m >= 0.15 else 'moderate' if op_m >= 0.08 else 'thin'} operating margins ({op_m * 100:.1f}%)"
+                )
+            if isinstance(roe, (int, float)):
+                highlights.append(
+                    f"{'high' if roe >= 0.18 else 'moderate' if roe >= 0.10 else 'modest'} ROE ({roe * 100:.1f}%)"
+                )
+            if isinstance(dte, (int, float)) and dte > 1.2:
+                highlights.append(f"elevated leverage ({dte:.2f}x D/E)")
+            elif isinstance(dte, (int, float)) and dte <= 0.35:
+                highlights.append("low-debt balance sheet")
+
+            detail_phrase = ", ".join(highlights[:3]) if highlights else "mixed financial metrics"
             return AgentReport(
                 agent=self.name,
                 role=self.role,
                 summary=(
-                    f"Fundamental profile is {direction.lower()} (score {score:+.2f}) combining "
-                    f"growth, profitability, cash-flow quality, and {val_note}."
+                    f"{ctx.canonical_name} shows {detail_phrase}, with {val_note} "
+                    f"({direction.lower()} fundamental score {score:+.2f})."
                 ),
                 direction=direction,
                 confidence=conf,
@@ -491,11 +511,47 @@ class NewsAnalysisAgent(BaseAgent):
         neu_n = 0
         catalysts: list[str] = []
         distinct_sources: set[str] = set()
+        _POS_CATALYST_TERMS = (
+            "bagging",
+            "receiving of orders",
+            "order win",
+            "contract award",
+            "new contract",
+            "order book",
+            "credit rating upgrade",
+            "rating upgraded",
+            "dividend",
+            "buyback",
+            "bonus issue",
+            "capacity expansion",
+            "beats estimates",
+            "guidance raised",
+            "record revenue",
+            "record profit",
+        )
+        _NEG_CATALYST_TERMS = (
+            "rating downgrade",
+            "downgraded",
+            "auditor resignation",
+            "default",
+            "penalty",
+            "subpoena",
+            "misses estimates",
+            "guidance cut",
+            "profit warning",
+            "fraud",
+            "insolvency",
+        )
         for item in ctx.evidence:
             text = f"{item.title}. {item.content[:500]}"
+            low_text = text.lower()
             sc = score_text(text)
+            if any(term in low_text for term in _POS_CATALYST_TERMS):
+                sc = max(sc + 0.35, 0.32)
+            if any(term in low_text for term in _NEG_CATALYST_TERMS):
+                sc = min(sc - 0.35, -0.32)
             ev_kind = _event_type(text)
-            mat = "high" if ev_kind in {"credit_rating", "regulatory", "legal", "earnings"} else "normal"
+            mat = "high" if ev_kind in {"credit_rating", "regulatory", "legal", "earnings", "order_contract"} else "normal"
             lbl = classify(sc, materiality=mat)
             # Weight recent (<7d) & Tier-1/primary sources higher
             recency_w = 1.0
@@ -1391,4 +1447,76 @@ class BacktestValidationAgent(BaseAgent):
             signals=signals,
             risks=risks,
             supporting_data=res,
+        )
+
+
+class CompetitorBenchmarkAgent(BaseAgent):
+    """Dedicated Competitor Standing Agent benchmarking the stock against its live industry peers."""
+
+    name = "CompetitorBenchmarkAgent"
+    role = "Competitor standing & peer relative-strength benchmark"
+
+    async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
+        from app.services.intelligence.sector_peers import get_sector_peers_telemetry
+
+        fund = ctx.fundamentals or {}
+        sector = str(fund.get("sector") or "Equities")
+        industry = str(fund.get("industry") or "")
+        try:
+            peer_data = await asyncio.wait_for(
+                get_sector_peers_telemetry(ctx.symbol, ctx.region, sector, industry),
+                timeout=6.0,
+            )
+        except Exception:
+            peer_data = {"available": False, "peers": []}
+
+        if not peer_data.get("available"):
+            return AgentReport(
+                agent=self.name,
+                role=self.role,
+                summary=f"Direct competitor peer data is currently limited for {ctx.canonical_name} ({sector}).",
+                direction="NEUTRAL",
+                confidence=0.35,
+                limitations=["peer_cohort_unavailable"],
+            )
+
+        alpha_20 = peer_data.get("alpha_vs_peers_20d_pct")
+        alpha_60 = peer_data.get("alpha_vs_peers_60d_pct")
+        peer_rank = peer_data.get("peer_rank_20d")
+        peer_cnt = int(peer_data.get("peer_count") or 0)
+        top_peer = peer_data.get("top_peer")
+        pct_20 = peer_data.get("industry_percentile_20d")
+
+        ref_alpha = float(alpha_60) if isinstance(alpha_60, (int, float)) else (float(alpha_20) if isinstance(alpha_20, (int, float)) else 0.0)
+        if ref_alpha >= 4.0:
+            direction = "BULLISH"
+            stance_word = "outperforming"
+        elif ref_alpha <= -4.0:
+            direction = "BEARISH"
+            stance_word = "lagging behind"
+        else:
+            direction = "NEUTRAL"
+            stance_word = "tracking in line with"
+
+        conf = round(min(0.86, max(0.48, 0.52 + abs(ref_alpha) * 0.015)), 3)
+        rank_phrase = f" (ranked {peer_rank}" + (f", {pct_20:.0f}th percentile" if isinstance(pct_20, (int, float)) else "") + ")" if peer_rank else ""
+        leader_phrase = f" Top rival in this group is {top_peer}." if top_peer and top_peer != ctx.symbol else ""
+        signals = [
+            f"Peer Rank: {peer_rank or 'N/A'} ({peer_cnt} rivals)",
+            f"Alpha vs Peers (20D): {float(alpha_20):+.1f}%" if isinstance(alpha_20, (int, float)) else "Alpha vs Peers: N/A",
+        ]
+        if top_peer:
+            signals.append(f"Top Competitor: {top_peer}")
+
+        return AgentReport(
+            agent=self.name,
+            role=self.role,
+            summary=(
+                f"{ctx.canonical_name} is {stance_word} its {sector} competitors by {ref_alpha:+.1f}% "
+                f"across {peer_cnt} peers{rank_phrase}.{leader_phrase}"
+            ),
+            direction=direction,
+            confidence=conf,
+            signals=signals,
+            supporting_data=peer_data,
         )

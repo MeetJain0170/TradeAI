@@ -30,6 +30,7 @@ from app.services.agents.base import AgentExecutionContext
 from app.services.agents.specialists import (
     BacktestValidationAgent,
     ChartPatternAgent,
+    CompetitorBenchmarkAgent,
     CoordinatorAgent,
     ForecastAgent,
     FundamentalAnalysisAgent,
@@ -138,6 +139,7 @@ class MultiAgentGraphRunner:
             FundamentalAnalysisAgent(),
             NewsAnalysisAgent(),
             MacroAnalysisAgent(),
+            CompetitorBenchmarkAgent(),
             BacktestValidationAgent(),
         ]
         self._risk_manager = RiskManagerAgent()
@@ -242,6 +244,22 @@ class MultiAgentGraphRunner:
                 market_snapshot=ctx.market_snapshot,
                 signal_result=state.get("signal_result"),
             )
+            # Blind-Data BUY Gate: never approve BUY when both Forecast & Backtest are UNAVAILABLE
+            rep_by_name = {r.agent: r for r in specialist_reports}
+            fc_unavail = (rep_by_name.get("ForecastAgent") is not None and rep_by_name["ForecastAgent"].direction == "UNAVAILABLE")
+            bt_unavail = (rep_by_name.get("BacktestValidationAgent") is not None and rep_by_name["BacktestValidationAgent"].direction == "UNAVAILABLE")
+            no_price_levels = not (ctx.market_snapshot.get("support") or ctx.market_snapshot.get("resistance"))
+            if decision.action == "BUY" and ((fc_unavail and bt_unavail) or no_price_levels):
+                decision = decision.model_copy(
+                    update={
+                        "action": "HOLD",
+                        "confidence": min(decision.confidence, 0.50),
+                        "reasons": [
+                            *list(decision.reasons or []),
+                            "Downgraded BUY -> HOLD: price-action/backtest confirmation unavailable.",
+                        ],
+                    }
+                )
             risk_validation = self._risk_engine.validate(
                 decision=decision,
                 market_snapshot=ctx.market_snapshot,
@@ -305,9 +323,8 @@ class MultiAgentGraphRunner:
                 except Exception:
                     bars = []
 
-            if len(bars) < 20:
-                # Resilient direct Yahoo Finance fallback so Technical/Chart/Forecast/Backtest
-                # agents never come back UNAVAILABLE due to a transient DB or session error.
+            if len(bars) < 80:
+                # Resilient direct Yahoo Finance fallback with all required OHLCVBar fields
                 try:
                     from external.yahoo_finance.client import YahooFinanceClient
 
@@ -325,9 +342,46 @@ class MultiAgentGraphRunner:
                                 low=rb["low"],
                                 close=rb["close"],
                                 volume=rb["volume"],
+                                interval="1d",
+                                provider="yahoo",
+                                provider_symbol=symbol,
                             )
                             for rb in raw_bars
                         ]
+                except Exception:
+                    pass
+
+            if len(bars) < 80:
+                # Secondary direct yfinance DataFrame backup so Technical/Forecast/Backtest never run blind
+                try:
+                    import yfinance as yf
+
+                    from app.domain.schemas.market_data import OHLCVBar
+
+                    def _direct_yf() -> list[OHLCVBar]:
+                        df = yf.Ticker(symbol).history(period="2y", interval="1d", auto_adjust=True)
+                        if df is None or df.empty:
+                            return []
+                        out_b: list[OHLCVBar] = []
+                        for ts, row in df.iterrows():
+                            out_b.append(
+                                OHLCVBar(
+                                    timestamp=ts.to_pydatetime() if hasattr(ts, "to_pydatetime") else ts,
+                                    open=float(row["Open"]),
+                                    high=float(row["High"]),
+                                    low=float(row["Low"]),
+                                    close=float(row["Close"]),
+                                    volume=int(max(0, float(row.get("Volume") or 0))),
+                                    interval="1d",
+                                    provider="yfinance_direct",
+                                    provider_symbol=symbol,
+                                )
+                            )
+                        return out_b
+
+                    direct_bars = await asyncio.to_thread(_direct_yf)
+                    if len(direct_bars) > len(bars):
+                        bars = direct_bars
                 except Exception:
                     pass
 
@@ -435,29 +489,58 @@ class MultiAgentGraphRunner:
                 except Exception:
                     pass
             query = f"{identity.canonical_name} ({symbol}) {question}"
-            resp = await rag.search(
-                RAGSearchRequest(
-                    query=query,
-                    symbol=symbol,
-                    region=identity.region,
-                    top_k=12,
-                    top_n=8,
-                    horizon=horizon,
-                    rerank=False,
+            # Fast <350ms Qdrant point-count pre-check to skip 5-7s cold misses on unindexed stocks
+            qdrant_has_symbol = True
+            try:
+                import httpx as _httpx
+                from config.settings import get_settings as _get_settings
+
+                _s = _get_settings()
+                async with _httpx.AsyncClient(timeout=0.4) as _qc:
+                    _cr = await _qc.post(
+                        f"{_s.VECTOR_DB_URL.rstrip('/')}/collections/{_s.RAG_COLLECTION}/points/count",
+                        json={
+                            "filter": {
+                                "must": [{"key": "symbol", "match": {"value": symbol}}]
+                            },
+                            "exact": False,
+                        },
+                    )
+                    if _cr.status_code == 200:
+                        qdrant_has_symbol = int((_cr.json().get("result") or {}).get("count") or 0) > 0
+            except Exception:
+                qdrant_has_symbol = True
+
+            if qdrant_has_symbol:
+                resp = await rag.search(
+                    RAGSearchRequest(
+                        query=query,
+                        symbol=symbol,
+                        region=identity.region,
+                        top_k=12,
+                        top_n=8,
+                        horizon=horizon,
+                        rerank=False,
+                    )
                 )
-            )
+                qdrant_evidence = list(resp.evidence)
+                qdrant_detail = f"Retrieved {len(qdrant_evidence)} candidate chunks"
+            else:
+                qdrant_evidence = []
+                qdrant_detail = "Cold symbol (0 indexed) — skipped straight to live feeds"
+
             trace_stages.append(
                 RAGPipelineStage(
                     stage="Qdrant Hybrid Search",
-                    status="DONE" if resp.evidence else "EMPTY",
-                    count=len(resp.evidence),
-                    detail=f"Retrieved {len(resp.evidence)} candidate chunks",
+                    status="DONE" if qdrant_evidence else "SKIPPED",
+                    count=len(qdrant_evidence),
+                    detail=qdrant_detail,
                     latency_ms=round((time.perf_counter() - t_qdrant) * 1000, 1),
                 )
             )
             qualified: list[Evidence] = []
             rej: dict[str, int] = {}
-            for item in resp.evidence:
+            for item in qdrant_evidence:
                 rel = enrich_evidence_metadata(item, identity)
                 if rel.is_directory_or_list or rel.rejection_reason == "non_financial_product_document":
                     k = CandidateDisposition.REJECTED_WRONG_DOCUMENT_TYPE.value

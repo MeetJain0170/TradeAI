@@ -9,7 +9,6 @@ from fastapi import APIRouter, Query
 from app.api.dependencies import AutomationOrActiveUserDep
 from app.api.envelope import SuccessResponse, success_response
 from app.services.intelligence.scanner import (
-    check_watchlist_alerts,
     compare_symbols,
     get_market_regime,
     scan_custom_symbols,
@@ -54,10 +53,34 @@ async def compare_equities(
     payload: dict[str, Any],
     _user: AutomationOrActiveUserDep,
 ) -> SuccessResponse[dict[str, Any]]:
-    """Compare 2-4 global stocks side-by-side across technicals, fundamentals, and valuation."""
+    """Compare 2-10 global stocks side-by-side with Competitor Standing Agent verdicts."""
     raw = payload.get("symbols") or []
     symbols = [str(s) for s in raw if s]
     return success_response(await compare_symbols(symbols))
+
+
+@router.get("/peers/{symbol}", response_model=SuccessResponse[dict[str, Any]])
+async def get_competitor_peers(
+    symbol: str,
+    _user: AutomationOrActiveUserDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Return top industry competitors for a stock (powers 1-click Compare with Competitors)."""
+    from app.services.intelligence.sector_peers import get_sector_peers_telemetry
+    from app.services.research.fundamentals import YahooFundamentalsProvider
+
+    sym = symbol.strip().upper()
+    reg = "IN" if sym.endswith((".NS", ".BO")) else "US"
+    sector = "Equities"
+    industry = ""
+    try:
+        fund = await YahooFundamentalsProvider().get(sym)
+        if fund:
+            sector = fund.sector or sector
+            industry = fund.industry or ""
+    except Exception:
+        pass
+    data = await get_sector_peers_telemetry(sym, reg, sector, industry)
+    return success_response(data)
 
 
 @router.post("/alerts", response_model=SuccessResponse[dict[str, Any]])

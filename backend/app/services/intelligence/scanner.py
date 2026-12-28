@@ -617,13 +617,13 @@ async def scan_custom_symbols(symbols: list[str]) -> dict[str, Any]:
 
 
 async def compare_symbols(symbols: list[str]) -> dict[str, Any]:
-    """Compare 2-5 global equities side by side across technicals, fundamentals, and relative strength."""
+    """Compare 2-10 global equities side by side with Competitor Standing Agent verdicts."""
     from app.services.decision.horizons import currency_symbol_for
     from app.services.research.fundamentals import YahooFundamentalsProvider
 
-    clean = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))[:5]
+    clean = list(dict.fromkeys(s.strip().upper() for s in symbols if s and s.strip()))[:10]
     if not clean:
-        return {"items": [], "winners": {}, "generated_at": datetime.now(UTC).isoformat()}
+        return {"items": [], "winners": {}, "competitor_standing": None, "generated_at": datetime.now(UTC).isoformat()}
 
     cache_key = tuple(clean)
     now = time.monotonic()
@@ -738,9 +738,68 @@ async def compare_symbols(symbols: list[str]) -> dict[str, Any]:
         "profitability": _best("roe_pct"),
         "value": _best("pe", lower_is_better=True),
     }
+    # Competitor Standing Agent summary for 2-10 stocks
+    ranked = sorted(items, key=lambda x: float(x.get("composite_score") or 0.0), reverse=True)
+    competitor_standing: dict[str, Any] | None = None
+    if len(ranked) >= 2:
+        top = ranked[0]
+        runner = ranked[1]
+        gap = round(float(top["composite_score"]) - float(runner["composite_score"]), 1)
+        near_tie = gap <= 4.0
+        peer_notes: list[dict[str, Any]] = []
+        for idx, it in enumerate(ranked, start=1):
+            strengths: list[str] = []
+            weaknesses: list[str] = []
+            if isinstance(it.get("ret_60d_pct"), (int, float)):
+                if it["ret_60d_pct"] >= 5:
+                    strengths.append(f"+{it['ret_60d_pct']:.1f}% 60D trend")
+                elif it["ret_60d_pct"] <= -3:
+                    weaknesses.append(f"{it['ret_60d_pct']:.1f}% 60D pullback")
+            if isinstance(it.get("roe_pct"), (int, float)):
+                if it["roe_pct"] >= 15:
+                    strengths.append(f"{it['roe_pct']:.1f}% ROE")
+                elif it["roe_pct"] < 8:
+                    weaknesses.append(f"low {it['roe_pct']:.1f}% ROE")
+            if isinstance(it.get("revenue_growth_pct"), (int, float)):
+                if it["revenue_growth_pct"] >= 12:
+                    strengths.append(f"+{it['revenue_growth_pct']:.1f}% sales growth")
+                elif it["revenue_growth_pct"] < 3:
+                    weaknesses.append(f"slow {it['revenue_growth_pct']:.1f}% sales growth")
+            if isinstance(it.get("pe"), (int, float)) and it["pe"] > 0:
+                if it["pe"] <= 22:
+                    strengths.append(f"reasonable {it['pe']:.1f}x P/E")
+                elif it["pe"] >= 45:
+                    weaknesses.append(f"rich {it['pe']:.1f}x P/E")
+            peer_notes.append(
+                {
+                    "rank": idx,
+                    "symbol": it["symbol"],
+                    "name": it["name"],
+                    "score": it["composite_score"],
+                    "grade": it["grade"],
+                    "gap_from_leader": round(float(top["composite_score"]) - float(it["composite_score"]), 1),
+                    "strengths": strengths[:3],
+                    "weaknesses": weaknesses[:2],
+                }
+            )
+        competitor_standing = {
+            "compared_count": len(ranked),
+            "winner_symbol": top["symbol"],
+            "runner_up_symbol": runner["symbol"],
+            "score_gap": gap,
+            "near_tie": near_tie,
+            "verdict": (
+                f"{top['symbol']} and {runner['symbol']} are nearly tied ({top['composite_score']} vs {runner['composite_score']}/100 across {len(ranked)} peers)."
+                if near_tie
+                else f"{top['symbol']} stands #1 out of {len(ranked)} competitors ({top['composite_score']}/100, Grade {top['grade']}), leading {runner['symbol']} by {gap} pts."
+            ),
+            "rankings": peer_notes,
+        }
+
     payload = {
         "items": items,
         "winners": winners,
+        "competitor_standing": competitor_standing,
         "generated_at": datetime.now(UTC).isoformat(),
     }
     _COMPARE_CACHE[cache_key] = (time.monotonic(), payload)
