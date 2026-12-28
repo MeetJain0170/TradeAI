@@ -69,14 +69,79 @@ _MARKET_REPORT_SPAM_TERMS = (
     "business wire market report",
 )
 
+_ROUTINE_COMPLIANCE_NOISE_TERMS = (
+    "general updates",
+    "scrutinizers report",
+    "scrutinizer report",
+    "srutinizers report",
+    "intimation of board meeting",
+    "closure of trading window",
+    "trading window closure",
+    "loss of share certificate",
+    "duplicate share certificate",
+    "newspaper publication",
+    "newspaper advertisement",
+    "copy of newspaper",
+    "postal ballot notice",
+    "reconciliation of share capital",
+    "certificate under regulation 74",
+    "voting results",
+)
+
+_STRATEGIC_GROWTH_TERMS = (
+    "acquisition",
+    "controlling stake",
+    "bagging",
+    "receiving of orders",
+    "order win",
+    "contract award",
+    "order book",
+    "capex",
+    "capacity expansion",
+    "new plant",
+    "commissioning",
+    "joint venture",
+    "strategic partnership",
+    "expansion plan",
+    "guidance",
+    "turnaround",
+    "new product",
+    "export order",
+    "revenue growth",
+    "margin expansion",
+    "quarterly results",
+    "financial results",
+    "earnings",
+    "credit rating",
+    "buyback",
+    "dividend",
+    "demerger",
+    "merger",
+)
+
+
+def classify_strategic_tier(item: Any) -> str:
+    """Classify an article/filing as STRATEGIC_HIGH, MARKET_SIGNAL, or ROUTINE_NOISE."""
+    title = str(getattr(item, "title", "") or "")
+    content = str(getattr(item, "content", "") or "")
+    lowered = f"{title} {content[:1500]}".lower()
+    has_strategic = any(term in lowered for term in _STRATEGIC_GROWTH_TERMS)
+    has_routine = any(term in lowered for term in _ROUTINE_COMPLIANCE_NOISE_TERMS)
+    if has_strategic:
+        return "STRATEGIC_HIGH"
+    if has_routine:
+        return "ROUTINE_NOISE"
+    return "MARKET_SIGNAL"
+
 
 def classify_evidence_role(item: Any) -> str:
     """Classify an eligible item as ``DECISION`` or ``CONTEXT``.
 
     Background company profiles (Tier-4 / Wikipedia), paid market-research
-    press-release spam (GlobeNewswire / ResearchAndMarkets), and non-material
-    lifestyle or religious/CSR articles are kept as context rather than primary
-    decision evidence.
+    press-release spam (GlobeNewswire / ResearchAndMarkets), routine exchange
+    compliance boilerplate (General Updates, Trading Window, Scrutinizer
+    reports), and non-material lifestyle articles are kept as context rather
+    than primary decision evidence.
     """
     doc_type = str(getattr(item, "document_type", "") or "").upper()
     source = str(getattr(item, "source", "") or "").lower()
@@ -89,6 +154,8 @@ def classify_evidence_role(item: Any) -> str:
     content = str(getattr(item, "content", "") or "")
     lowered = f"{title} {content[:2000]}".lower()
     if any(term in lowered for term in _MARKET_REPORT_SPAM_TERMS):
+        return "CONTEXT"
+    if classify_strategic_tier(item) == "ROUTINE_NOISE":
         return "CONTEXT"
     if any(term in lowered for term in _LIFESTYLE_OR_CSR_TERMS) and not any(
         term in lowered for term in _FINANCIAL_MATERIALITY_TERMS
@@ -400,6 +467,14 @@ def select_evidence(
     selected: list[Any] = []
     per_source: dict[str, int] = {}
     per_event: dict[str, int] = {}
+    # Source-diversity guard: when multiple independent publishers exist, prevent
+    # any single feed (e.g. NSE India alone) from monopolizing >45% of evidence.
+    distinct_available_sources = len({_source_key(item) for item in ordered})
+    effective_source_cap = (
+        min(policy.max_per_source, max(4, int(len(ordered) * 0.45)))
+        if distinct_available_sources >= 3
+        else policy.max_per_source
+    )
     for item in ordered:
         if len(selected) >= policy.max_selected:
             reasons["selection_limit_reached"] = reasons.get(
@@ -422,7 +497,7 @@ def select_evidence(
             continue
         source = _source_key(item)
         event = _event_key(item)
-        if per_source.get(source, 0) >= policy.max_per_source:
+        if per_source.get(source, 0) >= effective_source_cap:
             reasons["source_cap"] = reasons.get("source_cap", 0) + 1
             accounting.record(CandidateDisposition.REJECTED_DUPLICATE, "source_cap")
             continue

@@ -30,8 +30,11 @@ const CHANNEL_LABELS: Record<string, string> = {
 };
 
 function channelLabel(agentName: string): string {
-  const key = agentName.replace(/(Agent|Analysis|Validation)$/i, "").toLowerCase();
-  return CHANNEL_LABELS[key] ?? agentName;
+  const key = agentName
+    .replace(/Agent$/i, "")
+    .replace(/(Analysis|Validation|Benchmark)$/i, "")
+    .toLowerCase();
+  return CHANNEL_LABELS[key] ?? agentName.replace(/Agent$/i, "");
 }
 
 const HORIZON_TABS: { key: TradeHorizon; label: string }[] = [
@@ -672,12 +675,17 @@ export default function TradePlanCard({
             </div>
           )}
 
-          {/* 7-Channel Research Pointers (appears after Analyze with AI completes) */}
-          {agentResult && agentResult.agent_reports.length > 0 && (
-            <div className="border-t pt-5 space-y-3" style={{ borderColor: "var(--glass-border)" }}>
+          {/* Multi-Channel Research Pointers (appears after Analyze with AI completes) */}
+          {agentResult && agentResult.agent_reports.length > 0 && (() => {
+            const visibleReports = agentResult.agent_reports.filter(
+              (r) => !r.agent.toLowerCase().includes("marketdata"),
+            );
+            const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 8);
+            return (
+            <div className="border-t pt-5 space-y-3.5" style={{ borderColor: "var(--glass-border)" }}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                  7-Channel Research Summary
+                  {visibleReports.length}-Channel Research Summary
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {onOpenCompare && (
@@ -690,12 +698,7 @@ export default function TradePlanCard({
                       Strategy Tester →
                     </button>
                   )}
-                  {onOpenCompare && (
-                  <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
-                    Compare Peers →
-                  </button>
-                )}
-                {onOpenNews && (
+                  {onOpenNews && (
                     <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1 text-xs">
                       News &amp; Filings →
                     </button>
@@ -707,63 +710,56 @@ export default function TradePlanCard({
                   )}
                 </div>
               </div>
-              {(() => {
-                const visibleReports = agentResult.agent_reports.filter(
-                  (r) => !r.agent.toLowerCase().includes("marketdata"),
-                );
-                const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 7);
-                return (
-                  <>
-                    <ul className="space-y-2 text-[13px] leading-relaxed">
-                      {shown.map((rep) => {
-                        const dir = rep.direction.toUpperCase();
-                        const pillBg =
-                          dir === "BULLISH"
-                            ? "var(--positive-soft)"
-                            : dir === "BEARISH"
-                              ? "var(--negative-soft)"
-                              : "var(--glass-tile)";
-                        const pillFg =
-                          dir === "BULLISH"
-                            ? "var(--positive-ink)"
-                            : dir === "BEARISH"
-                              ? "var(--negative-ink)"
-                              : "var(--text-secondary)";
-                        return (
-                          <li key={rep.agent} className="tr-glass-tile flex items-start gap-2.5 px-3.5 py-2.5">
-                            <span
-                              className="mt-0.5 shrink-0 rounded px-2 py-0.5 font-mono text-[10px] font-bold"
-                              style={{ backgroundColor: pillBg, color: pillFg }}
-                            >
-                              {dir}
-                            </span>
-                            <div>
-                              <strong style={{ color: "var(--text-primary)" }}>
-                                {channelLabel(rep.agent)}
-                              </strong>
-                              <span style={{ color: "var(--text-secondary)" }}> — {rep.summary}</span>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    {visibleReports.length > 7 && (
-                      <button
-                        type="button"
-                        onClick={() => setExpandAllChannels((v) => !v)}
-                        className="text-xs font-semibold underline decoration-dotted"
-                        style={{ color: "var(--accent-primary)" }}
-                      >
-                        {expandAllChannels
-                          ? "Collapse extra channels"
-                          : `Show all ${visibleReports.length} research channels`}
-                      </button>
-                    )}
-                  </>
-                );
-              })()}
+              <ul className="space-y-2.5">
+                {shown.map((rep) => {
+                  const dir = rep.direction.toUpperCase();
+                  const pillBg =
+                    dir === "BULLISH"
+                      ? "var(--positive-soft)"
+                      : dir === "BEARISH"
+                        ? "var(--negative-soft)"
+                        : "var(--glass-tile)";
+                  const pillFg =
+                    dir === "BULLISH"
+                      ? "var(--positive-ink)"
+                      : dir === "BEARISH"
+                        ? "var(--negative-ink)"
+                        : "var(--text-secondary)";
+                  return (
+                    <li key={rep.agent} className="tr-glass-tile px-4 py-3 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {channelLabel(rep.agent)}
+                        </strong>
+                        <span
+                          className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                          style={{ backgroundColor: pillBg, color: pillFg }}
+                        >
+                          {dir}
+                        </span>
+                      </div>
+                      <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                        {rep.summary}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+              {visibleReports.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandAllChannels((v) => !v)}
+                  className="text-xs font-semibold underline decoration-dotted"
+                  style={{ color: "var(--accent-primary)" }}
+                >
+                  {expandAllChannels
+                    ? "Collapse extra channels"
+                    : `Show all ${visibleReports.length} research channels`}
+                </button>
+              )}
             </div>
-          )}
+            );
+          })()}
           </div>
           )}
 

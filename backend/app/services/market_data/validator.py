@@ -4,6 +4,7 @@ persisting.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import InvalidOperation
 
@@ -15,6 +16,31 @@ class MarketDataValidator:
     """Pure validator methods enforcing integrity of OHLCV market candles."""
 
     FUTURE_TOLERANCE_SECONDS = 60
+
+    @classmethod
+    def sanitize_bar(cls, bar: RawOHLCV) -> RawOHLCV:
+        """Repair minor vendor OHLC envelope drift (e.g., Yahoo adjusted open/close
+        slightly outside [low, high]) while preserving strict checks on corrupt bars.
+        """
+        o, h, l, c = bar.open, bar.high, bar.low, bar.close
+        if o <= 0 or h <= 0 or l <= 0 or c <= 0:
+            return bar
+        # Swap inverted high/low only if drift is minor (<5%); otherwise let validate_bar reject
+        if h < l:
+            if (l - h) / l <= type(l)("0.05"):
+                h, l = l, h
+            else:
+                return bar
+        new_high = max(h, o, c)
+        new_low = min(l, o, c)
+        # Guard against extreme corruption (>25% single-bar envelope jump)
+        if new_high > h and (new_high - h) / h > type(h)("0.25"):
+            return bar
+        if new_low < l and (l - new_low) / l > type(l)("0.25"):
+            return bar
+        if new_high == bar.high and new_low == bar.low:
+            return bar
+        return replace(bar, high=new_high, low=new_low)
 
     @classmethod
     def validate_bar(cls, bar: RawOHLCV) -> None:
@@ -140,8 +166,13 @@ class MarketDataValidator:
         seen_keys: set[tuple[str, datetime, str]] = set()
         validated: list[RawOHLCV] = []
 
-        for b in bars:
-            cls.validate_bar(b)
+        for raw_b in bars:
+            b = cls.sanitize_bar(raw_b)
+            try:
+                cls.validate_bar(b)
+            except ValidationError:
+                # Skip isolated malformed vendor candles instead of crashing the whole chart
+                continue
 
             b_dt = (
                 b.timestamp.astimezone(UTC)
@@ -151,18 +182,7 @@ class MarketDataValidator:
             key = (b.symbol.upper(), b_dt, b.interval)
 
             if key in seen_keys:
-                raise ValidationError(
-                    (
-                        f"Duplicate candle detected in batch for {b.symbol} "
-                        f"at {b_dt.isoformat()} ({b.interval})."
-                    ),
-                    details={
-                        "symbol": b.symbol,
-                        "timestamp": b_dt.isoformat(),
-                        "interval": b.interval,
-                        "rule": "no_duplicate_batch_keys",
-                    },
-                )
+                continue
             seen_keys.add(key)
             validated.append(b)
 

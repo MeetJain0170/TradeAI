@@ -23,8 +23,10 @@ const CONSUMER_AGENT_TITLES: Record<string, string> = {
 };
 
 function formatAgentTitle(rawAgent: string, uiMode: UIMode): string {
-  const base = rawAgent.replace(/(Agent|Analysis|Validation)$/i, "");
-  if (uiMode === "dev") return base;
+  const base = rawAgent
+    .replace(/Agent$/i, "")
+    .replace(/(Analysis|Validation|Benchmark)$/i, "");
+  if (uiMode === "dev") return rawAgent.replace(/Agent$/i, "");
   return CONSUMER_AGENT_TITLES[base.toLowerCase()] ?? base;
 }
 

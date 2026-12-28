@@ -23,6 +23,40 @@ function formatShortDate(raw?: string | null): string {
   });
 }
 
+function classifyArticleTag(item: RAGEvidence): {
+  label: string;
+  tier: "strategic" | "market" | "routine";
+} {
+  const text = `${item.title || ""} ${(item.content || "").slice(0, 600)}`.toLowerCase();
+  if (/(acquisition|controlling stake|merger|demerger|joint venture)/i.test(text)) {
+    return { label: "Strategic · M&A", tier: "strategic" };
+  }
+  if (/(bagging|receiving of orders|order win|contract award|order book|export order)/i.test(text)) {
+    return { label: "Strategic · Order Win", tier: "strategic" };
+  }
+  if (/(capex|capacity expansion|new plant|commissioning|expansion plan|guidance|turnaround|new product)/i.test(text)) {
+    return { label: "Strategic · Expansion", tier: "strategic" };
+  }
+  if (/(financial results|quarterly results|income statement|earnings|revenue growth|margin expansion|dividend|buyback)/i.test(text)) {
+    return { label: "Financials & Earnings", tier: "strategic" };
+  }
+  if (/(general updates|scrutinizer|srutinizer|trading window|shareholders meeting|voting results|newspaper publication|loss of share certificate|postal ballot|intimation of board meeting)/i.test(text)) {
+    return { label: "Routine Notice", tier: "routine" };
+  }
+  return { label: "Market Coverage", tier: "market" };
+}
+
+function timeHorizonTag(raw?: string | null): string {
+  if (!raw) return "Recent";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return "Recent";
+  const ageDays = Math.max(0, (Date.now() - parsed.getTime()) / 86_400_000);
+  if (ageDays <= 35) return "This Month";
+  if (ageDays <= 180) return "1–6M Ago";
+  if (ageDays <= 380) return "6–12M Ago";
+  return "1Y+ Archive";
+}
+
 function shortSnippet(content: string, title: string): string {
   let clean = content.replace(/\s+/g, " ").trim();
   const stripLeadingTitle = (text: string) => {
@@ -60,6 +94,7 @@ export default function EvidenceNewsTab({
   onRunDeepAnalysis: () => void;
 }) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [showRoutineNotices, setShowRoutineNotices] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [copilotQ, setCopilotQ] = useState("");
@@ -436,85 +471,131 @@ export default function EvidenceNewsTab({
               <p className="py-4 text-sm" style={{ color: "var(--caution-ink)" }}>
                 No verified news or filings matched {symbol} yet. Upload an Annual Report PDF above or re-run analysis.
               </p>
-            ) : (
-              <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-                {evidence.map((item, idx) => {
-                  const isBareHomepage = (raw?: string | null) => {
-                    if (!raw) return true;
-                    try {
-                      const u = new URL(raw);
-                      return u.pathname.replace(/\/+$/, "") === "" && !u.search;
-                    } catch {
-                      return false;
-                    }
-                  };
-                  const url = !isBareHomepage(item.canonical_url)
-                    ? item.canonical_url
-                    : item.source_url || item.canonical_url;
-                  const excerpt = shortSnippet(item.content || "", item.title || "");
-                  return (
-                    <article
-                      key={`${item.document_id}-${idx}`}
-                      className="py-4"
-                      style={{ borderColor: "var(--border-subtle)" }}
+            ) : (() => {
+              const tagged = evidence.map((item) => ({ item, tag: classifyArticleTag(item) }));
+              const mainItems = tagged.filter((x) => x.tag.tier !== "routine");
+              const routineItems = tagged.filter((x) => x.tag.tier === "routine");
+              const displayList = mainItems.length > 0 ? mainItems : tagged;
+              const renderArticle = ({ item, tag }: { item: RAGEvidence; tag: { label: string; tier: "strategic" | "market" | "routine" } }, idx: number) => {
+                const isBareHomepage = (raw?: string | null) => {
+                  if (!raw) return true;
+                  try {
+                    const u = new URL(raw);
+                    return u.pathname.replace(/\/+$/, "") === "" && !u.search;
+                  } catch {
+                    return false;
+                  }
+                };
+                const url = !isBareHomepage(item.canonical_url)
+                  ? item.canonical_url
+                  : item.source_url || item.canonical_url;
+                const excerpt = shortSnippet(item.content || "", item.title || "");
+                return (
+                  <article
+                    key={`${item.document_id}-${idx}`}
+                    className="py-4"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      style={{ color: "var(--text-secondary)" }}
                     >
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold" style={{ color: "var(--accent)" }}>
+                          {item.canonical_source || item.source}
+                        </span>
+                        <span
+                          className="rounded px-2 py-0.5 text-[11px] font-semibold"
+                          style={{
+                            backgroundColor:
+                              tag.tier === "strategic"
+                                ? "var(--accent-soft)"
+                                : tag.tier === "routine"
+                                  ? "var(--glass-tile)"
+                                  : "var(--bg-elevated)",
+                            color:
+                              tag.tier === "strategic"
+                                ? "var(--accent-primary)"
+                                : "var(--text-secondary)",
+                          }}
+                        >
+                          {tag.label}
+                        </span>
+                        {item.source_primary && (
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[11px] font-medium"
+                            style={{
+                              backgroundColor: "var(--positive-soft)",
+                              color: "var(--positive-ink)",
+                            }}
+                          >
+                            Primary Filing
+                          </span>
+                        )}
+                        {uiMode === "dev" && item.source_tier != null && (
+                          <span style={{ color: "var(--text-muted)" }}>
+                            Tier {item.source_tier}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        {timeHorizonTag(item.published_at)} · {formatShortDate(item.published_at)}
+                      </span>
+                    </div>
+
+                    {url ? (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1.5 inline-flex items-center gap-1.5 text-[15px] font-semibold hover:underline"
+                      >
+                        <span>{item.title}</span>
+                        <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
+                        </svg>
+                      </a>
+                    ) : (
+                      <div className="mt-1.5 text-[15px] font-semibold">{item.title}</div>
+                    )}
+
+                    {excerpt && (
+                      <p
+                        className="mt-1.5 max-w-[78ch] text-[14px] leading-relaxed"
                         style={{ color: "var(--text-secondary)" }}
                       >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold" style={{ color: "var(--accent)" }}>
-                            {item.canonical_source || item.source}
-                          </span>
-                          {item.source_primary && (
-                            <span
-                              className="rounded px-1.5 py-0.5 text-[11px] font-medium"
-                              style={{
-                                backgroundColor: "var(--positive-soft)",
-                                color: "var(--positive-ink)",
-                              }}
-                            >
-                              Primary Filing
-                            </span>
-                          )}
-                          {uiMode === "dev" && item.source_tier != null && (
-                            <span style={{ color: "var(--text-muted)" }}>
-                              Tier {item.source_tier}
-                            </span>
-                          )}
+                        {excerpt}
+                      </p>
+                    )}
+                  </article>
+                );
+              };
+              return (
+                <>
+                  <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
+                    {displayList.map(renderArticle)}
+                  </div>
+                  {mainItems.length > 0 && routineItems.length > 0 && (
+                    <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border-subtle)" }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowRoutineNotices((v) => !v)}
+                        className="tr-btn-secondary px-3 py-1.5 text-xs font-medium"
+                      >
+                        {showRoutineNotices
+                          ? `Hide Routine Exchange Notices (${routineItems.length}) ↑`
+                          : `Show Routine Exchange Notices (${routineItems.length}) ↓`}
+                      </button>
+                      {showRoutineNotices && (
+                        <div className="mt-2 divide-y opacity-80" style={{ borderColor: "var(--border-subtle)" }}>
+                          {routineItems.map(renderArticle)}
                         </div>
-                        <span className="font-mono">{formatShortDate(item.published_at)}</span>
-                      </div>
-
-                      {url ? (
-                        <a
-                          href={url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1.5 inline-flex items-center gap-1.5 text-sm font-semibold hover:underline"
-                        >
-                          <span>{item.title}</span>
-                          <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-                          </svg>
-                        </a>
-                      ) : (
-                        <div className="mt-1.5 text-sm font-semibold">{item.title}</div>
                       )}
-
-                      {excerpt && (
-                        <p
-                          className="mt-1 max-w-[78ch] text-[13.5px] leading-relaxed"
-                          style={{ color: "var(--text-secondary)" }}
-                        >
-                          {excerpt}
-                        </p>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {uiMode === "dev" && (

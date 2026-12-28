@@ -511,6 +511,8 @@ class NewsAnalysisAgent(BaseAgent):
         neu_n = 0
         catalysts: list[str] = []
         distinct_sources: set[str] = set()
+        from app.services.research.evidence_selection import classify_strategic_tier
+
         _POS_CATALYST_TERMS = (
             "bagging",
             "receiving of orders",
@@ -518,12 +520,17 @@ class NewsAnalysisAgent(BaseAgent):
             "contract award",
             "new contract",
             "order book",
+            "acquisition",
+            "controlling stake",
             "credit rating upgrade",
             "rating upgraded",
             "dividend",
             "buyback",
             "bonus issue",
             "capacity expansion",
+            "capex",
+            "new plant",
+            "expansion plan",
             "beats estimates",
             "guidance raised",
             "record revenue",
@@ -542,26 +549,37 @@ class NewsAnalysisAgent(BaseAgent):
             "fraud",
             "insolvency",
         )
+        strategic_count = 0
+        oldest_age_days = 0.0
         for item in ctx.evidence:
             text = f"{item.title}. {item.content[:500]}"
             low_text = text.lower()
+            strat_tier = classify_strategic_tier(item)
             sc = score_text(text)
             if any(term in low_text for term in _POS_CATALYST_TERMS):
                 sc = max(sc + 0.35, 0.32)
             if any(term in low_text for term in _NEG_CATALYST_TERMS):
                 sc = min(sc - 0.35, -0.32)
             ev_kind = _event_type(text)
-            mat = "high" if ev_kind in {"credit_rating", "regulatory", "legal", "earnings", "order_contract"} else "normal"
+            mat = "high" if (strat_tier == "STRATEGIC_HIGH" or ev_kind in {"credit_rating", "regulatory", "legal", "earnings", "order_contract"}) else "normal"
             lbl = classify(sc, materiality=mat)
-            # Weight recent (<7d) & Tier-1/primary sources higher
+            # Multi-horizon weighting: value both recent catalysts AND 2-12M strategic growth trajectory
             recency_w = 1.0
             pub = getattr(item, "published_at", None)
             if isinstance(pub, datetime):
                 pub_utc = pub if pub.tzinfo is not None else pub.replace(tzinfo=UTC)
                 age_days = max(0.0, (now_utc - pub_utc).total_seconds() / 86400.0)
-                recency_w = 1.4 if age_days <= 7 else (1.15 if age_days <= 30 else 0.85)
-            tier_w = 1.3 if (getattr(item, "source_primary", False) or getattr(item, "source_tier", 2) == 1) else 1.0
-            w = recency_w * tier_w
+                oldest_age_days = max(oldest_age_days, age_days)
+                if strat_tier == "STRATEGIC_HIGH":
+                    # Strategic expansion / M&A / order wins remain highly relevant across 12 months
+                    recency_w = 1.25 if age_days <= 90 else (1.05 if age_days <= 365 else 0.80)
+                else:
+                    recency_w = 1.15 if age_days <= 30 else (0.90 if age_days <= 180 else 0.70)
+            strat_w = 1.8 if strat_tier == "STRATEGIC_HIGH" else (0.15 if strat_tier == "ROUTINE_NOISE" else 1.0)
+            if strat_tier == "STRATEGIC_HIGH":
+                strategic_count += 1
+            tier_w = 1.2 if (getattr(item, "source_primary", False) or getattr(item, "source_tier", 2) == 1) else 1.0
+            w = recency_w * tier_w * strat_w
             weighted_scores.append((sc, w))
             if item.source:
                 distinct_sources.add(item.source)
@@ -636,12 +654,19 @@ class NewsAnalysisAgent(BaseAgent):
                 if next_earnings
                 else ""
             )
+            span_months = max(1, round(oldest_age_days / 30.0)) if oldest_age_days >= 20 else 0
+            span_phrase = f" spanning ~{span_months} month(s)" if span_months >= 2 else ""
+            strat_phrase = (
+                f" including {strategic_count} strategic growth/catalyst item(s)"
+                if strategic_count > 0
+                else ""
+            )
             return AgentReport(
                 agent=self.name,
                 role=self.role,
                 summary=(
-                    f"Analyzed {len(ctx.evidence)} verified news & filing item(s) across {source_breadth} source(s): "
-                    f"recency-weighted tone is {tone} ({pos_n} positive, {neg_n} negative, score {avg_pol:+.2f})."
+                    f"Reviewed {len(ctx.evidence)} verified item(s) across {source_breadth} source(s)"
+                    f"{span_phrase}{strat_phrase}. Overall tone is {tone} ({pos_n} positive, {neg_n} negative)."
                     f"{cat_phrase}{earn_phrase}"
                 ),
                 direction=direction,
@@ -651,6 +676,8 @@ class NewsAnalysisAgent(BaseAgent):
                 supporting_data={
                     "evidence_count": len(ctx.evidence),
                     "source_breadth": source_breadth,
+                    "strategic_count": strategic_count,
+                    "time_span_days": round(oldest_age_days, 1),
                     "sentiment_score": avg_pol,
                     "positive": pos_n,
                     "neutral": neu_n,
@@ -1105,40 +1132,36 @@ class MacroAnalysisAgent(BaseAgent):
         elif us_10y is not None:
             signals.append(f"US 10Y: {us_10y:.2f}%")
 
-        home_name = str(home_idx.get("name")) if isinstance(home_idx, dict) and home_idx.get("name") else "Global"
-        summary_parts = [
-            f"Macro backdrop for {ctx.region} is {regime_label.replace('_', ' ')} ({int(round(risk_mult * 100))}% sizing)"
-        ]
+        home_name = str(home_idx.get("name")) if isinstance(home_idx, dict) and home_idx.get("name") else "the broader market"
+        regime_plain = {
+            "RISK_ON": "Healthy market environment",
+            "RISK_OFF": "Cautious, risk-off market environment",
+            "CAUTIOUS": "Mixed, watchful market environment",
+        }.get(regime_label, f"{regime_label.replace('_', ' ').title()} market environment")
+        summary_parts = [regime_plain]
         if vix_val is not None:
-            summary_parts[0] += f" with VIX at {vix_val}"
-        summary_parts[0] += "."
+            vix_desc = "low volatility" if float(vix_val) < 16 else ("elevated volatility" if float(vix_val) >= 22 else "moderate volatility")
+            summary_parts[0] += f" ({vix_desc}, VIX {vix_val})"
         if isinstance(home_idx, dict) and home_idx.get("available"):
-            summary_parts.append(
-                f"Home benchmark {home_name} is {home_idx.get('trend')} ({home_idx.get('day_change_pct'):+}% today"
-                + (f", 60d {bench_ret_60:+.1f}%)." if bench_ret_60 is not None else ").")
-            )
+            b60_str = f", {bench_ret_60:+.1f}% over 60 days" if bench_ret_60 is not None else ""
+            summary_parts[0] += f" with {home_name} trending {str(home_idx.get('trend') or 'steady').lower()} ({home_idx.get('day_change_pct'):+}% today{b60_str})."
+        else:
+            summary_parts[0] += "."
         if rel_strength_60 is not None:
-            rel_word = "outperforming" if rel_strength_60 >= 0 else "lagging"
+            rel_word = "beating" if rel_strength_60 >= 0 else "trailing"
             summary_parts.append(
-                f"{ctx.canonical_name} ({sector}) is {rel_word} {home_name} by {abs(rel_strength_60):.1f}% over 60 trading days."
+                f"{ctx.canonical_name} ({sector}) is {rel_word} {home_name} by {abs(rel_strength_60):.1f}% over the past 60 trading days."
             )
         else:
             summary_parts.append(f"{ctx.canonical_name} operates in {sector} ({industry}).")
 
         if peer_data.get("available"):
-            p_list = ", ".join(
-                f"{p['symbol']} ({float(p.get('ret_20d_pct') or 0.0):+.1f}%)"
-                for p in (peer_data.get("peers") or [])[:4]
-            )
-            p_med20 = peer_data.get("peer_median_ret_20d_pct")
             p_rank = peer_data.get("peer_rank_20d")
             alpha_p20 = peer_data.get("alpha_vs_peers_20d_pct")
-            med_str = f"{float(p_med20):+.1f}%" if isinstance(p_med20, (int, float)) else "N/A"
-            alpha_str = f"{float(alpha_p20):+.1f}%" if isinstance(alpha_p20, (int, float)) else "N/A"
-            rank_str = str(p_rank) if p_rank else "N/A"
+            rank_str = f"rank {p_rank}" if p_rank else "peer cohort"
+            alpha_str = f"{float(alpha_p20):+.1f}% vs peer median" if isinstance(alpha_p20, (int, float)) else ""
             summary_parts.append(
-                f"Against same-sector peers [{p_list}], median 20d return is "
-                f"{med_str} (peer rank {rank_str}, alpha {alpha_str})."
+                f"Among {sector} peers, it sits at {rank_str}" + (f" ({alpha_str})." if alpha_str else ".")
             )
 
         if macro_fx_note:

@@ -20,15 +20,41 @@ class RSSNewsProvider(NewsProvider):
     async def search(
         self, symbol: str, company: str | None = None, limit: int = 20
     ) -> list[NewsArticle]:
-        query = quote(f'"{company or symbol}"')
-        url = f"https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
+        is_india = symbol.strip().upper().endswith((".NS", ".BO"))
+        geo_params = "hl=en-IN&gl=IN&ceid=IN:en" if is_india else "hl=en-US&gl=US&ceid=US:en"
+        entity = (company or symbol).strip()
+        recent_q = quote(f'"{entity}"')
+        strategic_q = quote(
+            f'"{entity}" (expansion OR acquisition OR capex OR "order book" OR contract OR capacity OR guidance OR results OR growth) when:1y'
+        )
+        urls = [
+            f"https://news.google.com/rss/search?q={recent_q}&{geo_params}",
+            f"https://news.google.com/rss/search?q={strategic_q}&{geo_params}",
+        ]
+        per_feed = max(10, limit)
         try:
             async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
-                response = await client.get(url)
-                response.raise_for_status()
-            return await asyncio.to_thread(
-                self._parse, response.text, symbol, company, limit
-            )
+                responses = await asyncio.gather(
+                    *(client.get(u) for u in urls),
+                    return_exceptions=True,
+                )
+            merged: list[NewsArticle] = []
+            seen_titles: set[str] = set()
+            for idx, resp in enumerate(responses):
+                if isinstance(resp, Exception) or resp.status_code >= 400:
+                    continue
+                parsed = await asyncio.to_thread(
+                    self._parse, resp.text, symbol, company, per_feed
+                )
+                for art in parsed:
+                    norm_t = re.sub(r"\W+", " ", art.title.lower()).strip()[:90]
+                    if norm_t in seen_titles:
+                        continue
+                    seen_titles.add(norm_t)
+                    if idx == 1:
+                        art.metadata["horizon_query"] = "strategic_1y"
+                    merged.append(art)
+            return merged[: max(limit, 24)]
         except (httpx.HTTPError, ET.ParseError):
             return []
 
