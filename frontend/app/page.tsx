@@ -597,35 +597,31 @@ export default function HomePage() {
                     stageText={stageText}
                   />
                 )}
-                <div className="grid gap-4 xl:grid-cols-12">
-                  <div className="xl:col-span-8">
-                    <PanelErrorBoundary label="Command Center">
-                      <TradePlanCard
-                        uiMode={uiMode}
-                        symbol={selectedSymbol}
-                        externalPlan={agentResult?.trade_plan ?? null}
-                        conviction={agentResult?.conviction ?? null}
-                        agentResult={agentResult}
-                        quickBrief={quickBrief}
-                        onOpenBacktester={() => setActiveTab("backtest")}
-                        onOpenNews={() => setActiveTab("evidence")}
-                        onOpenChart={() => setActiveTab("chart")}
-                        onOpenCompare={() => setActiveTab("compare")}
-                        onOpenPaperTrade={() => setActiveTab("trading")}
-                      />
-                    </PanelErrorBoundary>
-                  </div>
-                  <div className="xl:col-span-4">
-                    <PanelErrorBoundary label="Quick Paper Ticket">
-                      <QuickPaperWidget
-                        symbol={selectedSymbol}
-                        currentPrice={currentPrice}
-                        agentResult={agentResult}
-                        onOrderExecuted={refreshSidebarPortfolio}
-                      />
-                    </PanelErrorBoundary>
-                  </div>
-                </div>
+                <PanelErrorBoundary label="Command Center">
+                  <TradePlanCard
+                    uiMode={uiMode}
+                    symbol={selectedSymbol}
+                    externalPlan={agentResult?.trade_plan ?? null}
+                    conviction={agentResult?.conviction ?? null}
+                    agentResult={agentResult}
+                    quickBrief={quickBrief}
+                    quickPaperSlot={
+                      <PanelErrorBoundary label="Quick Paper Ticket">
+                        <QuickPaperWidget
+                          symbol={selectedSymbol}
+                          currentPrice={currentPrice}
+                          agentResult={agentResult}
+                          onOrderExecuted={refreshSidebarPortfolio}
+                        />
+                      </PanelErrorBoundary>
+                    }
+                    onOpenBacktester={() => setActiveTab("backtest")}
+                    onOpenNews={() => setActiveTab("evidence")}
+                    onOpenChart={() => setActiveTab("chart")}
+                    onOpenCompare={() => setActiveTab("compare")}
+                    onOpenPaperTrade={() => setActiveTab("trading")}
+                  />
+                </PanelErrorBoundary>
               </>
             )}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   fetchQuantTearsheet,
   fetchRegimeWalkForward,
@@ -224,6 +224,74 @@ function PriceLadderBar({
   );
 }
 
+function buildExecutiveThesis(
+  symbol: string,
+  action: string,
+  agentResult: MultiAgentAnalysisResponse | null,
+  rec: HorizonRecommendation,
+): { title: string; bullPoints: string[]; watchPoints: string[] } {
+  const bullPoints: string[] = [];
+  const watchPoints: string[] = [];
+  const reports = agentResult?.agent_reports ?? [];
+  const byName = (sub: string) =>
+    reports.find((r) => r.agent.toLowerCase().includes(sub));
+
+  const fund = byName("fundamental");
+  const comp = byName("competitor");
+  const macro = byName("macro");
+  const bt = byName("backtest");
+  const tech = byName("technical");
+
+  if (fund?.summary && !fund.summary.toLowerCase().includes("unavailable")) {
+    const clean = fund.summary.replace(/\s*\(neutral fundamental score[^)]*\)/i, "").trim();
+    bullPoints.push(clean);
+  }
+  if (comp && comp.direction !== "UNAVAILABLE" && !comp.summary.toLowerCase().includes("limited")) {
+    bullPoints.push(comp.summary);
+  }
+  if (bt && bt.direction === "BULLISH") {
+    bullPoints.push(bt.summary.split(".")[0] + ".");
+  }
+  if (tech && tech.direction === "BULLISH") {
+    bullPoints.push(tech.summary);
+  }
+  if (macro && macro.direction === "BULLISH" && bullPoints.length < 3) {
+    bullPoints.push(macro.summary.split(".").slice(0, 2).join(".") + ".");
+  }
+
+  if (bullPoints.length === 0) {
+    for (const r of rec.simple_reasons) {
+      if (!r.toLowerCase().includes("weak evidence")) bullPoints.push(r);
+    }
+  }
+
+  for (const w of rec.what_changes_our_mind.slice(0, 2)) {
+    watchPoints.push(w);
+  }
+  for (const r of agentResult?.advisory_risk_report?.risks ?? []) {
+    if (!r.toLowerCase().includes("evidence gate") && watchPoints.length < 3) {
+      watchPoints.push(r);
+    }
+  }
+
+  const bullishAgents = reports.filter((r) => r.direction === "BULLISH").length;
+  const totalAgents = reports.filter(
+    (r) => r.direction !== "UNAVAILABLE" && !r.agent.toLowerCase().includes("marketdata"),
+  ).length;
+  const title =
+    action === "BUY"
+      ? `Why Consider ${symbol}${totalAgents > 0 ? ` (${bullishAgents}/${totalAgents} AI Analysts Bullish)` : ""}`
+      : action === "SELL" || action === "AVOID"
+        ? `Why Hold Off on ${symbol}`
+        : `Key Case for ${symbol}${totalAgents > 0 ? ` (${bullishAgents}/${totalAgents} Bullish)` : ""}`;
+
+  return {
+    title,
+    bullPoints: bullPoints.slice(0, 4),
+    watchPoints: watchPoints.slice(0, 3),
+  };
+}
+
 export default function TradePlanCard({
   uiMode = "consumer",
   symbol,
@@ -231,6 +299,7 @@ export default function TradePlanCard({
   conviction,
   agentResult = null,
   quickBrief = null,
+  quickPaperSlot = null,
   onOpenBacktester,
   onOpenNews,
   onOpenChart,
@@ -243,6 +312,7 @@ export default function TradePlanCard({
   conviction?: ConvictionSummary | null;
   agentResult?: MultiAgentAnalysisResponse | null;
   quickBrief?: QuickBriefResponse | null;
+  quickPaperSlot?: ReactNode;
   onOpenBacktester?: () => void;
   onOpenNews?: () => void;
   onOpenChart?: () => void;
@@ -252,8 +322,6 @@ export default function TradePlanCard({
   const [plan, setPlan] = useState<TradePlan | null>(externalPlan ?? null);
   const [regime, setRegime] = useState<RegimeSnapshot | null>(null);
   const [quantSnap, setQuantSnap] = useState<QuantTearsheetResponse | null>(null);
-  const [showDeepDetails, setShowDeepDetails] = useState(false);
-  const [expandAllDrivers, setExpandAllDrivers] = useState(false);
   const [expandAllChannels, setExpandAllChannels] = useState(false);
   const [activeHorizon, setActiveHorizon] = useState<TradeHorizon>("positional");
   const [loading, setLoading] = useState(false);
@@ -262,7 +330,6 @@ export default function TradePlanCard({
     const ctrl = new AbortController();
     setRegime(null);
     setQuantSnap(null);
-    setExpandAllDrivers(false);
     setExpandAllChannels(false);
     Promise.allSettled([
       fetchRegimeWalkForward(symbol, "2y", ctrl.signal),
@@ -307,484 +374,457 @@ export default function TradePlanCard({
   };
 
   return (
-    <section className="tr-surface p-6 space-y-6 tr-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="tr-section-title">Trade Command Plan</h2>
-          <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-            Rule-based action, ATR risk levels, and triple-barrier calibration
-          </p>
-        </div>
-        <div
-          className="inline-flex rounded-xl border p-0.5"
-          style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
-        >
-          {HORIZON_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveHorizon(tab.key)}
-              className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
-              style={{
-                backgroundColor: activeHorizon === tab.key ? "var(--accent-soft)" : "transparent",
-                color: activeHorizon === tab.key ? "var(--accent-primary)" : "var(--text-secondary)",
-              }}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {loading && !plan && (
-        <div className="py-10 text-center text-[13.5px]" style={{ color: "var(--text-secondary)" }}>
-          Computing multi-horizon trade plan for {symbol}…
-        </div>
-      )}
-
-      {error && !plan && (
-        <div
-          className="rounded-xl border p-4 text-xs"
-          style={{
-            borderColor: "var(--bearish)",
-            backgroundColor: "var(--negative-soft)",
-            color: "var(--negative-ink)",
-          }}
-        >
-          {error}
-        </div>
-      )}
-
-      {plan && rec && (
-        <div className="space-y-6">
-          <div
-            className="flex flex-wrap items-center justify-between gap-4 border-t pt-5"
-            style={{ borderColor: "var(--glass-border)" }}
-          >
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-3">
-                <span
-                  className="rounded-lg px-3.5 py-1.5 text-xs font-bold tracking-wide"
-                  style={{
-                    backgroundColor: actionColors(rec.action).bg,
-                    color: actionColors(rec.action).fg,
-                  }}
-                >
-                  {rec.action}
-                </span>
-                {conviction && (
-                  <span className="font-mono text-sm font-semibold tr-tabular">
-                    Grade {conviction.grade} · {conviction.score_0_100}/100
-                  </span>
-                )}
-                {uiMode === "dev" && (
-                  <>
-                    <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                      {rec.confidence.calibrated_pct != null
-                        ? `${Math.round(rec.confidence.calibrated_pct)}% historical hit rate`
-                        : "Uncalibrated"}
-                    </span>
-                    <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                      Evidence:{" "}
-                      <strong style={{ color: "var(--text-primary)" }}>{plan.evidence_quality}</strong>
-                    </span>
-                  </>
-                )}
-              </div>
-
-              {uiMode === "dev" && conviction && (
-                <div className="flex flex-wrap gap-3.5 text-xs">
-                  {conviction.pillars.map((p) => (
-                    <span
-                      key={p.pillar}
-                      className="inline-flex items-center gap-1.5 font-medium"
-                      style={{
-                        color: p.aligned ? "var(--positive-ink)" : "var(--text-muted)",
-                      }}
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{
-                          backgroundColor: p.aligned
-                            ? "var(--bullish)"
-                            : "var(--border-strong)",
-                        }}
-                      />
-                      <span>{p.pillar}</span>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {uiMode === "dev" && (
-              <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                Valid until <strong style={{ color: "var(--text-primary)" }}>{rec.valid_until}</strong>
-              </div>
-            )}
-          </div>
-
-          <PriceLadderBar
-            stop={rec.stop_loss}
-            current={plan.current_price}
-            entryZone={rec.entry_zone}
-            target1={rec.target_1}
-            target2={uiMode === "dev" ? rec.target_2 : null}
-            cur={cur}
-            pricingBasis={uiMode === "dev" ? rec.pricing_basis : undefined}
-          />
-
-          <div
-            className={`grid gap-4 border-y py-4 ${
-              uiMode === "dev"
-                ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
-                : "grid-cols-3"
-            }`}
-            style={{ borderColor: "var(--glass-border)" }}
-          >
-            {[
-              {
-                label: "Entry Zone",
-                val:
-                  rec.entry_zone.length >= 2
-                    ? `${fmtMoney(rec.entry_zone[0], cur)}–${fmtMoney(rec.entry_zone[1], cur)}`
-                    : "—",
-                color: "var(--text-primary)",
-                consumer: true,
-              },
-              { label: "Safety Exit", val: fmtMoney(rec.stop_loss, cur), color: "var(--negative-ink)", consumer: true },
-              { label: "Target", val: fmtMoney(rec.target_1, cur), color: "var(--positive-ink)", consumer: true },
-              { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent-primary)", consumer: false },
-              {
-                label: "Risk / Reward",
-                val: rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—",
-                color: "var(--text-primary)",
-                consumer: false,
-              },
-              {
-                label: "Max Position",
-                val: rec.max_position_pct > 0 ? `${(rec.max_position_pct * 100).toFixed(1)}%` : "0% (Wait)",
-                color: "var(--text-primary)",
-                consumer: false,
-              },
-            ]
-              .filter((item) => uiMode === "dev" || item.consumer)
-              .map((item) => (
-                <div key={item.label}>
-                  <div className="tr-micro-label">{item.label}</div>
-                  <div
-                    className="mt-1 font-mono text-lg font-semibold tr-tabular"
-                    style={{ color: item.color }}
-                  >
-                    {item.val}
-                  </div>
-                </div>
-              ))}
-          </div>
-
-          {/* Side-by-side translucent callout cards with 2px left semantic border */}
-          <div className="grid gap-4 md:grid-cols-2">
-            <div
-              className="tr-glass-tile border-l-2 p-4"
-              style={{ borderLeftColor: "var(--bullish)" }}
-            >
-              <h3 className="tr-micro-label" style={{ color: "var(--positive-ink)" }}>
-                If you already own {symbol}
-              </h3>
-              <p className="mt-1.5 text-[13.5px] leading-[1.6]">{rec.if_you_own}</p>
-            </div>
-            <div
-              className="tr-glass-tile border-l-2 p-4"
-              style={{ borderLeftColor: "var(--cautious)" }}
-            >
-              <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
-                If you don&apos;t own it yet
-              </h3>
-              <p className="mt-1.5 text-[13.5px] leading-[1.6]">{rec.if_you_dont_own}</p>
-            </div>
-          </div>
-
-          {uiMode === "consumer" && (
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => setShowDeepDetails((v) => !v)}
-                className="tr-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold"
-              >
-                <span>
-                  {showDeepDetails
-                    ? "Hide detailed breakdown"
-                    : "See why — AI Analysts, Health Check & Key Drivers"}
-                </span>
-                <span>{showDeepDetails ? "↑" : "↓"}</span>
-              </button>
-              <div className="flex flex-wrap gap-2">
-                {onOpenCompare && (
-                  <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
-                    Compare Peers →
-                  </button>
-                )}
-                {onOpenNews && (
-                  <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
-                    News →
-                  </button>
-                )}
-                {onOpenChart && (
-                  <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
-                    Chart →
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {(uiMode === "dev" || showDeepDetails) && (
-          <div className="space-y-5">
-          <div className="grid gap-6 md:grid-cols-2">
+    <div className="space-y-4 tr-fade-in">
+      {/* Row 1: Actionable Trade Plan (8 cols) paired evenly with Quick Paper Ticket (4 cols) — zero empty void */}
+      <div className={quickPaperSlot ? "grid items-start gap-4 xl:grid-cols-12" : ""}>
+        <section className={`tr-surface p-6 space-y-5 ${quickPaperSlot ? "xl:col-span-8" : ""}`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="tr-micro-label">Key Drivers</h3>
-                {rec.simple_reasons.length > 3 && (
-                  <button
-                    type="button"
-                    onClick={() => setExpandAllDrivers((v) => !v)}
-                    className="text-[11px] font-semibold underline decoration-dotted"
-                    style={{ color: "var(--accent-primary)" }}
-                  >
-                    {expandAllDrivers ? "Show top 3" : `Show all (${rec.simple_reasons.length})`}
-                  </button>
-                )}
-              </div>
-              <ul className="mt-2 space-y-2 text-[13.5px] leading-[1.6]">
-                {(expandAllDrivers ? rec.simple_reasons : rec.simple_reasons.slice(0, 3)).map((r, i) => (
-                  <li key={i} className="flex items-start gap-2.5">
-                    <span
-                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: "var(--bullish)" }}
-                    />
-                    <span>{r}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
-                Triggers to Watch
-              </h3>
-              <ul
-                className="mt-2 space-y-2 text-[13.5px] leading-[1.6]"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {(expandAllDrivers ? rec.what_changes_our_mind : rec.what_changes_our_mind.slice(0, 2)).map((w, i) => (
-                  <li key={i} className="flex items-start gap-2.5">
-                    <span
-                      className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: "var(--cautious)" }}
-                    />
-                    <span>{w}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-
-          {/* 360° Plain-English Accounting Forensics & Factor Health Badges (Phase U5) */}
-          {quantSnap && quantSnap.investor_badges.length > 0 && (
-            <div className="tr-glass-tile px-4 py-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                  360° Financial Health &amp; Factor Profile ({quantSnap.exchange_profile.exchange})
-                </span>
-                <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Forecast Vol {quantSnap.volatility_econometrics.blended_forecast_annual_vol_pct}%
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {quantSnap.investor_badges.slice(0, 3).map((badge, idx) => (
-                  <span
-                    key={idx}
-                    className="rounded-md border px-2.5 py-1 text-xs font-medium"
-                    style={{
-                      backgroundColor: "var(--glass-bg)",
-                      borderColor: "var(--glass-border)",
-                      color: "var(--text-primary)",
-                    }}
-                  >
-                    {badge}
-                  </span>
-                ))}
-              </div>
-              <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                {quantSnap.barra_factor_model.investor_summary}
+              <h2 className="tr-section-title">Trade Command Plan</h2>
+              <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
+                Rule-based action, ATR risk levels, and multi-agent conviction
               </p>
             </div>
-          )}
-
-          {/* Market Regime & Dynamic R:R Strip (Phase 1) */}
-          {regime && (
-            <div className="tr-glass-tile flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                  Regime
-                </span>
-                <span
-                  className="rounded px-2 py-0.5 font-mono text-[11px] font-bold"
+            <div
+              className="inline-flex rounded-xl border p-0.5"
+              style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
+            >
+              {HORIZON_TABS.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveHorizon(tab.key)}
+                  className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
                   style={{
-                    backgroundColor:
-                      regime.regime === "TRENDING_UP" || regime.regime === "BREAKOUT_COIL"
-                        ? "var(--positive-soft)"
-                        : regime.regime === "RANGE"
-                          ? "var(--accent-soft)"
-                          : "var(--caution-soft)",
-                    color:
-                      regime.regime === "TRENDING_UP" || regime.regime === "BREAKOUT_COIL"
-                        ? "var(--positive-ink)"
-                        : regime.regime === "RANGE"
-                          ? "var(--accent-primary)"
-                          : "var(--caution-ink)",
+                    backgroundColor: activeHorizon === tab.key ? "var(--accent-soft)" : "transparent",
+                    color: activeHorizon === tab.key ? "var(--accent-primary)" : "var(--text-secondary)",
                   }}
                 >
-                  {regime.regime.replace(/_/g, " ")}
-                </span>
-                <span style={{ color: "var(--text-secondary)" }}>{regime.explanation}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[11px] tr-tabular" style={{ color: "var(--text-muted)" }}>
-                  Dynamic R:R {regime.reward_risk_ratio}x
-                </span>
-                {onOpenPaperTrade && (
-                  <button
-                    type="button"
-                    onClick={onOpenPaperTrade}
-                    className="tr-btn-secondary px-2.5 py-1 text-[11px] font-semibold"
-                  >
-                    Paper Trade Plan →
-                  </button>
-                )}
-              </div>
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {loading && !plan && (
+            <div className="py-10 text-center text-[13.5px]" style={{ color: "var(--text-secondary)" }}>
+              Computing multi-horizon trade plan for {symbol}…
             </div>
           )}
 
-          {/* Instant 2-3 line Company Overview (loads in 1-2s on stock select) */}
+          {error && !plan && (
+            <div
+              className="rounded-xl border p-4 text-xs"
+              style={{
+                borderColor: "var(--bearish)",
+                backgroundColor: "var(--negative-soft)",
+                color: "var(--negative-ink)",
+              }}
+            >
+              {error}
+            </div>
+          )}
+
+          {plan && rec && (
+            <div className="space-y-5">
+              <div
+                className="flex flex-wrap items-center justify-between gap-4 border-t pt-4"
+                style={{ borderColor: "var(--glass-border)" }}
+              >
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span
+                      className="rounded-lg px-3.5 py-1.5 text-xs font-bold tracking-wide"
+                      style={{
+                        backgroundColor: actionColors(rec.action).bg,
+                        color: actionColors(rec.action).fg,
+                      }}
+                    >
+                      {rec.action}
+                    </span>
+                    {conviction && (
+                      <span className="font-mono text-sm font-semibold tr-tabular">
+                        Grade {conviction.grade} · {conviction.score_0_100}/100
+                      </span>
+                    )}
+                    {uiMode === "dev" && (
+                      <>
+                        <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                          {rec.confidence.calibrated_pct != null
+                            ? `${Math.round(rec.confidence.calibrated_pct)}% historical hit rate`
+                            : "Uncalibrated"}
+                        </span>
+                        <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                          Evidence:{" "}
+                          <strong style={{ color: "var(--text-primary)" }}>{plan.evidence_quality}</strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {uiMode === "dev" && conviction && (
+                    <div className="flex flex-wrap gap-3.5 text-xs">
+                      {conviction.pillars.map((p) => (
+                        <span
+                          key={p.pillar}
+                          className="inline-flex items-center gap-1.5 font-medium"
+                          style={{
+                            color: p.aligned ? "var(--positive-ink)" : "var(--text-muted)",
+                          }}
+                        >
+                          <span
+                            className="h-2 w-2 rounded-full"
+                            style={{
+                              backgroundColor: p.aligned
+                                ? "var(--bullish)"
+                                : "var(--border-strong)",
+                            }}
+                          />
+                          <span>{p.pillar}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {uiMode === "dev" && (
+                  <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                    Valid until <strong style={{ color: "var(--text-primary)" }}>{rec.valid_until}</strong>
+                  </div>
+                )}
+              </div>
+
+              <PriceLadderBar
+                stop={rec.stop_loss}
+                current={plan.current_price}
+                entryZone={rec.entry_zone}
+                target1={rec.target_1}
+                target2={uiMode === "dev" ? rec.target_2 : null}
+                cur={cur}
+                pricingBasis={uiMode === "dev" ? rec.pricing_basis : undefined}
+              />
+
+              <div
+                className={`grid gap-4 border-y py-4 ${
+                  uiMode === "dev"
+                    ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+                    : "grid-cols-3"
+                }`}
+                style={{ borderColor: "var(--glass-border)" }}
+              >
+                {[
+                  {
+                    label: "Entry Zone",
+                    val:
+                      rec.entry_zone.length >= 2
+                        ? `${fmtMoney(rec.entry_zone[0], cur)}–${fmtMoney(rec.entry_zone[1], cur)}`
+                        : "—",
+                    color: "var(--text-primary)",
+                    consumer: true,
+                  },
+                  { label: "Safety Exit", val: fmtMoney(rec.stop_loss, cur), color: "var(--negative-ink)", consumer: true },
+                  { label: "Target", val: fmtMoney(rec.target_1, cur), color: "var(--positive-ink)", consumer: true },
+                  { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent-primary)", consumer: false },
+                  {
+                    label: "Risk / Reward",
+                    val: rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—",
+                    color: "var(--text-primary)",
+                    consumer: false,
+                  },
+                  {
+                    label: "Max Position",
+                    val: rec.max_position_pct > 0 ? `${(rec.max_position_pct * 100).toFixed(1)}%` : "0% (Wait)",
+                    color: "var(--text-primary)",
+                    consumer: false,
+                  },
+                ]
+                  .filter((item) => uiMode === "dev" || item.consumer)
+                  .map((item) => (
+                    <div key={item.label}>
+                      <div className="tr-micro-label">{item.label}</div>
+                      <div
+                        className="mt-1 font-mono text-lg font-semibold tr-tabular"
+                        style={{ color: item.color }}
+                      >
+                        {item.val}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+
+              {/* Action Guidance Cards */}
+              <div className="grid gap-3.5 md:grid-cols-2">
+                <div
+                  className="tr-glass-tile border-l-2 p-4"
+                  style={{ borderLeftColor: "var(--bullish)" }}
+                >
+                  <h3 className="tr-micro-label" style={{ color: "var(--positive-ink)" }}>
+                    If you already own {symbol}
+                  </h3>
+                  <p className="mt-1.5 text-[14px] leading-relaxed">{rec.if_you_own}</p>
+                </div>
+                <div
+                  className="tr-glass-tile border-l-2 p-4"
+                  style={{ borderLeftColor: "var(--cautious)" }}
+                >
+                  <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
+                    If you don&apos;t own it yet
+                  </h3>
+                  <p className="mt-1.5 text-[14px] leading-relaxed">{rec.if_you_dont_own}</p>
+                </div>
+              </div>
+
+              {/* Executive Investment Thesis — immediately visible, zero extra click */}
+              {(() => {
+                const thesis = buildExecutiveThesis(symbol, rec.action, agentResult, rec);
+                return (
+                  <div className="grid gap-4 border-t pt-4 md:grid-cols-2" style={{ borderColor: "var(--glass-border)" }}>
+                    <div>
+                      <h3 className="tr-micro-label" style={{ color: "var(--positive-ink)" }}>
+                        {thesis.title}
+                      </h3>
+                      <ul className="mt-2 space-y-2 text-[14px] leading-relaxed">
+                        {thesis.bullPoints.map((pt, i) => (
+                          <li key={i} className="flex items-start gap-2.5">
+                            <span className="mt-0.5 shrink-0 font-bold" style={{ color: "var(--positive-ink)" }}>✓</span>
+                            <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
+                        Key Risks &amp; Exit Triggers
+                      </h3>
+                      <ul className="mt-2 space-y-2 text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                        {thesis.watchPoints.map((w, i) => (
+                          <li key={i} className="flex items-start gap-2.5">
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: "var(--cautious)" }} />
+                            <span>{w}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </section>
+
+        {quickPaperSlot && <div className="xl:col-span-4">{quickPaperSlot}</div>}
+      </div>
+
+      {/* Row 2: Full-Width Company Context, Regime & 360° Health (spans all 12 cols — zero empty right div) */}
+      {plan && rec && (
+        <div className="grid gap-4 lg:grid-cols-12">
           {(agentResult?.company_overview || quickBrief?.overview) && (
-            <div className="tr-glass-tile px-4 py-3">
-              <div className="tr-micro-label">About {quickBrief?.company_name || symbol}</div>
-              <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            <div className={`tr-surface p-5 ${quantSnap || regime ? "lg:col-span-5" : "lg:col-span-12"}`}>
+              <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                About {quickBrief?.company_name || symbol}
+              </div>
+              <p className="mt-2 text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 {agentResult?.company_overview || quickBrief?.overview}
               </p>
             </div>
           )}
 
-          {/* Multi-Channel Research Pointers (appears after Analyze with AI completes) */}
-          {agentResult && agentResult.agent_reports.length > 0 && (() => {
-            const visibleReports = agentResult.agent_reports.filter(
-              (r) => !r.agent.toLowerCase().includes("marketdata"),
-            );
-            const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 8);
-            return (
-            <div className="border-t pt-5 space-y-3.5" style={{ borderColor: "var(--glass-border)" }}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                  {visibleReports.length}-Channel Research Summary
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  {onOpenCompare && (
-                    <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                      Compare Competitors →
-                    </button>
-                  )}
-                  {onOpenBacktester && (
-                    <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                      Strategy Tester →
-                    </button>
-                  )}
-                  {onOpenNews && (
-                    <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                      News &amp; Filings →
-                    </button>
-                  )}
-                  {onOpenChart && (
-                    <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                      Price Chart →
-                    </button>
+          {(quantSnap || regime) && (
+            <div className={`tr-surface p-5 space-y-3 ${(agentResult?.company_overview || quickBrief?.overview) ? "lg:col-span-7" : "lg:col-span-12"}`}>
+              {regime && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-[13.5px]">
+                    <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                      Market Regime
+                    </span>
+                    <span
+                      className="rounded px-2 py-0.5 font-mono text-[11px] font-bold"
+                      style={{
+                        backgroundColor:
+                          regime.regime === "TRENDING_UP" || regime.regime === "BREAKOUT_COIL"
+                            ? "var(--positive-soft)"
+                            : regime.regime === "RANGE"
+                              ? "var(--accent-soft)"
+                              : "var(--caution-soft)",
+                        color:
+                          regime.regime === "TRENDING_UP" || regime.regime === "BREAKOUT_COIL"
+                            ? "var(--positive-ink)"
+                            : regime.regime === "RANGE"
+                              ? "var(--accent-primary)"
+                              : "var(--caution-ink)",
+                      }}
+                    >
+                      {regime.regime.replace(/_/g, " ")}
+                    </span>
+                    <span style={{ color: "var(--text-secondary)" }}>{regime.explanation}</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-mono text-xs tr-tabular" style={{ color: "var(--text-muted)" }}>
+                      Dynamic R:R {regime.reward_risk_ratio}x
+                    </span>
+                    {onOpenPaperTrade && (
+                      <button
+                        type="button"
+                        onClick={onOpenPaperTrade}
+                        className="tr-btn-secondary px-2.5 py-1 text-xs font-semibold"
+                      >
+                        Paper Portfolio →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {quantSnap && quantSnap.investor_badges.length > 0 && (
+                <div className="border-t pt-3 space-y-2" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="tr-micro-label" style={{ color: "var(--text-secondary)" }}>
+                      360° Financial Health ({quantSnap.exchange_profile.exchange})
+                    </span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      Forecast Vol {quantSnap.volatility_econometrics.blended_forecast_annual_vol_pct}%
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {quantSnap.investor_badges.slice(0, 3).map((badge, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded-md border px-2.5 py-1 text-xs font-medium"
+                        style={{
+                          backgroundColor: "var(--glass-tile)",
+                          borderColor: "var(--glass-border)",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        {badge}
+                      </span>
+                    ))}
+                  </div>
+                  {uiMode === "dev" && (
+                    <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                      {quantSnap.barra_factor_model.investor_summary}
+                    </p>
                   )}
                 </div>
-              </div>
-              <ul className="space-y-2.5">
-                {shown.map((rep) => {
-                  const dir = rep.direction.toUpperCase();
-                  const pillBg =
-                    dir === "BULLISH"
-                      ? "var(--positive-soft)"
-                      : dir === "BEARISH"
-                        ? "var(--negative-soft)"
-                        : "var(--glass-tile)";
-                  const pillFg =
-                    dir === "BULLISH"
-                      ? "var(--positive-ink)"
-                      : dir === "BEARISH"
-                        ? "var(--negative-ink)"
-                        : "var(--text-secondary)";
-                  return (
-                    <li key={rep.agent} className="tr-glass-tile px-4 py-3 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                          {channelLabel(rep.agent)}
-                        </strong>
-                        <span
-                          className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
-                          style={{ backgroundColor: pillBg, color: pillFg }}
-                        >
-                          {dir}
-                        </span>
-                      </div>
-                      <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                        {rep.summary}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-              {visibleReports.length > 8 && (
-                <button
-                  type="button"
-                  onClick={() => setExpandAllChannels((v) => !v)}
-                  className="text-xs font-semibold underline decoration-dotted"
-                  style={{ color: "var(--accent-primary)" }}
-                >
-                  {expandAllChannels
-                    ? "Collapse extra channels"
-                    : `Show all ${visibleReports.length} research channels`}
-                </button>
-              )}
-            </div>
-            );
-          })()}
-          </div>
-          )}
-
-          {/* Quick-jump links even before full AI analysis */}
-          {!agentResult && (onOpenBacktester || onOpenNews || onOpenChart) && (
-            <div className="flex flex-wrap gap-2 border-t pt-4" style={{ borderColor: "var(--glass-border)" }}>
-              {onOpenNews && (
-                <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-3 py-1.5 text-xs">
-                  Read Latest News →
-                </button>
-              )}
-              {onOpenChart && (
-                <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-3 py-1.5 text-xs">
-                  View Price Chart →
-                </button>
-              )}
-              {onOpenBacktester && (
-                <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-3 py-1.5 text-xs">
-                  Test Strategies →
-                </button>
               )}
             </div>
           )}
         </div>
       )}
-    </section>
+
+      {/* Row 3: Full-Width 2-Column Grid of All 8 Research Channels (zero scroll tower, zero empty right void) */}
+      {agentResult && agentResult.agent_reports.length > 0 && (() => {
+        const visibleReports = agentResult.agent_reports.filter(
+          (r) => !r.agent.toLowerCase().includes("marketdata"),
+        );
+        const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 8);
+        return (
+          <section className="tr-surface p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                {visibleReports.length}-Channel AI Research Breakdown
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {onOpenCompare && (
+                  <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1 text-xs">
+                    Compare Competitors →
+                  </button>
+                )}
+                {onOpenBacktester && (
+                  <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-2.5 py-1 text-xs">
+                    Strategy Tester →
+                  </button>
+                )}
+                {onOpenNews && (
+                  <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1 text-xs">
+                    News &amp; Filings →
+                  </button>
+                )}
+                {onOpenChart && (
+                  <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-2.5 py-1 text-xs">
+                    Price Chart →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-2">
+              {shown.map((rep) => {
+                const dir = rep.direction.toUpperCase();
+                const pillBg =
+                  dir === "BULLISH"
+                    ? "var(--positive-soft)"
+                    : dir === "BEARISH"
+                      ? "var(--negative-soft)"
+                      : "var(--glass-tile)";
+                const pillFg =
+                  dir === "BULLISH"
+                    ? "var(--positive-ink)"
+                    : dir === "BEARISH"
+                      ? "var(--negative-ink)"
+                      : "var(--text-secondary)";
+                return (
+                  <div key={rep.agent} className="tr-glass-tile px-4 py-3.5 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                        {channelLabel(rep.agent)}
+                      </strong>
+                      <span
+                        className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                        style={{ backgroundColor: pillBg, color: pillFg }}
+                      >
+                        {dir}
+                      </span>
+                    </div>
+                    <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                      {rep.summary}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {visibleReports.length > 8 && (
+              <button
+                type="button"
+                onClick={() => setExpandAllChannels((v) => !v)}
+                className="text-xs font-semibold underline decoration-dotted"
+                style={{ color: "var(--accent-primary)" }}
+              >
+                {expandAllChannels
+                  ? "Collapse extra channels"
+                  : `Show all ${visibleReports.length} research channels`}
+              </button>
+            )}
+          </section>
+        );
+      })()}
+
+      {/* Quick-jump links before AI analysis */}
+      {!agentResult && (onOpenBacktester || onOpenNews || onOpenChart || onOpenCompare) && (
+        <div className="flex flex-wrap gap-2">
+          {onOpenNews && (
+            <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-3 py-1.5 text-xs">
+              Read Latest News →
+            </button>
+          )}
+          {onOpenCompare && (
+            <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-3 py-1.5 text-xs">
+              Compare Competitors →
+            </button>
+          )}
+          {onOpenChart && (
+            <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-3 py-1.5 text-xs">
+              View Price Chart →
+            </button>
+          )}
+          {onOpenBacktester && (
+            <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-3 py-1.5 text-xs">
+              Test Strategies →
+            </button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

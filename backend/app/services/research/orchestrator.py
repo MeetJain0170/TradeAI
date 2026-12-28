@@ -1436,7 +1436,11 @@ class ResearchOrchestrator:
                     if article.document_type in valid_types
                     else DocumentType.NEWS
                 )
-                publisher_url = article.canonical_url or article.source_url
+                publisher_url = (
+                    article.canonical_url
+                    if article.canonical_url and not is_discovery_url(article.canonical_url)
+                    else None
+                )
                 discovery_url = article.discovery_url
                 if (
                     discovery_url is None
@@ -1465,7 +1469,7 @@ class ResearchOrchestrator:
                         retrieved_at=article.retrieved_at,
                         canonical_company_id=identity.ticker,
                         canonical_source=canonical_source(
-                            article.source, publisher_url
+                            article.source, publisher_url or article.source_url
                         ),
                         corpus_origin=CorpusOrigin.FRESH_NEWS,
                         event_cluster_id=article.metadata.get("event_cluster_id"),

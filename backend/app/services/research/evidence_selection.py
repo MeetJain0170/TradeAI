@@ -86,6 +86,9 @@ _ROUTINE_COMPLIANCE_NOISE_TERMS = (
     "reconciliation of share capital",
     "certificate under regulation 74",
     "voting results",
+    "schedule of meet",
+    "analysts/institutional investor meet",
+    "con. call updates",
 )
 
 _STRATEGIC_GROWTH_TERMS = (
@@ -267,6 +270,23 @@ def _rank_key(item: Any) -> tuple[float, float, str]:
     return (-float(score), -decision, identifier)
 
 
+def _is_verified_rss_journalism(item: Any) -> bool:
+    """True when an RSS/Google-News item comes from a real named publisher with a substantive headline."""
+    src = str(getattr(item, "canonical_source", None) or getattr(item, "source", "") or "").strip().lower()
+    if not src or src in {"unknown", "google news", "google news rss", "google"}:
+        return False
+    title = str(getattr(item, "title", "") or "").strip()
+    if len(title) < 25:
+        return False
+    metadata = getattr(item, "metadata", {}) or {}
+    ent = metadata.get("entity_relevance_score")
+    if ent is not None and float(ent) < 0.75:
+        return False
+    provider = str(metadata.get("provider", "") or "").lower()
+    src_url = str(getattr(item, "source_url", "") or "")
+    return provider in {"google_news_rss", "rss", "publisher_rss", "gdelt", "yahoo_news"} or is_discovery_url(src_url)
+
+
 def is_substantive(item: Any, policy: SelectionPolicy | None = None) -> bool:
     """Whether a document carries enough inspectable content to be evidence."""
 
@@ -277,6 +297,13 @@ def is_substantive(item: Any, policy: SelectionPolicy | None = None) -> bool:
     quality = float(getattr(item, "content_quality_score", 0.0) or 0.0)
     metadata = getattr(item, "metadata", {}) or {}
     extraction_status = str(metadata.get("extraction_status", "") or "").upper()
+    if _is_verified_rss_journalism(item) and status.upper() in {
+        SUBSTANTIVE,
+        "VERIFIED_SUMMARY",
+        "SNIPPET_ONLY",
+        "TITLE_ONLY",
+    }:
+        return True
     if status.upper() not in {SUBSTANTIVE, "VERIFIED_SUMMARY"}:
         return False
     return not (
@@ -387,7 +414,8 @@ def check_hard_eligibility(
 
     canonical_url = getattr(item, "canonical_url", None)
     source_url = getattr(item, "source_url", None)
-    if canonical_url and is_discovery_url(str(canonical_url)):
+    verified_rss = _is_verified_rss_journalism(item)
+    if canonical_url and is_discovery_url(str(canonical_url)) and not verified_rss:
         return (
             False,
             CandidateDisposition.REJECTED_SOURCE_POLICY,
@@ -398,6 +426,7 @@ def check_hard_eligibility(
         and source_url
         and is_discovery_url(str(source_url))
         and str(getattr(item, "content_quality_status", "")) != SUBSTANTIVE
+        and not verified_rss
     ):
         return (
             False,
