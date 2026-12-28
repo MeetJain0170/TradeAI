@@ -2934,3 +2934,19 @@ export async function runQuantStatArb(payload: {
 export async function fetchMasterKnowledgeBase(): Promise<MasterKnowledgeBaseResponse> {
   return apiFetch<MasterKnowledgeBaseResponse>("/api/v1/quant/knowledge-base");
 }
+
+export type CompetitorPeersResponse = {
+  available: boolean;
+  sector?: string;
+  peer_count?: number;
+  peers: { symbol: string; price: number; ret_20d_pct: number; ret_60d_pct: number }[];
+  peer_rank_20d?: string | null;
+  industry_percentile_20d?: number | null;
+  top_peer?: string | null;
+};
+
+export async function fetchCompetitorPeers(symbol: string): Promise<CompetitorPeersResponse> {
+  return apiFetch<CompetitorPeersResponse>(
+    `/api/v1/intelligence/peers/${encodeURIComponent(symbol.trim().toUpperCase())}`,
+  );
+}

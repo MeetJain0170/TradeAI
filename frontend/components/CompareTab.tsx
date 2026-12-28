@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   compareStocks,
+  fetchCompetitorPeers,
   type CompareStockItem,
   type CompareStocksResponse,
 } from "@/lib/api";
@@ -192,10 +193,12 @@ export default function CompareTab({
   const [symbols, setSymbols] = useState<string[]>(defaultPair);
   const [data, setData] = useState<CompareStocksResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [peersLoading, setPeersLoading] = useState(false);
+  const [showMetricTable, setShowMetricTable] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const runCompare = useCallback(async (list: string[]) => {
-    const clean = list.map((s) => s.trim().toUpperCase()).filter(Boolean).slice(0, 5);
+    const clean = list.map((s) => s.trim().toUpperCase()).filter(Boolean).slice(0, 10);
     if (clean.length < 2) {
       setData(null);
       setError(null);
@@ -213,6 +216,28 @@ export default function CompareTab({
     }
   }, []);
 
+  const handleLoadCompetitors = useCallback(async () => {
+    const anchor = (symbols[0] || initialSymbol).trim().toUpperCase();
+    if (!anchor) return;
+    setPeersLoading(true);
+    setError(null);
+    try {
+      const res = await fetchCompetitorPeers(anchor);
+      const peerSyms = (res.peers ?? []).map((p) => p.symbol.toUpperCase()).filter((s) => s !== anchor);
+      const merged = Array.from(new Set([anchor, ...peerSyms])).slice(0, 10);
+      if (merged.length >= 2) {
+        setSymbols(merged);
+        await runCompare(merged);
+      } else {
+        setError(`Could not find additional industry competitors for ${anchor}.`);
+      }
+    } catch {
+      setError(`Could not fetch competitors for ${anchor}.`);
+    } finally {
+      setPeersLoading(false);
+    }
+  }, [symbols, initialSymbol, runCompare]);
+
   useEffect(() => {
     void runCompare(symbols);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -221,7 +246,7 @@ export default function CompareTab({
   const addSymbolByCode = (rawSym: string) => {
     const sym = rawSym.trim().toUpperCase();
     if (!sym) return;
-    if (symbols.includes(sym) || symbols.length >= 5) {
+    if (symbols.includes(sym) || symbols.length >= 10) {
       return;
     }
     const next = [...symbols, sym];
@@ -344,13 +369,21 @@ export default function CompareTab({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
-              Side-by-Side Equity Comparator
+              Competitor &amp; Peer Comparator (2 to 10 Stocks)
             </h2>
             <p className="mt-1 text-[13.5px]" style={{ color: "var(--text-secondary)" }}>
-              Compare 2 to 5 global stocks across momentum, profitability, cash flow, and valuation with automatic metric leaders.
+              Benchmark any stock against up to 9 competitors to see clear winners, close contenders, and why others trailed.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleLoadCompetitors()}
+              disabled={peersLoading || loading}
+              className="tr-btn-primary px-3 py-1 text-xs font-semibold disabled:opacity-50"
+            >
+              {peersLoading ? "Finding Peers…" : `Auto-Compare ${symbols[0] || initialSymbol} vs Competitors`}
+            </button>
             {PRESETS.map((p) => (
               <button
                 key={p.label}
@@ -405,11 +438,11 @@ export default function CompareTab({
               Clear
             </button>
           )}
-          {symbols.length < 5 && (
+          {symbols.length < 10 && (
             <div className="w-72 max-w-full">
               <StockSearch
                 onSelect={(sym) => addSymbolByCode(sym)}
-                placeholder={`Search stock by name or ticker (${symbols.length}/5)…`}
+                placeholder={`Add stock to compare (${symbols.length}/10)…`}
               />
             </div>
           )}
@@ -432,7 +465,7 @@ export default function CompareTab({
               color: "var(--text-secondary)",
             }}
           >
-            Search and add {2 - symbols.length} more stock{2 - symbols.length === 1 ? "" : "s"} above (up to 5 total) to run a live side-by-side comparison.
+            Search and add {2 - symbols.length} more stock{2 - symbols.length === 1 ? "" : "s"} above (up to 10 total) to run a live side-by-side comparison.
           </div>
         )}
 
@@ -451,61 +484,74 @@ export default function CompareTab({
           </div>
         ) : data && data.items.length > 0 ? (
           <>
-            {/* Top summary cards */}
-            <div
-              className={`mt-5 grid gap-3 sm:grid-cols-2 ${
-                data.items.length >= 5
-                  ? "lg:grid-cols-5"
-                  : data.items.length === 4
-                    ? "lg:grid-cols-4"
-                    : "lg:grid-cols-3"
-              }`}
-            >
-              {data.items.map((item) => {
-                const isOverallWinner = data.winners.overall === item.symbol;
-                return (
-                  <div
-                    key={item.symbol}
-                    className="tr-glass-tile flex flex-col justify-between p-4"
-                    style={{
-                      borderColor: isOverallWinner ? "var(--positive)" : "var(--glass-border)",
-                    }}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-sm font-bold">{item.symbol}</span>
+            {/* Competitor Standing Ranked Leaderboard (scales cleanly from 2 to 10 stocks) */}
+            <div className="mt-5 space-y-2">
+              {[...data.items]
+                .sort((a, b) => b.composite_score - a.composite_score)
+                .map((item, rankIdx) => {
+                  const isLeader = rankIdx === 0;
+                  return (
+                    <div
+                      key={item.symbol}
+                      className="tr-glass-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                      style={{
+                        borderColor: isLeader ? "var(--positive)" : "var(--glass-border)",
+                      }}
+                    >
+                      <div className="flex min-w-[200px] items-center gap-3">
                         <span
-                          className="rounded-md px-2 py-0.5 font-mono text-[11px] font-bold"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold"
                           style={{
-                            backgroundColor: isOverallWinner ? "var(--positive-soft)" : "var(--glass-bg)",
-                            color: isOverallWinner ? "var(--positive-ink)" : "var(--text-secondary)",
+                            backgroundColor: isLeader ? "var(--positive-soft)" : "var(--glass-bg)",
+                            color: isLeader ? "var(--positive-ink)" : "var(--text-secondary)",
                           }}
                         >
-                          {isOverallWinner ? `★ Leader · ${item.grade}` : item.grade}
+                          #{rankIdx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-bold">{item.symbol}</span>
+                            <span
+                              className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                              style={{
+                                backgroundColor: isLeader ? "var(--positive-soft)" : "var(--glass-bg)",
+                                color: isLeader ? "var(--positive-ink)" : "var(--text-secondary)",
+                              }}
+                            >
+                              {isLeader ? `★ Leader · ${item.grade}` : item.grade}
+                            </span>
+                          </div>
+                          <p className="truncate text-xs" style={{ color: "var(--text-muted)" }}>
+                            {item.name} · {item.sector}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-1 items-center gap-3 min-w-[160px] max-w-[320px]">
+                        <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: "var(--glass-bg)" }}>
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${Math.min(100, Math.max(8, item.composite_score))}%`,
+                              backgroundColor: isLeader ? "var(--bullish)" : "var(--accent-primary)",
+                            }}
+                          />
+                        </div>
+                        <span className="w-16 text-right font-mono text-xs font-bold tr-tabular">
+                          {item.composite_score}/100
                         </span>
                       </div>
-                      <p className="mt-1 truncate text-xs font-medium" style={{ color: "var(--text-primary)" }}>
-                        {item.name}
-                      </p>
-                      <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                        {item.sector}
-                      </p>
-                      {item.overview && (
-                        <p className="mt-2 line-clamp-3 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                          {item.overview}
-                        </p>
-                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onSelectAndAnalyze(item.symbol)}
+                        className="tr-btn-secondary px-3 py-1.5 text-xs font-medium"
+                      >
+                        Analyze →
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => onSelectAndAnalyze(item.symbol)}
-                      className="tr-btn-secondary mt-3 w-full py-1.5 text-xs font-medium"
-                    >
-                      Open & Analyze
-                    </button>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
 
             {/* Plain-English Narrative Verdict & Runner-Up Breakdown */}
@@ -556,8 +602,22 @@ export default function CompareTab({
               );
             })()}
 
+            {/* Progressive Disclosure Toggle for Raw Metric Matrix in Consumer Mode */}
+            {uiMode === "consumer" && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={() => setShowMetricTable((v) => !v)}
+                  className="tr-btn-secondary px-3.5 py-1.5 text-xs font-semibold"
+                >
+                  {showMetricTable ? "Hide full metrics table ↑" : `Show side-by-side numbers (${data.items.length} stocks) ↓`}
+                </button>
+              </div>
+            )}
+
             {/* Side-by-Side Metric Matrix */}
-            <div className="mt-5 overflow-x-auto rounded-xl border" style={{ borderColor: "var(--glass-border)" }}>
+            {(uiMode === "dev" || showMetricTable) && (
+            <div className="mt-4 overflow-x-auto rounded-xl border" style={{ borderColor: "var(--glass-border)" }}>
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr style={{ borderBottom: "1px solid var(--glass-border)", backgroundColor: "var(--glass-tile)" }}>
@@ -613,6 +673,7 @@ export default function CompareTab({
                 </tbody>
               </table>
             </div>
+            )}
           </>
         ) : null}
       </section>

@@ -74,6 +74,7 @@ const DEFAULT_ENABLED_AGENTS = [
   "news",
   "forecast",
   "macro",
+  "competitor",
   "backtest",
 ];
 const DEFAULT_SYMBOL = "RELIANCE.NS";
@@ -549,6 +550,7 @@ export default function HomePage() {
                 <div className="xl:col-span-8">
                   <PanelErrorBoundary label="Command Center">
                     <TradePlanCard
+                      uiMode={uiMode}
                       symbol={selectedSymbol}
                       externalPlan={agentResult?.trade_plan ?? null}
                       conviction={agentResult?.conviction ?? null}

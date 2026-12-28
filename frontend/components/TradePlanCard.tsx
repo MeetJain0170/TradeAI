@@ -15,6 +15,8 @@ import {
   type TradePlan,
 } from "@/lib/api";
 
+import type { UIMode } from "@/lib/uiMode";
+
 const CHANNEL_LABELS: Record<string, string> = {
   technical: "Technicals",
   chartpattern: "Chart Patterns",
@@ -22,6 +24,8 @@ const CHANNEL_LABELS: Record<string, string> = {
   news: "News & Filings",
   forecast: "Price Outlook",
   macro: "Sector & Macro",
+  competitor: "Competitor Standing",
+  competitorbenchmark: "Competitor Standing",
   backtest: "Strategy Backtest",
 };
 
@@ -218,6 +222,7 @@ function PriceLadderBar({
 }
 
 export default function TradePlanCard({
+  uiMode = "consumer",
   symbol,
   externalPlan,
   conviction,
@@ -228,6 +233,7 @@ export default function TradePlanCard({
   onOpenChart,
   onOpenPaperTrade,
 }: {
+  uiMode?: UIMode;
   symbol: string;
   externalPlan?: TradePlan | null;
   conviction?: ConvictionSummary | null;
@@ -241,6 +247,7 @@ export default function TradePlanCard({
   const [plan, setPlan] = useState<TradePlan | null>(externalPlan ?? null);
   const [regime, setRegime] = useState<RegimeSnapshot | null>(null);
   const [quantSnap, setQuantSnap] = useState<QuantTearsheetResponse | null>(null);
+  const [showDeepDetails, setShowDeepDetails] = useState(false);
   const [expandAllDrivers, setExpandAllDrivers] = useState(false);
   const [expandAllChannels, setExpandAllChannels] = useState(false);
   const [activeHorizon, setActiveHorizon] = useState<TradeHorizon>("positional");
@@ -349,10 +356,10 @@ export default function TradePlanCard({
             className="flex flex-wrap items-center justify-between gap-4 border-t pt-5"
             style={{ borderColor: "var(--glass-border)" }}
           >
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-3">
                 <span
-                  className="rounded-lg px-3 py-1 text-xs font-bold tracking-wide"
+                  className="rounded-lg px-3.5 py-1.5 text-xs font-bold tracking-wide"
                   style={{
                     backgroundColor: actionColors(rec.action).bg,
                     color: actionColors(rec.action).fg,
@@ -365,18 +372,22 @@ export default function TradePlanCard({
                     Grade {conviction.grade} · {conviction.score_0_100}/100
                   </span>
                 )}
-                <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  {rec.confidence.calibrated_pct != null
-                    ? `${Math.round(rec.confidence.calibrated_pct)}% historical hit rate`
-                    : "Uncalibrated"}
-                </span>
-                <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  Evidence:{" "}
-                  <strong style={{ color: "var(--text-primary)" }}>{plan.evidence_quality}</strong>
-                </span>
+                {uiMode === "dev" && (
+                  <>
+                    <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                      {rec.confidence.calibrated_pct != null
+                        ? `${Math.round(rec.confidence.calibrated_pct)}% historical hit rate`
+                        : "Uncalibrated"}
+                    </span>
+                    <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                      Evidence:{" "}
+                      <strong style={{ color: "var(--text-primary)" }}>{plan.evidence_quality}</strong>
+                    </span>
+                  </>
+                )}
               </div>
 
-              {conviction && (
+              {uiMode === "dev" && conviction && (
                 <div className="flex flex-wrap gap-3.5 text-xs">
                   {conviction.pillars.map((p) => (
                     <span
@@ -401,9 +412,11 @@ export default function TradePlanCard({
               )}
             </div>
 
-            <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              Valid until <strong style={{ color: "var(--text-primary)" }}>{rec.valid_until}</strong>
-            </div>
+            {uiMode === "dev" && (
+              <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                Valid until <strong style={{ color: "var(--text-primary)" }}>{rec.valid_until}</strong>
+              </div>
+            )}
           </div>
 
           <PriceLadderBar
@@ -411,13 +424,17 @@ export default function TradePlanCard({
             current={plan.current_price}
             entryZone={rec.entry_zone}
             target1={rec.target_1}
-            target2={rec.target_2}
+            target2={uiMode === "dev" ? rec.target_2 : null}
             cur={cur}
-            pricingBasis={rec.pricing_basis}
+            pricingBasis={uiMode === "dev" ? rec.pricing_basis : undefined}
           />
 
           <div
-            className="grid grid-cols-2 gap-4 border-y py-4 sm:grid-cols-3 lg:grid-cols-6"
+            className={`grid gap-4 border-y py-4 ${
+              uiMode === "dev"
+                ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+                : "grid-cols-3"
+            }`}
             style={{ borderColor: "var(--glass-border)" }}
           >
             {[
@@ -428,31 +445,36 @@ export default function TradePlanCard({
                     ? `${fmtMoney(rec.entry_zone[0], cur)}–${fmtMoney(rec.entry_zone[1], cur)}`
                     : "—",
                 color: "var(--text-primary)",
+                consumer: true,
               },
-              { label: "Stop-Loss", val: fmtMoney(rec.stop_loss, cur), color: "var(--negative-ink)" },
-              { label: "Target 1", val: fmtMoney(rec.target_1, cur), color: "var(--positive-ink)" },
-              { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent-primary)" },
+              { label: "Safety Exit", val: fmtMoney(rec.stop_loss, cur), color: "var(--negative-ink)", consumer: true },
+              { label: "Target", val: fmtMoney(rec.target_1, cur), color: "var(--positive-ink)", consumer: true },
+              { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent-primary)", consumer: false },
               {
                 label: "Risk / Reward",
                 val: rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—",
                 color: "var(--text-primary)",
+                consumer: false,
               },
               {
                 label: "Max Position",
                 val: rec.max_position_pct > 0 ? `${(rec.max_position_pct * 100).toFixed(1)}%` : "0% (Wait)",
                 color: "var(--text-primary)",
+                consumer: false,
               },
-            ].map((item) => (
-              <div key={item.label}>
-                <div className="tr-micro-label">{item.label}</div>
-                <div
-                  className="mt-1 font-mono text-lg font-semibold tr-tabular"
-                  style={{ color: item.color }}
-                >
-                  {item.val}
+            ]
+              .filter((item) => uiMode === "dev" || item.consumer)
+              .map((item) => (
+                <div key={item.label}>
+                  <div className="tr-micro-label">{item.label}</div>
+                  <div
+                    className="mt-1 font-mono text-lg font-semibold tr-tabular"
+                    style={{ color: item.color }}
+                  >
+                    {item.val}
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
           </div>
 
           {/* Side-by-side translucent callout cards with 2px left semantic border */}
@@ -477,6 +499,37 @@ export default function TradePlanCard({
             </div>
           </div>
 
+          {uiMode === "consumer" && (
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeepDetails((v) => !v)}
+                className="tr-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold"
+              >
+                <span>
+                  {showDeepDetails
+                    ? "Hide detailed breakdown"
+                    : "See why — AI Analysts, Health Check & Key Drivers"}
+                </span>
+                <span>{showDeepDetails ? "↑" : "↓"}</span>
+              </button>
+              <div className="flex flex-wrap gap-2">
+                {onOpenNews && (
+                  <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
+                    News →
+                  </button>
+                )}
+                {onOpenChart && (
+                  <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-2.5 py-1.5 text-xs">
+                    Chart →
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {(uiMode === "dev" || showDeepDetails) && (
+          <div className="space-y-5">
           <div className="grid gap-6 md:grid-cols-2">
             <div>
               <div className="flex items-center justify-between gap-2">
@@ -693,6 +746,8 @@ export default function TradePlanCard({
                 );
               })()}
             </div>
+          )}
+          </div>
           )}
 
           {/* Quick-jump links even before full AI analysis */}
