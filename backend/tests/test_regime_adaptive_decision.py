@@ -69,7 +69,17 @@ def _all_nine(
 
 
 def _gate_pass() -> EvidenceGateResult:
-    return EvidenceGateResult(status="SUFFICIENT_EVIDENCE", passed=True, score=0.78, reasons=[])
+    return EvidenceGateResult(
+        status="SUFFICIENT_EVIDENCE",
+        score=0.78,
+        company_evidence_count=8,
+        unique_sources=5,
+        primary_sources=2,
+        tier_1_sources=3,
+        fresh_evidence=6,
+        decision_relevance_average=0.75,
+        substantive_documents=8,
+    )
 
 
 def test_trending_regime_boosts_trend_and_quant_over_chart_noise() -> None:
