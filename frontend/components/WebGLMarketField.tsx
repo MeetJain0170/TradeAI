@@ -377,8 +377,8 @@ export default function WebGLMarketField({
       mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * 0.045;
       mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * 0.045;
 
-      const baseRgb: [number, number, number] = isLight ? [0.22, 0.27, 0.35] : [0.64, 0.62, 0.58];
-      const accentRgb: [number, number, number] = isLight ? [0.72, 0.52, 0.12] : [0.831, 0.686, 0.216];
+      const baseRgb: [number, number, number] = isLight ? [0.094, 0.153, 0.251] : [0.64, 0.62, 0.58];
+      const accentRgb: [number, number, number] = isLight ? [0.68, 0.50, 0.14] : [0.831, 0.686, 0.216];
       const varNum = variant === "hero" ? 1.0 : 0.0;
 
       gl.clearColor(0, 0, 0, 0);

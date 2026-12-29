@@ -108,83 +108,85 @@
   color-scheme: dark;
 }
 
-/* Swiss Private Bank — Architectural Porcelain & Jet Obsidian Light Mode */
+/* Royal Sovereign - Low-Glare Warm Limestone, Regal Navy & Champagne Gold Light Mode */
 [data-theme="light"],
 .light {
-  --bg-canvas: #eef1f5;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f7f9fc;
-  --bg-hover: #e5e9f0;
+  /* Toned-down low-glare matte parchment & champagne linen (zero blinding #ffffff glare) */
+  --bg-canvas: #e5e0d6;
+  --bg-surface: #efeae1;
+  --bg-elevated: #e8e2d7;
+  --bg-hover: #ddd6c9;
 
   --glass-bg: linear-gradient(
     160deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(251, 252, 254, 0.96) 60%,
-    rgba(247, 249, 252, 0.98) 100%
+    rgba(243, 239, 231, 0.96) 0%,
+    rgba(237, 232, 222, 0.95) 58%,
+    rgba(232, 226, 215, 0.97) 100%
   );
-  --glass-bg-solid: rgba(255, 255, 255, 0.98);
-  --glass-tile: #f8fafc;
-  --glass-border: rgba(15, 23, 42, 0.11);
-  --glass-highlight: rgba(255, 255, 255, 1);
-  --glass-sheen: rgba(15, 23, 42, 0.045);
+  --glass-bg-solid: rgba(239, 234, 225, 0.97);
+  --glass-tile: #e7e1d6;
+  --glass-border: rgba(22, 34, 53, 0.14);
+  --glass-highlight: rgba(255, 250, 240, 0.85);
+  --glass-sheen: rgba(181, 137, 46, 0.11);
   --glass-specular-line: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(15, 23, 42, 0.08) 25%,
-    rgba(196, 149, 44, 0.38) 50%,
-    rgba(15, 23, 42, 0.08) 75%,
+    rgba(255, 250, 240, 0.7) 22%,
+    rgba(181, 137, 46, 0.55) 50%,
+    rgba(255, 250, 240, 0.7) 78%,
     transparent 100%
   );
   --glass-shadow:
-    0 1px 0 0 rgba(255, 255, 255, 0.95) inset,
-    0 1px 3px rgba(15, 23, 42, 0.06),
-    0 14px 34px -12px rgba(15, 23, 42, 0.11);
+    0 1px 0 0 rgba(255, 251, 242, 0.72) inset,
+    0 1px 3px rgba(22, 34, 53, 0.08),
+    0 14px 34px -12px rgba(22, 34, 53, 0.16);
   --glass-shadow-hover:
-    0 1px 0 0 rgba(255, 255, 255, 1) inset,
-    0 2px 6px rgba(15, 23, 42, 0.07),
-    0 22px 46px -12px rgba(15, 23, 42, 0.15);
+    0 1px 0 0 rgba(255, 251, 242, 0.88) inset,
+    0 3px 8px rgba(22, 34, 53, 0.10),
+    0 22px 46px -12px rgba(22, 34, 53, 0.21);
 
-  --border-subtle: rgba(15, 23, 42, 0.10);
-  --border-strong: rgba(15, 23, 42, 0.22);
+  --border-subtle: rgba(22, 34, 53, 0.12);
+  --border-strong: rgba(22, 34, 53, 0.25);
 
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
+  /* Deep Regal Navy-Obsidian Typography */
+  --text-primary: #141c29;
+  --text-secondary: #394456;
+  --text-muted: #5d6676;
 
-  /* Monolithic Jet Obsidian Primary Accent (Crisp Swiss Luxury, Zero Muddy Brown) */
-  --accent: #111827;
-  --accent-primary: #111827;
-  --accent-hover: #1f2937;
-  --accent-soft: rgba(15, 23, 42, 0.075);
-  --accent-ring: rgba(15, 23, 42, 0.24);
-  --accent-ink: #ffffff;
-  --accent-glow: 0 8px 20px -4px rgba(15, 23, 42, 0.24);
+  /* Royal Signature Accent: Regal Midnight Navy + Champagne Gold Rim */
+  --accent: #182740;
+  --accent-primary: #182740;
+  --accent-hover: #213659;
+  --accent-soft: rgba(24, 39, 64, 0.09);
+  --accent-ring: rgba(181, 137, 46, 0.50);
+  --accent-ink: #f6ecd2;
+  --accent-glow: 0 10px 24px -6px rgba(20, 32, 54, 0.36);
 
-  --positive: #059669;
-  --bullish: #059669;
-  --positive-soft: rgba(5, 150, 105, 0.11);
-  --positive-ink: #047857;
+  --positive: #0d7a55;
+  --bullish: #0d7a55;
+  --positive-soft: rgba(13, 122, 85, 0.13);
+  --positive-ink: #085e41;
 
-  --negative: #dc2626;
-  --bearish: #dc2626;
-  --negative-soft: rgba(220, 38, 38, 0.10);
-  --negative-ink: #b91c1c;
+  --negative: #b8292f;
+  --bearish: #b8292f;
+  --negative-soft: rgba(184, 41, 47, 0.12);
+  --negative-ink: #941b21;
 
-  --caution: #d97706;
-  --cautious: #d97706;
-  --caution-soft: rgba(217, 119, 6, 0.12);
-  --caution-ink: #b45309;
+  --caution: #a96d12;
+  --cautious: #a96d12;
+  --caution-soft: rgba(181, 137, 46, 0.16);
+  --caution-ink: #7d500a;
 
-  --tr-chart-text: #0f172a;
-  --tr-chart-text-muted: #475569;
-  --tr-chart-grid: rgba(15, 23, 42, 0.06);
-  --tr-chart-border: rgba(15, 23, 42, 0.10);
-  --tr-chart-crosshair: rgba(15, 23, 42, 0.45);
-  --tr-chart-crosshair-label: #0f172a;
+  --tr-chart-text: #141c29;
+  --tr-chart-text-muted: #4b5565;
+  --tr-chart-grid: rgba(22, 34, 53, 0.08);
+  --tr-chart-border: rgba(22, 34, 53, 0.13);
+  --tr-chart-crosshair: rgba(158, 116, 32, 0.58);
+  --tr-chart-crosshair-label: #182740;
 
-  --scrollbar-thumb: rgba(15, 23, 42, 0.18);
-  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.42);
-  --scrollbar-thumb-active: rgba(15, 23, 42, 0.65);
+  --scrollbar-thumb: rgba(24, 39, 64, 0.22);
+  --scrollbar-thumb-hover: rgba(168, 125, 36, 0.62);
+  --scrollbar-thumb-active: rgba(24, 39, 64, 0.72);
 
   color-scheme: light;
 }
@@ -468,14 +470,27 @@
 }
 
 [data-theme="light"] .tr-glass-tile {
-  background: #ffffff;
-  border-color: rgba(15, 23, 42, 0.10);
-  border-top-color: rgba(15, 23, 42, 0.10);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  background: linear-gradient(160deg, rgba(244, 240, 232, 0.92), rgba(235, 229, 218, 0.92));
+  border-color: rgba(22, 34, 53, 0.13);
+  border-top-color: rgba(255, 251, 242, 0.82);
+  box-shadow: 0 2px 6px rgba(22, 34, 53, 0.06);
+}
+
+[data-theme="light"] .tr-btn-primary {
+  border: 1px solid rgba(212, 175, 55, 0.52);
+  box-shadow: 0 1px 0 rgba(212, 175, 55, 0.25) inset, var(--accent-glow);
+}
+
+[data-theme="light"] .tr-btn-primary:hover:not(:disabled) {
+  border-color: rgba(212, 175, 55, 0.85);
 }
 
 [data-theme="light"] .tr-nav-active {
-  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 12px -4px rgba(22, 34, 53, 0.18);
+}
+
+[data-theme="light"] .tr-nav-active::before {
+  background-color: #b5892e;
 }
 
 .tr-glass-tile-interactive:hover {
@@ -497,9 +512,9 @@
 }
 
 [data-theme="light"] .tr-input {
-  background: #ffffff;
-  border-color: rgba(24, 24, 27, 0.18);
-  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04) inset;
+  background: #f5f2eb;
+  border-color: rgba(22, 34, 53, 0.20);
+  box-shadow: 0 1px 2px rgba(22, 34, 53, 0.05) inset;
 }
 
 [data-theme="light"] .tr-input::placeholder {
