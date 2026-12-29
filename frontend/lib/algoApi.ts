@@ -367,6 +367,30 @@ export async function updateAlgoBotStatus(
   });
 }
 
+export async function updateAlgoBotSettings(
+  botId: string,
+  payload: {
+    name?: string;
+    allocated_budget?: number;
+    broker_target?: string;
+    interval?: AlgoTimeframe;
+    exec_algo?: AlgoExecPolicy;
+    slices?: number;
+    stop_loss_pct?: number;
+    take_profit_pct?: number;
+    trailing_stop_pct?: number;
+    daily_max_loss_pct?: number;
+    max_positions?: number;
+    max_single_stock_pct?: number;
+    reset_drift_baseline?: boolean;
+  },
+): Promise<{ bot: AlgoBotItem }> {
+  return apiFetch(`/api/v1/algo/bots/${botId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function deleteAlgoBot(botId: string): Promise<{ deleted: boolean }> {
   return apiFetch(`/api/v1/algo/bots/${botId}`, { method: "DELETE" });
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { searchMarketSymbols, type SymbolSearchResult } from "@/lib/api";
 import {
   approveBrokerOrder,
@@ -13,6 +14,7 @@ import {
   rejectBrokerOrder,
   runAlgoBacktest,
   tickAlgoFleet,
+  updateAlgoBotSettings,
   updateAlgoBotStatus,
   type AlgoBacktestResponse,
   type AlgoBotItem,
@@ -186,6 +188,23 @@ export default function AlgoDeskTab({
   const [ticking, setTicking] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [tickEvents, setTickEvents] = useState<string[]>([]);
+  const [editingBot, setEditingBot] = useState<AlgoBotItem | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editDraft, setEditDraft] = useState<{
+    name: string;
+    allocated_budget: number;
+    broker_target: string;
+    interval: AlgoTimeframe;
+    exec_algo: AlgoExecPolicy;
+    slices: number;
+    stop_loss_pct: number;
+    take_profit_pct: number;
+    trailing_stop_pct: number;
+    daily_max_loss_pct: number;
+    max_positions: number;
+    max_single_stock_pct: number;
+    reset_drift_baseline: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const pendingApprovals = useMemo(
@@ -425,6 +444,45 @@ export default function AlgoDeskTab({
       pushToast(`Removed ${bot.name}`, { tone: "info" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete bot.");
+    }
+  };
+
+  const openBotSettings = (bot: AlgoBotItem) => {
+    setEditingBot(bot);
+    setEditDraft({
+      name: bot.name,
+      allocated_budget: bot.allocated_budget,
+      broker_target: bot.broker_target,
+      interval: (bot.strategy_ast?.timeframe?.interval ?? bot.interval ?? "1d") as AlgoTimeframe,
+      exec_algo: (bot.strategy_ast?.execution?.algo ?? "VWAP") as AlgoExecPolicy,
+      slices: bot.strategy_ast?.execution?.slices ?? 4,
+      stop_loss_pct: bot.strategy_ast?.exit_risk?.stop_loss_pct ?? 3.5,
+      take_profit_pct: bot.strategy_ast?.exit_risk?.take_profit_pct ?? 8.0,
+      trailing_stop_pct: bot.strategy_ast?.exit_risk?.trailing_stop_pct ?? 2.5,
+      daily_max_loss_pct: bot.strategy_ast?.exit_risk?.daily_max_loss_pct ?? 3.0,
+      max_positions: bot.strategy_ast?.allocation?.max_positions ?? 4,
+      max_single_stock_pct: bot.strategy_ast?.allocation?.max_single_stock_pct ?? 30,
+      reset_drift_baseline: false,
+    });
+  };
+
+  const handleSaveBotSettings = async () => {
+    if (!editingBot || !editDraft) return;
+    setEditSaving(true);
+    setError(null);
+    try {
+      await updateAlgoBotSettings(editingBot.id, editDraft);
+      await refreshAll(true);
+      pushToast("Bot settings updated", {
+        detail: `${editDraft.name} · ${editDraft.exec_algo} (${editDraft.slices} slices)`,
+        tone: "success",
+      });
+      setEditingBot(null);
+      setEditDraft(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update bot settings.");
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -1234,7 +1292,14 @@ export default function AlgoDeskTab({
                     <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
                       {bot.bars_processed} bars · {bot.total_trades} orders
                     </span>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openBotSettings(bot)}
+                        className="tr-btn-secondary px-3 py-1 text-xs font-semibold"
+                      >
+                        Settings
+                      </button>
                       {bot.status === "RUNNING_PAPER" ? (
                         <button type="button" onClick={() => void handleBotToggle(bot, "PAUSED_MANUAL")} className="tr-btn-secondary px-3 py-1 text-xs">
                           Pause
@@ -1425,6 +1490,224 @@ export default function AlgoDeskTab({
           </section>
         </div>
       )}
+
+      {/* Portal Modal: Safe Live Bot Settings Editor */}
+      {editingBot &&
+        editDraft &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9985] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Edit bot settings"
+            onClick={() => {
+              setEditingBot(null);
+              setEditDraft(null);
+            }}
+          >
+            <div
+              onWheel={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="tr-fade-in flex max-h-[86vh] w-full max-w-[540px] flex-col overflow-hidden rounded-2xl border"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "0 28px 72px rgba(0, 0, 0, 0.6)",
+              }}
+            >
+              <div className="flex items-center justify-between border-b px-5 py-4" style={{ borderColor: "var(--glass-border)" }}>
+                <div>
+                  <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                    Live Bot Controls &amp; Risk Limits
+                  </div>
+                  <h3 className="mt-0.5 text-base font-semibold">Settings: {editingBot.name}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBot(null);
+                    setEditDraft(null);
+                  }}
+                  className="tr-btn-secondary flex h-8 w-8 items-center justify-center text-base"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4 text-xs">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 sm:col-span-2">
+                    <span className="tr-micro-label">Bot Name</span>
+                    <input
+                      type="text"
+                      value={editDraft.name}
+                      onChange={(e) => setEditDraft((d) => (d ? { ...d, name: e.target.value } : d))}
+                      className="tr-input w-full px-3 py-2 text-xs font-semibold"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="tr-micro-label">Allocated Budget</span>
+                    <input
+                      type="number"
+                      step={25000}
+                      min={10000}
+                      value={editDraft.allocated_budget}
+                      onChange={(e) => setEditDraft((d) => (d ? { ...d, allocated_budget: Number(e.target.value) || 0 } : d))}
+                      className="tr-input w-full px-3 py-2 font-mono text-xs font-semibold"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="tr-micro-label">Execution Route</span>
+                    <select
+                      value={editDraft.broker_target}
+                      onChange={(e) => setEditDraft((d) => (d ? { ...d, broker_target: e.target.value } : d))}
+                      className="tr-input w-full px-2.5 py-2 text-xs"
+                    >
+                      <option value="paper_desk">Live Paper Loop</option>
+                      <option value="zerodha_kite">Kite (HITL Queue)</option>
+                      <option value="upstox_v2">Upstox (HITL Queue)</option>
+                      <option value="dhan_hq">DhanHQ (HITL Queue)</option>
+                      <option value="openalgo_bridge">OpenAlgo (20+ Brokers)</option>
+                      <option value="alpaca">Alpaca US (HITL)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="space-y-1">
+                    <span className="tr-micro-label">Timeframe</span>
+                    <select
+                      value={editDraft.interval}
+                      onChange={(e) => setEditDraft((d) => (d ? { ...d, interval: e.target.value as AlgoTimeframe } : d))}
+                      className="tr-input w-full px-2.5 py-2 font-mono text-xs"
+                    >
+                      <option value="1m">1m</option>
+                      <option value="5m">5m</option>
+                      <option value="15m">15m</option>
+                      <option value="1h">1h</option>
+                      <option value="1d">1d</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="tr-micro-label">Execution Slicing</span>
+                    <select
+                      value={editDraft.exec_algo}
+                      onChange={(e) => {
+                        const pol = e.target.value as AlgoExecPolicy;
+                        setEditDraft((d) =>
+                          d ? { ...d, exec_algo: pol, slices: pol === "INSTANT" ? 1 : Math.max(2, d.slices) } : d,
+                        );
+                      }}
+                      className="tr-input w-full px-2.5 py-2 font-mono text-xs"
+                    >
+                      <option value="VWAP">VWAP</option>
+                      <option value="TWAP">TWAP</option>
+                      <option value="SMART_LIMIT">SMART LIMIT</option>
+                      <option value="INSTANT">INSTANT</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="tr-micro-label">Child Slices</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      disabled={editDraft.exec_algo === "INSTANT"}
+                      value={editDraft.slices}
+                      onChange={(e) => setEditDraft((d) => (d ? { ...d, slices: Math.max(1, Math.min(20, Number(e.target.value) || 1)) } : d))}
+                      className="tr-input w-full px-2.5 py-2 font-mono text-xs disabled:opacity-40"
+                    />
+                  </label>
+                </div>
+
+                <div className="tr-glass-tile p-3.5 space-y-2.5">
+                  <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                    Risk Guardrails &amp; Portfolio Limits
+                  </span>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <label className="space-y-1">
+                      <span className="text-[11px]" style={{ color: "var(--negative-ink)" }}>Stop Loss %</span>
+                      <input type="number" step={0.5} value={editDraft.stop_loss_pct} onChange={(e) => setEditDraft((d) => (d ? { ...d, stop_loss_pct: Number(e.target.value) || 2 } : d))} className="tr-input w-full px-2 py-1.5 font-mono text-xs" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px]" style={{ color: "var(--positive-ink)" }}>Take Profit %</span>
+                      <input type="number" step={0.5} value={editDraft.take_profit_pct} onChange={(e) => setEditDraft((d) => (d ? { ...d, take_profit_pct: Number(e.target.value) || 5 } : d))} className="tr-input w-full px-2 py-1.5 font-mono text-xs" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Trailing Stop %</span>
+                      <input type="number" step={0.5} value={editDraft.trailing_stop_pct} onChange={(e) => setEditDraft((d) => (d ? { ...d, trailing_stop_pct: Number(e.target.value) || 1.5 } : d))} className="tr-input w-full px-2 py-1.5 font-mono text-xs" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px]" style={{ color: "var(--caution-ink)" }}>Daily Pause %</span>
+                      <input type="number" step={0.5} value={editDraft.daily_max_loss_pct} onChange={(e) => setEditDraft((d) => (d ? { ...d, daily_max_loss_pct: Number(e.target.value) || 3 } : d))} className="tr-input w-full px-2 py-1.5 font-mono text-xs" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Max Positions</span>
+                      <input type="number" min={1} max={20} value={editDraft.max_positions} onChange={(e) => setEditDraft((d) => (d ? { ...d, max_positions: Number(e.target.value) || 4 } : d))} className="tr-input w-full px-2 py-1.5 font-mono text-xs" />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Max Stock %</span>
+                      <input type="number" min={5} max={100} value={editDraft.max_single_stock_pct} onChange={(e) => setEditDraft((d) => (d ? { ...d, max_single_stock_pct: Number(e.target.value) || 30 } : d))} className="tr-input w-full px-2 py-1.5 font-mono text-xs" />
+                    </label>
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}>
+                  <input
+                    type="checkbox"
+                    checked={editDraft.reset_drift_baseline}
+                    onChange={(e) => setEditDraft((d) => (d ? { ...d, reset_drift_baseline: e.target.checked } : d))}
+                    className="mt-0.5 h-3.5 w-3.5"
+                    style={{ accentColor: "var(--accent-primary)" }}
+                  />
+                  <span className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    <strong style={{ color: "var(--text-primary)" }}>Reset CUSUM drift &amp; daily P&amp;L counter</strong> (recommended only when intentionally changing strategy behavior or timeframe).
+                  </span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3.5" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-elevated)" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAst(editingBot.strategy_ast);
+                    setDeployBudget(editingBot.allocated_budget);
+                    setDeployBroker(editingBot.broker_target);
+                    setEditingBot(null);
+                    setEditDraft(null);
+                    switchSubTab("studio");
+                  }}
+                  className="text-xs font-medium underline decoration-dotted"
+                  style={{ color: "var(--accent-primary)" }}
+                >
+                  Open Rules in Studio to Re-Backtest
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingBot(null);
+                      setEditDraft(null);
+                    }}
+                    className="tr-btn-secondary px-3.5 py-2 text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={editSaving}
+                    onClick={() => void handleSaveBotSettings()}
+                    className="tr-btn-primary px-4 py-2 text-xs font-semibold"
+                  >
+                    {editSaving ? "Saving…" : "Save Settings"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

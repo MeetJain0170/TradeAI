@@ -76,6 +76,24 @@ class BotStatusRequest(BaseModel):
     reset_daily_pnl: bool = False
 
 
+class UpdateBotSettingsRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=96)
+    description: str | None = Field(default=None, max_length=320)
+    allocated_budget: float | None = Field(default=None, gt=1000.0)
+    broker_target: str | None = Field(default=None, max_length=32)
+    interval: Literal["1m", "5m", "15m", "1h", "1d"] | None = None
+    exec_algo: Literal["INSTANT", "TWAP", "VWAP", "SMART_LIMIT"] | None = None
+    slices: int | None = Field(default=None, ge=1, le=20)
+    stop_loss_pct: float | None = Field(default=None, ge=0.3, le=30.0)
+    take_profit_pct: float | None = Field(default=None, ge=0.5, le=80.0)
+    trailing_stop_pct: float | None = Field(default=None, ge=0.3, le=25.0)
+    daily_max_loss_pct: float | None = Field(default=None, ge=0.5, le=15.0)
+    max_positions: int | None = Field(default=None, ge=1, le=20)
+    max_single_stock_pct: float | None = Field(default=None, ge=5.0, le=100.0)
+    strategy_ast: AlgoStrategyAST | None = None
+    reset_drift_baseline: bool = False
+
+
 class FleetTickRequest(BaseModel):
     replay_bar: bool = False
 
@@ -220,6 +238,94 @@ async def update_bot_status(
         bot.drift_status = "WARMING_UP"
         bot.cusum_stat = 0.0
     bot.last_message = f"Status changed to {payload.status}."
+    await session.flush()
+    return success_response({"bot": _serialize_bot(bot)})
+
+
+@router.patch("/bots/{bot_id}", response_model=SuccessResponse[dict[str, Any]])
+async def update_bot_settings(
+    bot_id: uuid.UUID,
+    payload: UpdateBotSettingsRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    """Safely update an existing bot's budget, broker route, execution slicing, or risk limits."""
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    stmt = select(AlgoBot).where(AlgoBot.id == bot_id, AlgoBot.user_id == uid, AlgoBot.deleted_at.is_(None))
+    bot = (await session.execute(stmt)).scalar_one_or_none()
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Algo bot not found.")
+
+    changed: list[str] = []
+    ast = payload.strategy_ast if payload.strategy_ast is not None else AlgoStrategyAST.model_validate(bot.strategy_ast)
+
+    if payload.name is not None and payload.name.strip():
+        bot.name = payload.name.strip()
+        ast.name = bot.name
+        changed.append("name")
+    if payload.description is not None:
+        bot.description = payload.description.strip()
+        ast.description = bot.description
+    if payload.broker_target is not None:
+        bot.broker_target = payload.broker_target.strip().lower()
+        changed.append(f"route={bot.broker_target}")
+    if payload.allocated_budget is not None:
+        positions = bot.positions_json or {}
+        invested = sum(
+            float(p.get("qty", 0)) * float(p.get("last_price", p.get("entry_price", 0)))
+            for p in positions.values()
+        )
+        new_budget = float(payload.allocated_budget)
+        if new_budget + 1e-6 < invested:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Budget cannot be reduced below currently invested capital ({invested:,.0f}). Pause and close positions first.",
+            )
+        delta = new_budget - float(bot.allocated_budget)
+        bot.allocated_budget = round(new_budget, 2)
+        bot.cash_available = round(max(0.0, float(bot.cash_available) + delta), 2)
+        changed.append(f"budget={new_budget:,.0f}")
+    if payload.interval is not None:
+        bot.interval = payload.interval
+        ast.timeframe.interval = payload.interval
+        changed.append(f"tf={payload.interval}")
+    if payload.exec_algo is not None:
+        ast.execution.algo = payload.exec_algo
+        if payload.exec_algo == "INSTANT":
+            ast.execution.slices = 1
+        changed.append(f"algo={payload.exec_algo}")
+    if payload.slices is not None and ast.execution.algo != "INSTANT":
+        ast.execution.slices = int(payload.slices)
+        changed.append(f"slices={payload.slices}")
+    if payload.stop_loss_pct is not None:
+        ast.exit_risk.stop_loss_pct = float(payload.stop_loss_pct)
+        changed.append(f"SL={payload.stop_loss_pct}%")
+    if payload.take_profit_pct is not None:
+        ast.exit_risk.take_profit_pct = float(payload.take_profit_pct)
+        changed.append(f"TP={payload.take_profit_pct}%")
+    if payload.trailing_stop_pct is not None:
+        ast.exit_risk.trailing_stop_pct = float(payload.trailing_stop_pct)
+        changed.append(f"trail={payload.trailing_stop_pct}%")
+    if payload.daily_max_loss_pct is not None:
+        ast.exit_risk.daily_max_loss_pct = float(payload.daily_max_loss_pct)
+        changed.append(f"daily_cap={payload.daily_max_loss_pct}%")
+    if payload.max_positions is not None:
+        ast.allocation.max_positions = int(payload.max_positions)
+        changed.append(f"max_pos={payload.max_positions}")
+    if payload.max_single_stock_pct is not None:
+        ast.allocation.max_single_stock_pct = float(payload.max_single_stock_pct)
+        changed.append(f"stock_cap={payload.max_single_stock_pct}%")
+
+    bot.strategy_ast = ast.model_dump()
+    if payload.reset_drift_baseline:
+        bot.cusum_stat = 0.0
+        bot.drift_status = "WARMING_UP"
+        bot.daily_pnl = 0.0
+        changed.append("drift_reset")
+
+    summary = ", ".join(changed) if changed else "no changes"
+    bot.last_message = f"Settings updated ({summary})."
     await session.flush()
     return success_response({"bot": _serialize_bot(bot)})
 
