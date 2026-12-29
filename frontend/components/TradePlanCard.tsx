@@ -19,6 +19,51 @@ import {
 
 import type { UIMode } from "@/lib/uiMode";
 import Glass3DCard from "@/components/Glass3DCard";
+import ResearchDrawer from "@/components/ResearchDrawer";
+
+function ConvictionRing({ score, grade }: { score: number; grade: string }) {
+  const clamped = Math.max(0, Math.min(100, score));
+  const r = 20;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ - (clamped / 100) * circ;
+  const strokeColor =
+    clamped >= 68 ? "var(--bullish)" : clamped >= 45 ? "var(--accent-primary)" : "var(--bearish)";
+
+  return (
+    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+      <svg className="h-12 w-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+        <circle
+          cx="24"
+          cy="24"
+          r={r}
+          fill="none"
+          stroke="var(--glass-border)"
+          strokeWidth="3.5"
+        />
+        <circle
+          cx="24"
+          cy="24"
+          r={r}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={dashOffset}
+          style={{ transition: "stroke-dashoffset 600ms cubic-bezier(0.16, 1, 0.3, 1)" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+        <span className="font-mono text-[12px] font-bold tr-tabular" style={{ color: "var(--text-primary)" }}>
+          {Math.round(clamped)}
+        </span>
+        <span className="font-mono text-[8.5px] font-semibold" style={{ color: "var(--text-muted)" }}>
+          {grade}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 const CHANNEL_LABELS: Record<string, string> = {
   technical: "Technicals",
@@ -332,8 +377,16 @@ export default function TradePlanCard({
   const [markovOdds, setMarkovOdds] = useState<MarkovRegimeResponse | null>(null);
   const [quantSnap, setQuantSnap] = useState<QuantTearsheetResponse | null>(null);
   const [expandAllChannels, setExpandAllChannels] = useState(false);
+  const [drawerAgentName, setDrawerAgentName] = useState<string | null>(null);
+  const [simCapital, setSimCapital] = useState<number>(100000);
   const [activeHorizon, setActiveHorizon] = useState<TradeHorizon>("positional");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const isIndia = symbol.toUpperCase().endsWith(".NS") || symbol.toUpperCase().endsWith(".BO");
+    setSimCapital(isIndia ? 100000 : 5000);
+    setDrawerAgentName(null);
+  }, [symbol]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -459,9 +512,15 @@ export default function TradePlanCard({
                       {rec.action}
                     </span>
                     {conviction && (
-                      <span className="font-mono text-sm font-semibold tr-tabular">
-                        Grade {conviction.grade} · {conviction.score_0_100}/100
-                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <ConvictionRing score={conviction.score_0_100} grade={conviction.grade} />
+                        <div className="leading-tight">
+                          <div className="tr-micro-label">Conviction</div>
+                          <div className="font-mono text-xs font-semibold tr-tabular">
+                            Grade {conviction.grade} · {conviction.score_0_100}/100
+                          </div>
+                        </div>
+                      </div>
                     )}
                     {uiMode === "dev" && (
                       <>
@@ -546,7 +605,7 @@ export default function TradePlanCard({
                         <div className="tr-micro-label" style={{ color: "var(--text-muted)" }}>
                           Unified AI · Backtest · Hedge Fund Quant Verdict
                         </div>
-                        <h3 className="mt-0.5 text-[17px] font-bold tracking-[-0.02em]" style={{ color: "var(--text-primary)" }}>
+                        <h3 className="tr-type-editorial mt-1" style={{ color: "var(--text-primary)" }}>
                           {verdictTitle}
                         </h3>
                       </div>
@@ -642,6 +701,77 @@ export default function TradePlanCard({
                     </div>
                   ))}
               </div>
+
+              {/* Interactive "What-If Capital" Simulator (real plan levels, zero fake data) */}
+              {plan.current_price != null &&
+                plan.current_price > 0 &&
+                rec.stop_loss != null &&
+                rec.target_1 != null && (() => {
+                  const isIndia = cur === "₹";
+                  const minCap = isIndia ? 25000 : 1000;
+                  const maxCap = isIndia ? 1000000 : 50000;
+                  const stepCap = isIndia ? 25000 : 1000;
+                  const clampedCap = Math.max(minCap, Math.min(maxCap, simCapital));
+                  const shares = Math.max(1, Math.floor(clampedCap / plan.current_price));
+                  const actualDeployed = shares * plan.current_price;
+                  const downside = shares * Math.max(0, plan.current_price - rec.stop_loss);
+                  const upside = shares * Math.max(0, rec.target_1 - plan.current_price);
+                  const upsidePct = actualDeployed > 0 ? (upside / actualDeployed) * 100 : 0;
+                  const downsidePct = actualDeployed > 0 ? (downside / actualDeployed) * 100 : 0;
+
+                  return (
+                    <div className="tr-glass-tile p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                            Interactive Capital Simulator
+                          </div>
+                          <div className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                            Slide your hypothetical position size to preview real target gain vs. stop-loss risk
+                          </div>
+                        </div>
+                        <div className="font-mono text-base font-bold tr-tabular" style={{ color: "var(--text-primary)" }}>
+                          {cur}{clampedCap.toLocaleString("en-IN")}
+                          <span className="ml-2 text-xs font-normal" style={{ color: "var(--text-muted)" }}>
+                            ({shares} shares)
+                          </span>
+                        </div>
+                      </div>
+
+                      <input
+                        type="range"
+                        aria-label="Hypothetical investment amount"
+                        min={minCap}
+                        max={maxCap}
+                        step={stepCap}
+                        value={clampedCap}
+                        onChange={(e) => setSimCapital(Number(e.target.value))}
+                        className="tr-slider w-full"
+                      />
+
+                      <div className="grid grid-cols-3 gap-3 text-xs font-mono tr-tabular">
+                        <div className="rounded-lg border px-3 py-2" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}>
+                          <div className="font-sans text-[10.5px]" style={{ color: "var(--text-muted)" }}>Deployed</div>
+                          <div className="mt-0.5 font-semibold" style={{ color: "var(--text-primary)" }}>
+                            {cur}{Math.round(actualDeployed).toLocaleString("en-IN")}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border px-3 py-2" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}>
+                          <div className="font-sans text-[10.5px]" style={{ color: "var(--negative-ink)" }}>Max Risk at SL</div>
+                          <div className="mt-0.5 font-semibold" style={{ color: "var(--negative-ink)" }}>
+                            -{cur}{Math.round(downside).toLocaleString("en-IN")} (-{downsidePct.toFixed(1)}%)
+                          </div>
+                        </div>
+                        <div className="rounded-lg border px-3 py-2" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}>
+                          <div className="font-sans text-[10.5px]" style={{ color: "var(--positive-ink)" }}>Target 1 Upside</div>
+                          <div className="mt-0.5 font-semibold" style={{ color: "var(--positive-ink)" }}>
+                            +{cur}{Math.round(upside).toLocaleString("en-IN")} (+{upsidePct.toFixed(1)}%)
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {/* Action Guidance Cards */}
               <div className="grid gap-3.5 md:grid-cols-2">
@@ -824,104 +954,253 @@ export default function TradePlanCard({
         </div>
       )}
 
-      {/* Row 3: Full-Width 2-Column Grid of All 8 Research Channels (zero scroll tower, zero empty right void) */}
+      {/* Row 3: Progressive Disclosure 9-Spoke Analyst Consensus Strip + Slide-Over Evidence Drawer */}
       {agentResult && agentResult.agent_reports.length > 0 && (() => {
         const visibleReports = agentResult.agent_reports.filter(
           (r) => !r.agent.toLowerCase().includes("marketdata"),
         );
-        const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 9);
         const appliedW = agentResult.decision?.applied_weights ?? {};
+        const bullCount = visibleReports.filter((r) => r.direction.toUpperCase() === "BULLISH").length;
+        const bearCount = visibleReports.filter((r) => r.direction.toUpperCase() === "BEARISH").length;
+        const neuCount = Math.max(0, visibleReports.length - bullCount - bearCount);
+        const totalCnt = Math.max(1, visibleReports.length);
+        const selectedRep = visibleReports.find((r) => r.agent === drawerAgentName) ?? null;
+
+        const jumpForAgent = (agentName: string): { label: string; action: () => void } | null => {
+          const low = agentName.toLowerCase();
+          if (low.includes("news") && onOpenNews) return { label: "Open News & Filings →", action: onOpenNews };
+          if (low.includes("competitor") && onOpenCompare) return { label: "Open Competitor Benchmark →", action: onOpenCompare };
+          if (low.includes("backtest") && onOpenBacktester) return { label: "Open Strategy Tester →", action: onOpenBacktester };
+          if ((low.includes("chart") || low.includes("technical")) && onOpenChart) return { label: "Open Interactive Chart →", action: onOpenChart };
+          return null;
+        };
+
         return (
-          <section className="tr-surface p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                {visibleReports.length}-Channel AI, Backtest &amp; Quant Research Breakdown
-              </h3>
-              <div className="flex flex-wrap gap-2">
+          <section className="tr-surface p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                  {visibleReports.length}-Channel AI, Backtest &amp; Quant Consensus
+                </h3>
+                <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  Click any analyst pill to inspect full evidence in a slide-over drawer without losing your place.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setExpandAllChannels((v) => !v)}
+                  className="tr-btn-secondary px-3 py-1 text-xs font-semibold"
+                >
+                  {expandAllChannels ? "Compact Pill View" : `Expand All ${visibleReports.length} Cards`}
+                </button>
                 {onOpenCompare && (
                   <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                    Compare Competitors →
+                    Peers →
                   </button>
                 )}
                 {onOpenBacktester && (
                   <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                    Strategy Tester →
+                    Backtester →
                   </button>
                 )}
                 {onOpenNews && (
                   <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                    News &amp; Filings →
+                    News →
                   </button>
                 )}
                 {onOpenChart && (
                   <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-2.5 py-1 text-xs">
-                    Price Chart →
+                    Chart →
                   </button>
                 )}
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
-              {shown.map((rep) => {
-                const dir = rep.direction.toUpperCase();
-                const wVal = appliedW[rep.agent];
-                const wPct = typeof wVal === "number" && wVal > 0 ? Math.round(wVal * 100) : null;
-                const pillBg =
-                  dir === "BULLISH"
-                    ? "var(--positive-soft)"
-                    : dir === "BEARISH"
-                      ? "var(--negative-soft)"
-                      : "var(--glass-tile)";
-                const pillFg =
-                  dir === "BULLISH"
-                    ? "var(--positive-ink)"
-                    : dir === "BEARISH"
-                      ? "var(--negative-ink)"
-                      : "var(--text-secondary)";
-                return (
-                  <div key={rep.agent} className="tr-glass-tile tr-glass-tile-interactive px-4 py-3.5 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                        {channelLabel(rep.agent)}
-                      </strong>
-                      <div className="flex items-center gap-1.5">
-                        {wPct != null && (
-                          <span
-                            className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                            style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-muted)" }}
-                            title="Regime-adaptive weight given to this channel in the final decision"
-                          >
-                            {wPct}% wt
-                          </span>
-                        )}
-                        <span
-                          className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
-                          style={{ backgroundColor: pillBg, color: pillFg }}
-                        >
-                          {dir}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                      {rep.summary}
-                    </p>
-                  </div>
-                );
-              })}
+            {/* Visual Consensus Bar */}
+            <div className="space-y-1.5">
+              <div className="flex h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-canvas)" }}>
+                <div style={{ width: `${(bullCount / totalCnt) * 100}%`, backgroundColor: "var(--bullish)" }} />
+                <div style={{ width: `${(neuCount / totalCnt) * 100}%`, backgroundColor: "var(--text-muted)" }} />
+                <div style={{ width: `${(bearCount / totalCnt) * 100}%`, backgroundColor: "var(--bearish)" }} />
+              </div>
+              <div className="flex items-center justify-between font-mono text-[11px] tr-tabular" style={{ color: "var(--text-secondary)" }}>
+                <span style={{ color: "var(--positive-ink)" }}>{bullCount} Bullish</span>
+                <span>{neuCount} Neutral</span>
+                <span style={{ color: bearCount > 0 ? "var(--negative-ink)" : "var(--text-muted)" }}>{bearCount} Bearish</span>
+              </div>
             </div>
 
-            {visibleReports.length > 9 && (
-              <button
-                type="button"
-                onClick={() => setExpandAllChannels((v) => !v)}
-                className="text-xs font-semibold underline decoration-dotted"
-                style={{ color: "var(--accent-primary)" }}
-              >
-                {expandAllChannels
-                  ? "Collapse extra channels"
-                  : `Show all ${visibleReports.length} research channels`}
-              </button>
+            {/* Compact Interactive Spoke Pills (Layer 2) OR Expanded Cards */}
+            {!expandAllChannels ? (
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleReports.map((rep) => {
+                  const dir = rep.direction.toUpperCase();
+                  const wVal = appliedW[rep.agent];
+                  const wPct = typeof wVal === "number" && wVal > 0 ? Math.round(wVal * 100) : null;
+                  const dotColor =
+                    dir === "BULLISH"
+                      ? "var(--bullish)"
+                      : dir === "BEARISH"
+                        ? "var(--bearish)"
+                        : "var(--text-muted)";
+                  return (
+                    <button
+                      key={rep.agent}
+                      type="button"
+                      onClick={() => setDrawerAgentName(rep.agent)}
+                      className="tr-glass-tile tr-glass-tile-interactive tr-press flex flex-col justify-between p-3.5 text-left"
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} />
+                          <span className="truncate">{channelLabel(rep.agent)}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-[10.5px] font-semibold" style={{ color: "var(--accent-primary)" }}>
+                          {wPct != null ? `${wPct}% wt` : dir}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                        {rep.summary}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="grid gap-3 md:grid-cols-2">
+                {visibleReports.map((rep) => {
+                  const dir = rep.direction.toUpperCase();
+                  const wVal = appliedW[rep.agent];
+                  const wPct = typeof wVal === "number" && wVal > 0 ? Math.round(wVal * 100) : null;
+                  const pillBg =
+                    dir === "BULLISH"
+                      ? "var(--positive-soft)"
+                      : dir === "BEARISH"
+                        ? "var(--negative-soft)"
+                        : "var(--glass-tile)";
+                  const pillFg =
+                    dir === "BULLISH"
+                      ? "var(--positive-ink)"
+                      : dir === "BEARISH"
+                        ? "var(--negative-ink)"
+                        : "var(--text-secondary)";
+                  return (
+                    <div
+                      key={rep.agent}
+                      onClick={() => setDrawerAgentName(rep.agent)}
+                      className="tr-glass-tile tr-glass-tile-interactive cursor-pointer px-4 py-3.5 space-y-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {channelLabel(rep.agent)}
+                        </strong>
+                        <div className="flex items-center gap-1.5">
+                          {wPct != null && (
+                            <span
+                              className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                              style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-muted)" }}
+                              title="Regime-adaptive weight given to this channel in the final decision"
+                            >
+                              {wPct}% wt
+                            </span>
+                          )}
+                          <span
+                            className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                            style={{ backgroundColor: pillBg, color: pillFg }}
+                          >
+                            {dir}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                        {rep.summary}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
             )}
+
+            {/* Layer 3: Non-Destructive Slide-Over Evidence Drawer */}
+            <ResearchDrawer
+              open={selectedRep != null}
+              onClose={() => setDrawerAgentName(null)}
+              eyebrow={`${symbol} · Specialist Analyst Channel`}
+              title={selectedRep ? channelLabel(selectedRep.agent) : ""}
+              badge={selectedRep ? selectedRep.direction.toUpperCase() : undefined}
+              badgeTone={
+                selectedRep?.direction.toUpperCase() === "BULLISH"
+                  ? "bullish"
+                  : selectedRep?.direction.toUpperCase() === "BEARISH"
+                    ? "bearish"
+                    : "neutral"
+              }
+              footerAction={
+                selectedRep && (() => {
+                  const jump = jumpForAgent(selectedRep.agent);
+                  return (
+                    <>
+                      <span className="font-mono text-xs" style={{ color: "var(--text-muted)" }}>
+                        Confidence {Math.round((selectedRep.confidence ?? 0) * 100)}%
+                        {typeof appliedW[selectedRep.agent] === "number"
+                          ? ` · ${Math.round(appliedW[selectedRep.agent] * 100)}% decision weight`
+                          : ""}
+                      </span>
+                      {jump && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDrawerAgentName(null);
+                            jump.action();
+                          }}
+                          className="tr-btn-primary px-3.5 py-1.5 text-xs"
+                        >
+                          {jump.label}
+                        </button>
+                      )}
+                    </>
+                  );
+                })()
+              }
+            >
+              {selectedRep && (
+                <>
+                  <div className="tr-glass-tile p-4 space-y-2">
+                    <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                      Executive Analyst Conclusion
+                    </div>
+                    <p className="text-[14.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                      {selectedRep.summary}
+                    </p>
+                  </div>
+
+                  {selectedRep.supporting_data && Object.keys(selectedRep.supporting_data).length > 0 && (
+                    <div className="space-y-2">
+                      <div className="tr-micro-label">Key Quantitative Evidence</div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {Object.entries(selectedRep.supporting_data)
+                          .filter(([, val]) => typeof val === "string" || typeof val === "number" || typeof val === "boolean")
+                          .slice(0, 12)
+                          .map(([k, val]) => (
+                            <div
+                              key={k}
+                              className="tr-glass-tile px-3 py-2.5"
+                            >
+                              <div className="text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                                {k.replace(/_/g, " ")}
+                              </div>
+                              <div className="mt-0.5 truncate font-mono text-xs font-semibold tr-tabular" style={{ color: "var(--text-primary)" }}>
+                                {String(val)}
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </ResearchDrawer>
           </section>
         );
       })()}

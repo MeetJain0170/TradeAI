@@ -504,7 +504,7 @@ export default function CandlestickChart({
             <span>Markov Matrix</span>
           </button>
 
-          <div className="relative">
+          <div className="relative z-30">
             <button
               type="button"
               onClick={() => setIndicatorMenuOpen((o) => !o)}
@@ -526,10 +526,11 @@ export default function CandlestickChart({
 
             {indicatorMenuOpen && (
               <div
-                className="absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border shadow-xl"
+                className="tr-fade-in absolute right-0 z-[90] mt-2 w-80 overflow-hidden rounded-xl border"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-strong)",
+                  boxShadow: "0 22px 52px rgba(0, 0, 0, 0.52)",
                 }}
               >
                 <div

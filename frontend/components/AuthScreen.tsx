@@ -17,7 +17,7 @@ type Mode = "signin" | "signup";
 const PLATFORM_PILLARS = [
   {
     kicker: "01 · Multi-Agent AI",
-    title: "9-Channel Evidence Research",
+    title: "9-Channel AI Research",
     desc: "Technicals, fundamentals, verified filings, peer benchmarking, macro regime, and backtest validation synthesized with zero hallucinations.",
   },
   {

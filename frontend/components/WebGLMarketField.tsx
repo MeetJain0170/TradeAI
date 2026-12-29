@@ -347,8 +347,8 @@ export default function WebGLMarketField({
         getComputedStyle(document.documentElement).getPropertyValue("--scroll-progress") || "0",
       ) || 0;
 
-      const baseRgb: [number, number, number] = isLight ? [0.28, 0.35, 0.45] : [0.56, 0.65, 0.78];
-      const accentRgb: [number, number, number] = isLight ? [0.008, 0.518, 0.780] : [0.220, 0.741, 0.973];
+      const baseRgb: [number, number, number] = isLight ? [0.42, 0.40, 0.36] : [0.64, 0.62, 0.58];
+      const accentRgb: [number, number, number] = isLight ? [0.604, 0.420, 0.086] : [0.831, 0.686, 0.216];
       const varNum = variant === "hero" ? 1.0 : 0.0;
 
       gl.clearColor(0, 0, 0, 0);

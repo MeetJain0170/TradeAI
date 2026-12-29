@@ -999,7 +999,7 @@ export default function PaperTradingTab({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div ref={basketMenuRef} className="relative">
+              <div ref={basketMenuRef} className="relative z-30">
                 {(() => {
                   const activeBasket = baskets.find((b) => b.id === selectedBasketId) ?? baskets[0];
                   return (
@@ -1022,8 +1022,12 @@ export default function PaperTradingTab({
                       </button>
                       {basketMenuOpen && (
                         <div
-                          className="tr-surface absolute right-0 z-30 mt-1.5 w-72 overflow-hidden border p-1.5 shadow-2xl"
-                          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-elevated)" }}
+                          className="tr-fade-in absolute right-0 z-[90] mt-1.5 w-72 overflow-hidden rounded-xl border p-1.5"
+                          style={{
+                            borderColor: "var(--border-strong)",
+                            backgroundColor: "var(--bg-surface)",
+                            boxShadow: "0 22px 52px rgba(0, 0, 0, 0.52)",
+                          }}
                         >
                           {baskets.map((b) => {
                             const selected = b.id === selectedBasketId;

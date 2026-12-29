@@ -20,17 +20,24 @@ export type WorkspaceTab =
   | "trading"
   | "mlops";
 
-const NAV_ITEMS: { key: WorkspaceTab; label: string; consumerLabel: string; devOnly?: boolean; icon: string }[] = [
-  { key: "opportunities", label: "Opportunities", consumerLabel: "Opportunities", icon: "M13 10V3L4 14h7v7l9-11h-7z" },
-  { key: "decision", label: "Command Center", consumerLabel: "Trade Plan", icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" },
-  { key: "agents", label: "AI Agents", consumerLabel: "AI Research", devOnly: true, icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
-  { key: "evidence", label: "Filings & Copilot", consumerLabel: "News & Filings", icon: "M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" },
-  { key: "compare", label: "Compare Stocks", consumerLabel: "Compare Stocks", icon: "M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" },
-  { key: "backtest", label: "Backtester", consumerLabel: "Strategy Tester", icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
-  { key: "quant", label: "Quant Lab", consumerLabel: "Quant Lab", devOnly: true, icon: "M4 7h4m-2-2v4m8-2h6M4 17l4-4m0 4l-4-4m10 1h6m-6 3h6" },
-  { key: "chart", label: "Price Chart", consumerLabel: "Price Chart", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
-  { key: "trading", label: "Paper Portfolio", consumerLabel: "Paper Portfolio", icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
-  { key: "mlops", label: "Model Lab", consumerLabel: "Model Lab", devOnly: true, icon: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" },
+const NAV_ITEMS: {
+  key: WorkspaceTab;
+  label: string;
+  consumerLabel: string;
+  group: "Discover" | "Research" | "Execution" | "Quant & Dev";
+  devOnly?: boolean;
+  icon: string;
+}[] = [
+  { key: "opportunities", label: "Opportunities", consumerLabel: "Opportunities", group: "Discover", icon: "M13 10V3L4 14h7v7l9-11h-7z" },
+  { key: "decision", label: "Command Center", consumerLabel: "Trade Plan", group: "Research", icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" },
+  { key: "evidence", label: "Filings & Copilot", consumerLabel: "News & Filings", group: "Research", icon: "M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" },
+  { key: "compare", label: "Compare Stocks", consumerLabel: "Compare Stocks", group: "Research", icon: "M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" },
+  { key: "chart", label: "Price Chart", consumerLabel: "Price Chart", group: "Research", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
+  { key: "backtest", label: "Backtester", consumerLabel: "Strategy Tester", group: "Execution", icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
+  { key: "trading", label: "Paper Portfolio", consumerLabel: "Paper Portfolio", group: "Execution", icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
+  { key: "agents", label: "AI Agents", consumerLabel: "AI Research", group: "Quant & Dev", devOnly: true, icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
+  { key: "quant", label: "Quant Lab", consumerLabel: "Quant Lab", group: "Quant & Dev", devOnly: true, icon: "M4 7h4m-2-2v4m8-2h6M4 17l4-4m0 4l-4-4m10 1h6m-6 3h6" },
+  { key: "mlops", label: "Model Lab", consumerLabel: "Model Lab", group: "Quant & Dev", devOnly: true, icon: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" },
 ];
 
 export default function Sidebar({
@@ -55,6 +62,7 @@ export default function Sidebar({
   uiMode,
   onUiModeChange,
   onLogout,
+  onOpenCommandPalette,
 }: {
   health: "checking" | "online" | "offline";
   profile: ProfileResponse | null;
@@ -77,6 +85,7 @@ export default function Sidebar({
   uiMode: UIMode;
   onUiModeChange: (mode: UIMode) => void;
   onLogout: () => void;
+  onOpenCommandPalette?: () => void;
 }) {
   const [theme, setThemeState] = useState<ThemeMode>("dark");
   const [wlMenuOpen, setWlMenuOpen] = useState(false);
@@ -152,71 +161,114 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Stock Search */}
+      {/* Stock Search + Universal ⌘K Command Trigger */}
       <div
-        className="border-b px-3 py-2.5"
+        className="space-y-2 border-b px-3 py-2.5"
         style={{ borderColor: "var(--glass-border)" }}
       >
         <StockSearch onSelect={onSelectSymbol} />
+        {onOpenCommandPalette && (
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="tr-press flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium hover:border-[var(--border-strong)]"
+            style={{
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <span className="flex items-center gap-1.5">
+              <span style={{ color: "var(--accent-primary)" }}>✦</span>
+              <span>Quick Commands</span>
+            </span>
+            <kbd
+              className="rounded border px-1.5 py-0.5 font-mono text-[10px]"
+              style={{
+                borderColor: "var(--glass-border)",
+                backgroundColor: "var(--bg-canvas)",
+                color: "var(--text-muted)",
+              }}
+            >
+              ⌘K
+            </kbd>
+          </button>
+        )}
       </div>
 
-      {/* Navigation */}
-      <nav className="space-y-1 px-2.5 py-3" aria-label="Workspace navigation">
-        {NAV_ITEMS.filter((item) => uiMode === "dev" || !item.devOnly).map((item) => {
-          const active = activeTab === item.key;
-          const badge =
-            item.key === "agents" && agentBadge
-              ? agentBadge
-              : item.key === "evidence" && evidenceCount != null && evidenceCount > 0
-                ? String(evidenceCount)
-                : item.key === "trading" && openPositionsCount > 0
-                  ? String(openPositionsCount)
-                  : null;
-          const displayLabel = uiMode === "consumer" ? item.consumerLabel : item.label;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => onSelectTab(item.key)}
-              className={`tr-press flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[13px] font-medium ${
-                active ? "tr-nav-active" : "border-transparent hover:border-[var(--glass-border)]"
-              }`}
-              style={
-                active
-                  ? undefined
-                  : {
-                      backgroundColor: "transparent",
-                      color: "var(--text-secondary)",
-                    }
-              }
-            >
-              <span className="flex items-center gap-2.5">
-                <svg
-                  className="h-4 w-4 shrink-0"
-                  style={{ color: active ? "var(--accent-primary)" : "var(--text-muted)" }}
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={1.75}
+      {/* Grouped Calm Editorial Navigation */}
+      <nav className="space-y-0.5 px-2.5 py-2.5" aria-label="Workspace navigation">
+        {(() => {
+          const visibleItems = NAV_ITEMS.filter((item) => uiMode === "dev" || !item.devOnly);
+          return visibleItems.map((item, idx) => {
+            const prevGroup = idx > 0 ? visibleItems[idx - 1].group : null;
+            const showGroupHeader = item.group !== prevGroup;
+            const active = activeTab === item.key;
+            const badge =
+              item.key === "agents" && agentBadge
+                ? agentBadge
+                : item.key === "evidence" && evidenceCount != null && evidenceCount > 0
+                  ? String(evidenceCount)
+                  : item.key === "trading" && openPositionsCount > 0
+                    ? String(openPositionsCount)
+                    : null;
+            const displayLabel = uiMode === "consumer" ? item.consumerLabel : item.label;
+            return (
+              <div key={item.key}>
+                {showGroupHeader && (
+                  <div
+                    className={`px-3 text-[10px] font-semibold uppercase tracking-[0.09em] ${
+                      idx > 0 ? "mt-2.5 mb-1" : "mb-1"
+                    }`}
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {item.group}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSelectTab(item.key)}
+                  className={`tr-press flex w-full items-center justify-between rounded-xl border px-3 py-1.5 text-[13px] font-medium ${
+                    active ? "tr-nav-active" : "border-transparent hover:border-[var(--glass-border)]"
+                  }`}
+                  style={
+                    active
+                      ? undefined
+                      : {
+                          backgroundColor: "transparent",
+                          color: "var(--text-secondary)",
+                        }
+                  }
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
-                </svg>
-                <span>{displayLabel}</span>
-              </span>
-              {badge && (
-                <span
-                  className="rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tr-tabular"
-                  style={{
-                    backgroundColor: "var(--glass-tile)",
-                    color: active ? "var(--accent-primary)" : "var(--text-secondary)",
-                  }}
-                >
-                  {badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+                  <span className="flex items-center gap-2.5">
+                    <svg
+                      className="h-4 w-4 shrink-0"
+                      style={{ color: active ? "var(--accent-primary)" : "var(--text-muted)" }}
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      strokeWidth={1.75}
+                    >
+                      <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
+                    </svg>
+                    <span>{displayLabel}</span>
+                  </span>
+                  {badge && (
+                    <span
+                      className="rounded-md px-1.5 py-0.5 font-mono text-[11px] font-semibold tr-tabular"
+                      style={{
+                        backgroundColor: "var(--glass-tile)",
+                        color: active ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              </div>
+            );
+          });
+        })()}
       </nav>
 
       {/* Multiple Named Watchlists */}

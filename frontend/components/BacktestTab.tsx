@@ -687,7 +687,7 @@ export default function BacktestTab({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div ref={dropdownRef} className="relative">
+          <div ref={dropdownRef} className="relative z-30">
             <button
               type="button"
               onClick={() => setStrategyOpen((o) => !o)}
@@ -715,11 +715,11 @@ export default function BacktestTab({
             {strategyOpen && (
               <div
                 role="listbox"
-                className="tr-fade-in absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-2xl border p-1.5"
+                className="tr-fade-in absolute right-0 z-[90] mt-2 w-80 overflow-hidden rounded-2xl border p-1.5"
                 style={{
-                  backgroundColor: "var(--bg-canvas)",
+                  backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-strong)",
-                  boxShadow: "var(--glass-shadow)",
+                  boxShadow: "0 22px 52px rgba(0, 0, 0, 0.52)",
                 }}
               >
                 {STRATEGIES.map((s) => {

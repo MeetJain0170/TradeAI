@@ -34,9 +34,12 @@ import {
 } from "@/lib/api";
 import { useWatchlist } from "@/lib/useWatchlist";
 import { getUIMode, setUIMode, type UIMode } from "@/lib/uiMode";
+import { getTheme, setTheme } from "@/lib/theme";
 import AuthScreen from "@/components/AuthScreen";
 import Sidebar, { type WorkspaceTab } from "@/components/Sidebar";
 import CommandHeader from "@/components/CommandHeader";
+import CommandPalette from "@/components/CommandPalette";
+import { useToast } from "@/components/ToastProvider";
 import TradePlanCard from "@/components/TradePlanCard";
 import QuickPaperWidget from "@/components/QuickPaperWidget";
 import PanelErrorBoundary from "@/components/PanelErrorBoundary";
@@ -101,10 +104,33 @@ export default function HomePage() {
   const [selectedSymbol, setSelectedSymbol] = useState<string>(DEFAULT_SYMBOL);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("decision");
   const [uiMode, setUiModeState] = useState<UIMode>("consumer");
+  const [cmdOpen, setCmdOpen] = useState<boolean>(false);
+  const { pushToast } = useToast();
 
   useEffect(() => {
     setUiModeState(getUIMode());
   }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authenticated]);
+
+  const handleToggleTheme = useCallback(() => {
+    const next = getTheme() === "dark" ? "light" : "dark";
+    setTheme(next);
+    pushToast(next === "dark" ? "Fey Obsidian Dark" : "Private Wealth Alabaster", {
+      detail: "Theme updated across your workspace.",
+      tone: "info",
+    });
+  }, [pushToast]);
 
   const handleUiModeChange = useCallback(
     (next: UIMode) => {
@@ -113,8 +139,15 @@ export default function HomePage() {
       if (next === "consumer" && (activeTab === "mlops" || activeTab === "agents" || activeTab === "quant")) {
         setActiveTab("decision");
       }
+      pushToast(next === "dev" ? "Developer & Quant Mode" : "Investor Mode", {
+        detail:
+          next === "dev"
+            ? "Unlocked Quant Lab, AI Agent Traces & Model Lab."
+            : "Switched to calm editorial Investor layout.",
+        tone: "info",
+      });
     },
-    [activeTab]
+    [activeTab, pushToast]
   );
 
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
@@ -542,6 +575,7 @@ export default function HomePage() {
           onLogout={handleLogout}
           uiMode={uiMode}
           onUiModeChange={handleUiModeChange}
+          onOpenCommandPalette={() => setCmdOpen(true)}
         />
 
         <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-7">
@@ -568,7 +602,15 @@ export default function HomePage() {
               onOpenPaperTrade={() => setActiveTab("trading")}
               canExportTearsheet={Boolean(agentResult)}
               onExportMarkdown={
-                agentResult ? () => downloadMarkdownTearsheet(agentResult, quote) : undefined
+                agentResult
+                  ? () => {
+                      downloadMarkdownTearsheet(agentResult, quote);
+                      pushToast(`Exported ${selectedSymbol} Tearsheet`, {
+                        detail: "Downloaded institutional markdown report.",
+                        tone: "success",
+                      });
+                    }
+                  : undefined
               }
               onPrintTearsheet={
                 agentResult ? () => printInstitutionalTearsheet(agentResult, quote) : undefined
@@ -744,6 +786,33 @@ export default function HomePage() {
           </div>
         </div>
       </div>
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        selectedSymbol={selectedSymbol}
+        uiMode={uiMode}
+        canExportTearsheet={Boolean(agentResult)}
+        onSelectSymbol={(sym) => {
+          handleSelectSymbol(sym);
+          setActiveTab("decision");
+          pushToast(`Switched to ${sym}`, { tone: "info" });
+        }}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          if (tab === "trading") refreshSidebarPortfolio();
+        }}
+        onRunDeepAnalysis={() => void handleRunDeepAnalysis(false)}
+        onToggleTheme={handleToggleTheme}
+        onToggleUiMode={() => handleUiModeChange(uiMode === "consumer" ? "dev" : "consumer")}
+        onExportMarkdown={
+          agentResult
+            ? () => {
+                downloadMarkdownTearsheet(agentResult, quote);
+                pushToast(`Exported ${selectedSymbol} Tearsheet`, { tone: "success" });
+              }
+            : undefined
+        }
+      />
     </main>
   );
 }
