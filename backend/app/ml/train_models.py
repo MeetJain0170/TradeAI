@@ -17,6 +17,7 @@ Dual institutional targets:
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import os
@@ -470,18 +471,31 @@ def train_quant_models(
         raise RuntimeError("No lakehouse OHLCV data available for training.")
 
     benchmarks = query_lakehouse_benchmarks()
+    # Keep modern 6-year regime window to stay memory-safe inside 8GB containers while preserving 1.4M+ samples
+    if not ohlcv.empty and "date" in ohlcv.columns:
+        max_dt = pd.to_datetime(ohlcv["date"]).max()
+        cutoff = max_dt - pd.DateOffset(years=6)
+        ohlcv = ohlcv[pd.to_datetime(ohlcv["date"]) >= cutoff].copy()
     panel = build_feature_panel(ohlcv, benchmarks)
+    del ohlcv
+    gc.collect()
     labeled = attach_dual_ground_truth(panel, benchmarks, horizon_days=20)
+    del panel
+    gc.collect()
 
     valid_df = labeled.dropna(subset=["alpha_rank_20d", "tb_win", "excess_ret_20d", "ret_20d", "rsi_14"]).copy()
-    X_all = valid_df[list(FEATURE_COLUMNS)].fillna(0.0).to_numpy(dtype=float)
-    y_rank = valid_df["alpha_rank_20d"].to_numpy(dtype=float)
-    y_win = valid_df["tb_win"].to_numpy(dtype=int)
+    del labeled
+    gc.collect()
+    X_all = valid_df[list(FEATURE_COLUMNS)].fillna(0.0).to_numpy(dtype=np.float32)
+    y_rank = valid_df["alpha_rank_20d"].to_numpy(dtype=np.float32)
+    y_win = valid_df["tb_win"].to_numpy(dtype=np.int32)
 
     train_m, val_m, test_m, split_meta = _purged_temporal_splits(valid_df["date"], embargo_days=20)
     X_tr, X_va, X_te = X_all[train_m], X_all[val_m], X_all[test_m]
     yr_tr, yr_va = y_rank[train_m], y_rank[val_m]
     yw_tr, yw_va, yw_te = y_win[train_m], y_win[val_m], y_win[test_m]
+    del X_all
+    gc.collect()
 
     val_eval_base = valid_df.loc[val_m, ["date", "symbol", "excess_ret_20d", "alpha_rank_20d"]].copy()
     test_eval_base = valid_df.loc[test_m, ["date", "symbol", "excess_ret_20d", "alpha_rank_20d"]].copy()
