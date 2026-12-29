@@ -12,9 +12,10 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 
-from app.api.dependencies import AutomationOrActiveUserDep, DbSession
+from app.api.dependencies import AutomationOrActiveUserDep, DbSession, MarketDataServiceDep
 from app.api.envelope import SuccessResponse, success_response
 from app.infrastructure.database.models.algo_bot import AlgoBot, AlgoBrokerApproval
+from app.services.algo.ai_pipeline import discover_vet_and_build_algo
 from app.services.algo.compiler import compile_prompt_to_ast
 from app.services.algo.intraday_feed import fetch_bars_sync, serialize_bars
 from app.services.algo.kernel import run_ast_backtest_sync
@@ -47,6 +48,14 @@ class CompilePromptRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=600)
     default_symbols: list[str] | None = None
     default_market: str = "IN"
+
+
+class DiscoverAndBuildRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=600)
+    top_n: int = Field(default=5, ge=2, le=8)
+    use_llm: bool = False
+    default_market: str = "IN"
+    horizon: str = "medium"
 
 
 class AlgoBacktestRequest(BaseModel):
@@ -92,6 +101,26 @@ async def compile_strategy_prompt(
         default_symbols=payload.default_symbols,
         default_market=payload.default_market,
     )
+    return success_response(res)
+
+
+@router.post("/discover-and-build", response_model=SuccessResponse[dict[str, Any]])
+async def discover_and_build_algo(
+    payload: DiscoverAndBuildRequest,
+    _user: AutomationOrActiveUserDep,
+    market_data: MarketDataServiceDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Scan Opportunities -> Run 9 Specialist Agents on Top N -> Filter by Prompt -> Populate Algo Bot AST."""
+    res = await discover_vet_and_build_algo(
+        prompt=payload.prompt,
+        market_data=market_data,
+        top_n=payload.top_n,
+        use_llm=payload.use_llm,
+        default_market=payload.default_market,
+        horizon=payload.horizon,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=422, detail=res.get("error", "AI screening failed."))
     return success_response(res)
 
 

@@ -7,6 +7,7 @@ import {
   compileAlgoPrompt,
   createAlgoBot,
   deleteAlgoBot,
+  discoverAndBuildAlgo,
   emergencyStopAlgoFleet,
   fetchAlgoOverview,
   rejectBrokerOrder,
@@ -17,7 +18,6 @@ import {
   type AlgoBotItem,
   type AlgoBotsResponse,
   type AlgoBrokerApproval,
-  type AlgoConditionBlock,
   type AlgoExecPolicy,
   type AlgoIndicator,
   type AlgoOperator,
@@ -27,6 +27,7 @@ import {
   type AlgoTemplate,
   type AlgoTimeframe,
   type BrokerConnectorStatus,
+  type DiscoverAndBuildResponse,
 } from "@/lib/algoApi";
 import Glass3DCard from "@/components/Glass3DCard";
 import PortalTooltip from "@/components/PortalTooltip";
@@ -163,6 +164,11 @@ export default function AlgoDeskTab({
   const [ast, setAst] = useState<AlgoStrategyAST>(DEFAULT_AST);
   const [prompt, setPrompt] = useState("");
   const [compiling, setCompiling] = useState(false);
+  const [discovering, setDiscovering] = useState(false);
+  const [discoverTopN, setDiscoverTopN] = useState<number>(5);
+  const [discoverUseLlm, setDiscoverUseLlm] = useState<boolean>(false);
+  const [discovery, setDiscovery] = useState<DiscoverAndBuildResponse | null>(null);
+  const [expandedCandSym, setExpandedCandSym] = useState<string | null>(null);
   const [whiteBoxRules, setWhiteBoxRules] = useState<string[]>([]);
   const [btLoading, setBtLoading] = useState(false);
   const [btResult, setBtResult] = useState<AlgoBacktestResponse | null>(null);
@@ -200,7 +206,12 @@ export default function AlgoDeskTab({
       setApprovals(data.approvals);
       setBrokers(data.brokers);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load Algo Desk.");
+      const msg = err instanceof Error ? err.message : "Could not load Algo Desk.";
+      if (msg.toLowerCase().includes("not found") || msg.includes("404")) {
+        setError("Algo API endpoints are not live yet in your running Docker container. Run: docker compose up -d --build api");
+      } else {
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -275,6 +286,44 @@ export default function AlgoDeskTab({
       setError(err instanceof Error ? err.message : "Prompt compilation failed.");
     } finally {
       setCompiling(false);
+    }
+  };
+
+  const handleDiscoverAndVet = async () => {
+    const cleanPrompt =
+      prompt.trim().length >= 3
+        ? prompt.trim()
+        : "Find top momentum uptrend stocks with healthy RSI, buy using 4-slice VWAP with 3.5% stop loss";
+    if (!prompt.trim()) setPrompt(cleanPrompt);
+    setDiscovering(true);
+    setError(null);
+    try {
+      const mkt = selectedSymbol.endsWith(".NS") || selectedSymbol.endsWith(".BO") ? "IN" : "US";
+      const res = await discoverAndBuildAlgo({
+        prompt: cleanPrompt,
+        top_n: discoverTopN,
+        use_llm: discoverUseLlm,
+        default_market: mkt,
+        horizon: "medium",
+      });
+      setDiscovery(res);
+      setAst(res.ast);
+      setWhiteBoxRules(res.white_box_rules);
+      setBtResult(null);
+      setExpandedCandSym(res.candidates[0]?.symbol ?? null);
+      pushToast("Opportunities Screened & 9-Agent Vetted", {
+        detail: `${res.funnel.passed_prompt_gate}/${res.funnel.top_n_analyzed} passed prompt rules in ${res.elapsed_sec}s`,
+        tone: "success",
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "AI screening pipeline failed.";
+      if (msg.toLowerCase().includes("not found") || msg.includes("404")) {
+        setError("Rebuild the API container to enable the AI pipeline: docker compose up -d --build api");
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setDiscovering(false);
     }
   };
 
@@ -519,15 +568,36 @@ export default function AlgoDeskTab({
       {subTab === "studio" && (
         <div className="grid gap-5 xl:grid-cols-12">
           <section className="tr-surface p-5 sm:p-6 space-y-5 xl:col-span-8">
-            {/* Prompt-to-Blocks Bar */}
-            <div className="space-y-2">
+            {/* Prompt-to-Blocks + Opportunities -> 9-Agent AI Pipeline Bar */}
+            <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                  Plain-English AI Prompt Compiler
+                  AI Prompt Compiler &amp; 9-Agent Opportunity Screener
                 </label>
-                <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  Generates editable visual blocks instantly
-                </span>
+                <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  <label className="inline-flex items-center gap-1.5">
+                    <span>Vet Top</span>
+                    <select
+                      value={discoverTopN}
+                      onChange={(e) => setDiscoverTopN(Number(e.target.value))}
+                      className="tr-input px-1.5 py-0.5 font-mono text-[11px]"
+                    >
+                      <option value={3}>3</option>
+                      <option value={5}>5</option>
+                      <option value={8}>8</option>
+                    </select>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={discoverUseLlm}
+                      onChange={(e) => setDiscoverUseLlm(e.target.checked)}
+                      className="h-3.5 w-3.5"
+                      style={{ accentColor: "var(--accent-primary)" }}
+                    />
+                    <span>Deep Qwen3</span>
+                  </label>
+                </div>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
@@ -542,14 +612,137 @@ export default function AlgoDeskTab({
                 />
                 <button
                   type="button"
-                  disabled={compiling || prompt.trim().length < 3}
+                  disabled={compiling || discovering || prompt.trim().length < 3}
                   onClick={() => void handleCompile()}
-                  className="tr-btn-primary px-4 py-2.5 text-xs shrink-0"
+                  className="tr-btn-secondary px-3.5 py-2.5 text-xs shrink-0"
                 >
-                  {compiling ? "Compiling…" : "Generate Blocks"}
+                  {compiling ? "Compiling…" : "Blocks Only"}
+                </button>
+                <button
+                  type="button"
+                  disabled={discovering || compiling}
+                  onClick={() => void handleDiscoverAndVet()}
+                  className="tr-btn-primary px-4 py-2.5 text-xs shrink-0"
+                  title="Scans Opportunities top scores -> Runs all 9 specialist AI agents -> Loads prompt-matching winners directly into this bot"
+                >
+                  {discovering ? "Screening & 9-Agent Vetting…" : "AI Screen & Vet Top Picks"}
                 </button>
               </div>
             </div>
+
+            {/* AI Discovery Funnel Results (Opportunities -> Top N -> 9 Agents -> Loaded Into Bot) */}
+            {discovery && (
+              <div className="tr-glass-tile p-4 space-y-3" style={{ borderColor: "var(--accent-ring)" }}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                      9-Agent Screening Funnel ({discovery.elapsed_sec}s)
+                    </div>
+                    <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      Scanned <strong>{discovery.funnel.opportunities_scanned.toLocaleString()}</strong> stocks
+                      {discovery.funnel.sector_label ? ` -> ${discovery.funnel.sector_matched} in ${discovery.funnel.sector_label}` : ""}
+                      {" "}→ Top <strong>{discovery.funnel.top_n_analyzed}</strong> vetted by all 9 AI agents
+                      {" "}→ <strong style={{ color: "var(--positive-ink)" }}>{discovery.funnel.loaded_into_bot} loaded</strong> into Block 1 below.
+                    </p>
+                  </div>
+                  {discovery.funnel.soft_fallback_used && (
+                    <span className="rounded px-2 py-0.5 text-[10.5px] font-semibold" style={{ backgroundColor: "var(--caution-soft)", color: "var(--caution-ink)" }}>
+                      Strict gate matched 0; loaded top 2 for review
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {discovery.candidates.map((cand) => {
+                    const inBot = ast.universe.symbols.includes(cand.symbol);
+                    const isOpen = expandedCandSym === cand.symbol;
+                    const pillTone =
+                      cand.decision_action === "BUY"
+                        ? { bg: "var(--positive-soft)", fg: "var(--positive-ink)" }
+                        : cand.decision_action === "SELL" || cand.decision_action === "AVOID" || cand.decision_action === "ERROR"
+                          ? { bg: "var(--negative-soft)", fg: "var(--negative-ink)" }
+                          : { bg: "var(--caution-soft)", fg: "var(--caution-ink)" };
+                    return (
+                      <div
+                        key={cand.symbol}
+                        className="rounded-xl border overflow-hidden"
+                        style={{
+                          borderColor: inBot ? "var(--accent-ring)" : "var(--glass-border)",
+                          backgroundColor: "var(--bg-canvas)",
+                        }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs">
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono font-bold" style={{ color: "var(--accent-primary)" }}>{cand.symbol}</span>
+                              <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>{cand.name}</span>
+                              <span className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold" style={{ backgroundColor: pillTone.bg, color: pillTone.fg }}>
+                                {cand.decision_action} · {cand.ai_grade} ({cand.ai_conviction_score})
+                              </span>
+                              <span className="font-mono text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                                Opp {cand.opportunity_score} · {cand.bullish_agents}/{cand.total_agents} Bullish
+                              </span>
+                            </div>
+                            <p className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>{cand.why}</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            {cand.channels.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedCandSym(isOpen ? null : cand.symbol)}
+                                className="tr-btn-secondary px-2 py-1 text-[11px]"
+                              >
+                                {isOpen ? "Hide 9" : "View 9"}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleSymbol(cand.symbol)}
+                              className="tr-press rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: inBot ? "var(--accent-soft)" : "var(--glass-tile)",
+                                borderColor: inBot ? "var(--accent-primary)" : "var(--glass-border)",
+                                color: inBot ? "var(--accent-primary)" : "var(--text-secondary)",
+                              }}
+                            >
+                              {inBot ? "✓ In Bot" : "+ Include"}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isOpen && cand.channels.length > 0 && (
+                          <div className="grid gap-2 border-t p-3 sm:grid-cols-3" style={{ borderColor: "var(--glass-border)" }}>
+                            {cand.channels.map((ch) => (
+                              <div key={ch.agent} className="rounded-lg border p-2 text-[11px]" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-surface)" }}>
+                                <div className="flex items-center justify-between gap-1 font-semibold">
+                                  <span className="truncate">{ch.agent}</span>
+                                  <span
+                                    className="font-mono text-[10px]"
+                                    style={{
+                                      color:
+                                        ch.direction === "BULLISH"
+                                          ? "var(--positive-ink)"
+                                          : ch.direction === "BEARISH"
+                                            ? "var(--negative-ink)"
+                                            : "var(--text-muted)",
+                                    }}
+                                  >
+                                    {ch.direction}
+                                  </span>
+                                </div>
+                                <p className="mt-1 line-clamp-2 text-[10.5px]" style={{ color: "var(--text-secondary)" }}>
+                                  {ch.summary}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Instant Institutional Templates */}
             {templates.length > 0 && (

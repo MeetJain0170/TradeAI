@@ -252,6 +252,67 @@ export async function compileAlgoPrompt(
   });
 }
 
+export type DiscoverCandidateChannel = {
+  agent: string;
+  direction: string;
+  confidence_pct: number;
+  summary: string;
+};
+
+export type DiscoverCandidate = {
+  symbol: string;
+  name: string;
+  sector: string;
+  industry: string;
+  market: string;
+  price: number | null;
+  opportunity_score: number;
+  opportunity_grade: string;
+  ai_conviction_score: number;
+  ai_grade: string;
+  decision_action: string;
+  bullish_agents: number;
+  neutral_agents: number;
+  bearish_agents: number;
+  total_agents: number;
+  stop_loss: number | null;
+  target_1: number | null;
+  included: boolean;
+  why: string;
+  channels: DiscoverCandidateChannel[];
+};
+
+export type DiscoverAndBuildResponse = {
+  ok: boolean;
+  elapsed_sec: number;
+  funnel: {
+    opportunities_scanned: number;
+    sector_matched: number;
+    sector_label: string | null;
+    sector_fallback_used: boolean;
+    top_n_analyzed: number;
+    passed_prompt_gate: number;
+    loaded_into_bot: number;
+    soft_fallback_used: boolean;
+  };
+  ast: AlgoStrategyAST;
+  white_box_rules: string[];
+  candidates: DiscoverCandidate[];
+};
+
+export async function discoverAndBuildAlgo(payload: {
+  prompt: string;
+  top_n: number;
+  use_llm: boolean;
+  default_market: "IN" | "US";
+  horizon?: "short" | "medium" | "long";
+}): Promise<DiscoverAndBuildResponse> {
+  return apiFetch("/api/v1/algo/discover-and-build", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function runAlgoBacktest(
   ast: AlgoStrategyAST,
   initialCapital: number,
