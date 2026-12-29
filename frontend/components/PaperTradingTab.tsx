@@ -25,6 +25,7 @@ import {
 } from "@/lib/api";
 import { currencySymbolFor } from "@/lib/currency";
 import type { UIMode } from "@/lib/uiMode";
+import Glass3DCard from "@/components/Glass3DCard";
 
 function fmtNum(val: number | null | undefined, symbol = "₹"): string {
   if (val == null || Number.isNaN(val)) return "—";
@@ -220,64 +221,64 @@ export default function PaperTradingTab({
   const acct = portfolio?.account;
 
   return (
-    <section className="space-y-4 tr-fade-in">
+    <section className="space-y-5 tr-fade-in">
       {/* Persistent Equity Summary Strip */}
-      <div className="tr-surface grid grid-cols-2 gap-y-4 p-5 lg:grid-cols-4">
+      <Glass3DCard as="div" maxTiltDeg={0.7} className="grid grid-cols-2 gap-y-4 p-5 sm:p-6 lg:grid-cols-4">
         <div className="pr-4">
-          <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <div className="tr-micro-label">
             Total Equity
           </div>
-          <div className="mt-1 font-mono text-xl font-semibold tr-tabular">
+          <div className="mt-1.5 tr-type-metric">
             {acct ? fmtNum(acct.total_equity, "₹") : "—"}
           </div>
-          <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             {uiMode === "dev" ? "Persisted in PostgreSQL" : "Simulated paper balance"}
           </div>
         </div>
         <div className="pr-4">
-          <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <div className="tr-micro-label">
             Available Cash
           </div>
-          <div className="mt-1 font-mono text-xl font-semibold tr-tabular">
+          <div className="mt-1.5 tr-type-metric">
             {acct ? fmtNum(acct.cash_balance, "₹") : "—"}
           </div>
-          <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             Invested {acct ? fmtNum(acct.invested_value, "₹") : "—"}
           </div>
         </div>
         <div className="pr-4">
-          <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <div className="tr-micro-label">
             Unrealized P&amp;L
           </div>
           <div
-            className="mt-1 font-mono text-xl font-semibold tr-tabular"
+            className="mt-1.5 tr-type-metric"
             style={{
               color: (acct?.unrealized_pnl ?? 0) >= 0 ? "var(--positive-ink)" : "var(--negative-ink)",
             }}
           >
             {acct ? `${acct.unrealized_pnl >= 0 ? "+" : ""}${fmtNum(acct.unrealized_pnl, "₹")}` : "—"}
           </div>
-          <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             Marked to live price
           </div>
         </div>
         <div>
-          <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
+          <div className="tr-micro-label">
             Realized P&amp;L
           </div>
           <div
-            className="mt-1 font-mono text-xl font-semibold tr-tabular"
+            className="mt-1.5 tr-type-metric"
             style={{
               color: (acct?.realized_pnl ?? 0) >= 0 ? "var(--positive-ink)" : "var(--negative-ink)",
             }}
           >
             {acct ? `${acct.realized_pnl >= 0 ? "+" : ""}${fmtNum(acct.realized_pnl, "₹")}` : "—"}
           </div>
-          <div className="text-xs" style={{ color: "var(--text-muted)" }}>
+          <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             Return {acct ? `${acct.total_pnl_pct >= 0 ? "+" : ""}${acct.total_pnl_pct}%` : "—"}
           </div>
         </div>
-      </div>
+      </Glass3DCard>
 
       {/* Clean Sub-View Switcher (reduces information density by grouping secondary panels) */}
       <div className="flex flex-wrap items-center justify-between gap-3">

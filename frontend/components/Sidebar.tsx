@@ -98,9 +98,9 @@ export default function Sidebar({
 
   return (
     <aside
-      className="flex w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:h-screen lg:w-[236px] lg:border-b-0 lg:border-r"
+      className="flex w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:h-screen lg:w-[244px] lg:border-b-0 lg:border-r"
       style={{
-        backgroundColor: "var(--glass-bg)",
+        background: "var(--glass-bg)",
         borderColor: "var(--glass-border)",
       }}
     >
@@ -178,12 +178,17 @@ export default function Sidebar({
               key={item.key}
               type="button"
               onClick={() => onSelectTab(item.key)}
-              className="tr-press flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[13px] font-medium"
-              style={{
-                backgroundColor: active ? "var(--accent-soft)" : "transparent",
-                borderColor: active ? "var(--accent-primary)" : "transparent",
-                color: active ? "var(--text-primary)" : "var(--text-secondary)",
-              }}
+              className={`tr-press flex w-full items-center justify-between rounded-xl border px-3 py-2 text-[13px] font-medium ${
+                active ? "tr-nav-active" : "border-transparent hover:border-[var(--glass-border)]"
+              }`}
+              style={
+                active
+                  ? undefined
+                  : {
+                      backgroundColor: "transparent",
+                      color: "var(--text-secondary)",
+                    }
+              }
             >
               <span className="flex items-center gap-2.5">
                 <svg
@@ -442,7 +447,7 @@ export default function Sidebar({
         <button
           type="button"
           onClick={() => onSelectTab("trading")}
-          className="tr-glass-tile tr-press w-full p-2.5 text-left"
+          className="tr-glass-tile tr-glass-tile-interactive tr-press w-full p-3 text-left"
         >
           <div
             className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.06em]"

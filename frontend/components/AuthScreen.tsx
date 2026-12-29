@@ -1,10 +1,36 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import dynamic from "next/dynamic";
+import { FormEvent, useEffect, useState } from "react";
 import { loginUser, registerUser } from "@/lib/api";
+import { getTheme, setTheme, type ThemeMode } from "@/lib/theme";
 import TradeAILogo from "@/components/TradeAILogo";
+import Glass3DCard from "@/components/Glass3DCard";
+import StaggeredText from "@/components/StaggeredText";
+
+const WebGLMarketField = dynamic(() => import("@/components/WebGLMarketField"), {
+  ssr: false,
+});
 
 type Mode = "signin" | "signup";
+
+const PLATFORM_PILLARS = [
+  {
+    kicker: "01 · Multi-Agent AI",
+    title: "9-Channel Evidence Research",
+    desc: "Technicals, fundamentals, verified filings, peer benchmarking, macro regime, and backtest validation synthesized with zero hallucinations.",
+  },
+  {
+    kicker: "02 · Quant Regimes",
+    title: "Markov, HMM & Jump Models",
+    desc: "Causal 3×3 state transition matrices, statistical jump detection, and 5-pod Carver volatility-targeted sizing.",
+  },
+  {
+    kicker: "03 · Global Markets",
+    title: "NSE, BSE & Global Equities",
+    desc: "Real-time screening, multi-horizon ATR trade ladders, strategy testing, and a persistent human-in-the-loop paper desk.",
+  },
+];
 
 export default function AuthScreen({
   apiUrl,
@@ -24,6 +50,17 @@ export default function AuthScreen({
   const [passwordFocused, setPasswordFocused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [theme, setThemeState] = useState<ThemeMode>("dark");
+
+  useEffect(() => {
+    setThemeState(getTheme());
+  }, []);
+
+  const handleToggleTheme = () => {
+    const next: ThemeMode = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    setThemeState(next);
+  };
 
   const passwordRules = [
     { key: "len", label: "At least 8 characters", met: password.length >= 8 },
@@ -90,25 +127,47 @@ export default function AuthScreen({
 
   return (
     <main
-      className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-12"
+      className="relative min-h-screen overflow-hidden"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
-      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      {/* Principle 5: Immersive WebGL 3D Market Topology Hero Backdrop */}
+      <div className="tr-scroll-atmosphere pointer-events-none fixed inset-0 z-0" aria-hidden="true">
+        <WebGLMarketField variant="hero" />
         <div
-          className="absolute -top-32 left-1/3 h-[480px] w-[480px] rounded-full blur-[140px]"
-          style={{ background: "radial-gradient(circle, rgba(255, 255, 255, 0.03), transparent 70%)" }}
+          className="absolute inset-0"
+          style={{
+            background:
+              "radial-gradient(ellipse 72% 58% at 22% 28%, var(--accent-soft), transparent 68%), radial-gradient(ellipse 60% 50% at 85% 80%, rgba(255,255,255,0.025), transparent 70%)",
+          }}
         />
       </div>
-      <div className="tr-surface relative z-10 w-full max-w-[420px] p-8">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <TradeAILogo size={42} className="shrink-0" />
-            <span className="text-xl font-bold tracking-tight">TradeAI</span>
+
+      {/* Top Navigation Bar aligned to 12-column container */}
+      <header className="relative z-10 mx-auto flex w-full max-w-[1320px] items-center justify-between px-5 py-6 sm:px-8">
+        <div className="flex items-center gap-3">
+          <TradeAILogo size={40} className="shrink-0" />
+          <div>
+            <span className="text-[19px] font-bold tracking-tight">TradeAI</span>
+            <span
+              className="ml-2.5 hidden rounded-md border px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] sm:inline-block"
+              style={{
+                backgroundColor: "var(--glass-tile)",
+                borderColor: "var(--glass-border)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              Research Desk
+            </span>
           </div>
+        </div>
+
+        <div className="flex items-center gap-3">
           <span
             title={apiUrl}
-            className="inline-flex items-center gap-1.5 text-xs font-medium"
+            className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium backdrop-blur-md"
             style={{
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
               color:
                 health === "online"
                   ? "var(--positive-ink)"
@@ -128,184 +187,277 @@ export default function AuthScreen({
                       : "var(--caution)",
               }}
             />
-            {health === "online" ? "API Online" : health === "offline" ? "API Offline" : "Checking"}
+            {health === "online" ? "API Online" : health === "offline" ? "API Offline" : "Checking API"}
           </span>
-        </div>
 
-        <h1 className="mt-6 text-2xl font-bold tracking-tight">
-          {mode === "signin" ? "Sign in to your desk" : "Create your TradeAI account"}
-        </h1>
-        <p className="mt-1.5 text-[13.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-          {mode === "signin"
-            ? "Access multi-agent stock research, backtesting, and paper trading."
-            : "Set up your persistent paper desk and AI research workspace."}
-        </p>
-
-        <div
-          className="mt-6 grid grid-cols-2 border-b"
-          style={{ borderColor: "var(--border-subtle)" }}
-        >
           <button
             type="button"
-            onClick={() => switchMode("signin")}
-            className="pb-2.5 text-sm font-medium transition"
-            style={{
-              borderBottom: mode === "signin" ? "2px solid var(--accent)" : "2px solid transparent",
-              color: mode === "signin" ? "var(--text-primary)" : "var(--text-secondary)",
-            }}
+            onClick={handleToggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="tr-btn-secondary flex h-8 w-8 items-center justify-center"
           >
-            Sign in
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMode("signup")}
-            className="pb-2.5 text-sm font-medium transition"
-            style={{
-              borderBottom: mode === "signup" ? "2px solid var(--accent)" : "2px solid transparent",
-              color: mode === "signup" ? "var(--text-primary)" : "var(--text-secondary)",
-            }}
-          >
-            Create account
+            {theme === "dark" ? (
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+              </svg>
+            ) : (
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+              </svg>
+            )}
           </button>
         </div>
+      </header>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
-          <div>
-            <label
-              htmlFor="auth-email"
-              className="block text-xs font-medium"
-              style={{ color: "var(--text-secondary)" }}
+      {/* Principle 2: 12-Column Responsive Architectural Hero Grid */}
+      <div className="relative z-10 mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-10 px-5 pt-4 pb-16 sm:px-8 lg:min-h-[calc(100vh-100px)] lg:grid-cols-12 lg:gap-12">
+        {/* Left 7 Columns — Editorial Value Hierarchy */}
+        <section className="space-y-8 lg:col-span-7">
+          <div className="space-y-5">
+            <div
+              className="tr-fade-in inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.09em]"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent-ring)",
+                color: "var(--accent-primary)",
+              }}
             >
-              Email address
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@company.com"
-              className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--accent-primary)" }} />
+              Institutional Equity Intelligence
+            </div>
+
+            <StaggeredText
+              text="From Market Complexity to Financial Clarity."
+              as="h1"
+              className="tr-type-display-hero max-w-[16ch]"
+              staggerMs={52}
             />
+
+            <p
+              className="tr-type-supporting tr-fade-in max-w-[54ch] text-[15.5px]"
+              style={{ animationDelay: "180ms" }}
+            >
+              TradeAI pairs a 9-channel evidence-gated AI research committee with causal Markov
+              regime modeling, strategy backtesting, and a persistent human-in-the-loop paper desk.
+            </p>
           </div>
 
-          <div>
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="auth-password"
-                className="block text-xs font-medium"
-                style={{ color: "var(--text-secondary)" }}
+          {/* Three Capability Pillars (Zero fake market numbers) */}
+          <div
+            className="grid gap-3.5 sm:grid-cols-3 tr-fade-in"
+            style={{ animationDelay: "260ms" }}
+          >
+            {PLATFORM_PILLARS.map((item) => (
+              <div
+                key={item.kicker}
+                className="tr-glass-tile tr-glass-tile-interactive p-4 backdrop-blur-xl"
+                style={{ boxShadow: "var(--glass-shadow)" }}
               >
-                Password
-              </label>
+                <div className="tr-micro-label whitespace-nowrap" style={{ color: "var(--accent-primary)" }}>
+                  {item.kicker}
+                </div>
+                <h2 className="mt-2 text-[14.5px] font-semibold tracking-tight">
+                  {item.title}
+                </h2>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  {item.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Right 5 Columns — Real 3D Glassmorphism Auth Surface */}
+        <div className="lg:col-span-5">
+          <Glass3DCard as="section" className="mx-auto w-full max-w-[440px] p-7 sm:p-8" maxTiltDeg={1.2}>
+            <div className="space-y-1.5">
+              <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                Workspace Access
+              </div>
+              <h2 className="text-[22px] font-bold tracking-tight">
+                {mode === "signin" ? "Sign in to your desk" : "Create your TradeAI account"}
+              </h2>
+              <p className="tr-type-supporting text-[13.5px]">
+                {mode === "signin"
+                  ? "Continue your multi-agent research, strategy tests, and paper portfolio."
+                  : "Set up your persistent paper desk and institutional research workspace."}
+              </p>
+            </div>
+
+            <div
+              className="mt-6 grid grid-cols-2 rounded-xl border p-1"
+              style={{
+                backgroundColor: "var(--glass-tile)",
+                borderColor: "var(--glass-border)",
+              }}
+            >
               <button
                 type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                className="text-xs font-medium hover:underline"
-                style={{ color: "var(--text-secondary)" }}
-              >
-                {showPassword ? "Hide" : "Show"}
-              </button>
-            </div>
-            <input
-              id="auth-password"
-              type={showPassword ? "text" : "password"}
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              required
-              value={password}
-              onFocus={() => setPasswordFocused(true)}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Minimum 8 characters"
-              className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
-            />
-            {mode === "signup" && (passwordFocused || password.length > 0) && (
-              <div
-                className="mt-2 rounded-lg border px-3 py-2.5 text-xs space-y-1"
+                onClick={() => switchMode("signin")}
+                className="rounded-lg py-2 text-xs font-semibold transition-colors duration-75"
                 style={{
-                  backgroundColor: "var(--glass-tile)",
-                  borderColor: unmetRules.length === 0 ? "var(--positive)" : "var(--border-subtle)",
+                  backgroundColor: mode === "signin" ? "var(--accent-soft)" : "transparent",
+                  color: mode === "signin" ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
               >
-                <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                  {unmetRules.length === 0 ? "Password meets all requirements" : "Password requirements:"}
-                </div>
-                {passwordRules.map((rule) => (
-                  <div
-                    key={rule.key}
-                    className="flex items-center gap-1.5 text-[11.5px]"
-                    style={{
-                      color: rule.met ? "var(--positive-ink)" : "var(--text-secondary)",
-                    }}
-                  >
-                    <span>{rule.met ? "✓" : "•"}</span>
-                    <span>{rule.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode("signup")}
+                className="rounded-lg py-2 text-xs font-semibold transition-colors duration-75"
+                style={{
+                  backgroundColor: mode === "signup" ? "var(--accent-soft)" : "transparent",
+                  color: mode === "signup" ? "var(--accent-primary)" : "var(--text-secondary)",
+                }}
+              >
+                Create account
+              </button>
+            </div>
 
-          {mode === "signup" && (
-            <div>
-              <div className="flex items-center justify-between">
+            <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
+              <div>
                 <label
-                  htmlFor="auth-confirm"
+                  htmlFor="auth-email"
                   className="block text-xs font-medium"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Confirm password
+                  Email address
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword((v) => !v)}
-                  className="text-xs font-medium hover:underline"
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  {showConfirmPassword ? "Hide" : "Show"}
-                </button>
+                <input
+                  id="auth-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@company.com"
+                  className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
+                />
               </div>
-              <input
-                id="auth-confirm"
-                type={showConfirmPassword ? "text" : "password"}
-                autoComplete="new-password"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter password"
-                className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
-              />
-            </div>
-          )}
 
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border px-3.5 py-2.5 text-xs"
-              style={{
-                borderColor: "var(--negative)",
-                backgroundColor: "var(--negative-soft)",
-                color: "var(--negative-ink)",
-              }}
-            >
-              {error}
-            </div>
-          )}
+              <div>
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-medium"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="text-xs font-medium hover:underline"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+                </div>
+                <input
+                  id="auth-password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                  required
+                  value={password}
+                  onFocus={() => setPasswordFocused(true)}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
+                />
+                {mode === "signup" && (passwordFocused || password.length > 0) && (
+                  <div
+                    className="mt-2 rounded-lg border px-3 py-2.5 text-xs space-y-1"
+                    style={{
+                      backgroundColor: "var(--glass-tile)",
+                      borderColor: unmetRules.length === 0 ? "var(--positive)" : "var(--border-subtle)",
+                    }}
+                  >
+                    <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {unmetRules.length === 0 ? "Password meets all requirements" : "Password requirements:"}
+                    </div>
+                    {passwordRules.map((rule) => (
+                      <div
+                        key={rule.key}
+                        className="flex items-center gap-1.5 text-[11.5px]"
+                        style={{
+                          color: rule.met ? "var(--positive-ink)" : "var(--text-secondary)",
+                        }}
+                      >
+                        <span>{rule.met ? "✓" : "•"}</span>
+                        <span>{rule.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="tr-btn-primary w-full px-4 py-2.5 text-sm"
-          >
-            {loading
-              ? mode === "signin"
-                ? "Signing in…"
-                : "Creating account…"
-              : mode === "signin"
-                ? "Sign in"
-                : "Create account"}
-          </button>
-        </form>
+              {mode === "signup" && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="auth-confirm"
+                      className="block text-xs font-medium"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      Confirm password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                      className="text-xs font-medium hover:underline"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      {showConfirmPassword ? "Hide" : "Show"}
+                    </button>
+                  </div>
+                  <input
+                    id="auth-confirm"
+                    type={showConfirmPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  className="rounded-lg border px-3.5 py-2.5 text-xs"
+                  style={{
+                    borderColor: "var(--negative)",
+                    backgroundColor: "var(--negative-soft)",
+                    color: "var(--negative-ink)",
+                  }}
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="tr-btn-primary w-full px-4 py-2.5 text-sm"
+              >
+                {loading
+                  ? mode === "signin"
+                    ? "Signing in…"
+                    : "Creating account…"
+                  : mode === "signin"
+                    ? "Sign in to TradeAI"
+                    : "Create account"}
+              </button>
+            </form>
+
+            <p className="mt-5 text-center text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              Educational research &amp; paper trading workspace · Not SEBI-registered investment advice
+            </p>
+          </Glass3DCard>
+        </div>
       </div>
     </main>
   );

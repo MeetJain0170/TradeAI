@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { executePaperOrder, type MultiAgentAnalysisResponse } from "@/lib/api";
 import { currencySymbolFor } from "@/lib/currency";
+import Glass3DCard from "@/components/Glass3DCard";
 
 export default function QuickPaperWidget({
   symbol,
@@ -122,7 +123,7 @@ export default function QuickPaperWidget({
   };
 
   return (
-    <aside className="tr-surface p-5 space-y-4">
+    <Glass3DCard as="aside" tilt={false} className="p-5 space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="tr-section-title">Quick Paper Ticket</h2>
         <span
@@ -334,6 +335,6 @@ export default function QuickPaperWidget({
       <p className="text-center text-xs" style={{ color: "var(--text-muted)" }}>
         Simulated PostgreSQL ledger · Persists across restarts
       </p>
-    </aside>
+    </Glass3DCard>
   );
 }

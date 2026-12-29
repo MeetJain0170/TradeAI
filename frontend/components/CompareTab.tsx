@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import StockSearch from "@/components/StockSearch";
 import type { UIMode } from "@/lib/uiMode";
+import Glass3DCard from "@/components/Glass3DCard";
 
 type StockComparisonBlock = {
   symbol: string;
@@ -456,7 +457,7 @@ export default function CompareTab({
 
   return (
     <div className="space-y-5">
-      <section className="tr-surface p-5">
+      <Glass3DCard as="section" tilt={false} className="p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-[17px] font-semibold tracking-[-0.02em]">
@@ -611,7 +612,7 @@ export default function CompareTab({
                   return (
                     <div
                       key={item.symbol}
-                      className="tr-glass-tile grid grid-cols-1 items-center gap-3 px-4 py-3 md:grid-cols-[minmax(250px,1.25fr)_minmax(220px,1.15fr)_84px_104px]"
+                      className="tr-glass-tile tr-glass-tile-interactive grid grid-cols-1 items-center gap-3 px-4 py-3 md:grid-cols-[minmax(250px,1.25fr)_minmax(220px,1.15fr)_84px_104px]"
                       style={{
                         borderColor: isLeader ? "var(--positive)" : "var(--glass-border)",
                       }}
@@ -873,7 +874,7 @@ export default function CompareTab({
             })()}
           </>
         ) : null}
-      </section>
+      </Glass3DCard>
     </div>
   );
 }

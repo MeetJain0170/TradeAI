@@ -504,11 +504,15 @@ export default function HomePage() {
       className="relative flex min-h-screen flex-col lg:flex-row"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
-      {/* Subtle neutral dark lighting (no blue/indigo tint) */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
+      {/* Scroll-linked atmospheric ambient depth (evolves softly from dark complexity to clarity) */}
+      <div className="tr-scroll-atmosphere pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
         <div
-          className="absolute -top-40 left-1/4 h-[520px] w-[520px] rounded-full blur-[140px]"
-          style={{ background: "radial-gradient(circle, rgba(255, 255, 255, 0.03), transparent 70%)" }}
+          className="absolute -top-48 left-1/4 h-[560px] w-[560px] rounded-full blur-[150px]"
+          style={{ background: "radial-gradient(circle, var(--accent-soft), transparent 70%)" }}
+        />
+        <div
+          className="absolute top-1/3 right-0 h-[420px] w-[420px] rounded-full blur-[140px]"
+          style={{ background: "radial-gradient(circle, rgba(255, 255, 255, 0.028), transparent 70%)" }}
         />
       </div>
 
@@ -540,8 +544,8 @@ export default function HomePage() {
           onUiModeChange={handleUiModeChange}
         />
 
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-          <div className="w-full space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-7">
+          <div className="mx-auto w-full max-w-[1520px] space-y-5">
             <CommandHeader
               uiMode={uiMode}
               symbol={selectedSymbol}

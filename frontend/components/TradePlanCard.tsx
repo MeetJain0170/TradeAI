@@ -18,6 +18,7 @@ import {
 } from "@/lib/api";
 
 import type { UIMode } from "@/lib/uiMode";
+import Glass3DCard from "@/components/Glass3DCard";
 
 const CHANNEL_LABELS: Record<string, string> = {
   technical: "Technicals",
@@ -387,8 +388,12 @@ export default function TradePlanCard({
   return (
     <div className="space-y-4 tr-fade-in">
       {/* Row 1: Actionable Trade Plan (8 cols) paired evenly with Quick Paper Ticket (4 cols) — zero empty void */}
-      <div className={quickPaperSlot ? "grid items-start gap-4 xl:grid-cols-12" : ""}>
-        <section className={`tr-surface p-6 space-y-5 ${quickPaperSlot ? "xl:col-span-8" : ""}`}>
+      <div className={quickPaperSlot ? "grid items-start gap-5 xl:grid-cols-12" : ""}>
+        <Glass3DCard
+          as="section"
+          tilt={false}
+          className={`p-6 space-y-5 ${quickPaperSlot ? "xl:col-span-8" : ""}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="tr-section-title">Trade Command Plan</h2>
@@ -696,7 +701,7 @@ export default function TradePlanCard({
               })()}
             </div>
           )}
-        </section>
+        </Glass3DCard>
 
         {quickPaperSlot && <div className="xl:col-span-4">{quickPaperSlot}</div>}
       </div>
@@ -874,7 +879,7 @@ export default function TradePlanCard({
                       ? "var(--negative-ink)"
                       : "var(--text-secondary)";
                 return (
-                  <div key={rep.agent} className="tr-glass-tile px-4 py-3.5 space-y-1.5">
+                  <div key={rep.agent} className="tr-glass-tile tr-glass-tile-interactive px-4 py-3.5 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                         {channelLabel(rep.agent)}

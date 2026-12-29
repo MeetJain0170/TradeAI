@@ -7,6 +7,7 @@ import {
   type InstitutionalPodsResponse,
   type MarkovRegimeResponse,
 } from "@/lib/api";
+import Glass3DCard from "@/components/Glass3DCard";
 
 type MatrixHorizon = "P1" | "P5" | "P10" | "P20";
 const STATES: ("BULL" | "SIDEWAYS" | "BEAR")[] = ["BULL", "SIDEWAYS", "BEAR"];
@@ -104,7 +105,7 @@ export default function HedgeFundQuantPanel({
     <div className="space-y-5">
       {/* 1. Multi-Regime Quantitative Brain: Markov 3x3 Matrix + Causal Forward-HMM + Statistical Jump Model */}
       {markov?.available && (
-        <section className="tr-surface p-5 space-y-5">
+        <Glass3DCard as="section" tilt={false} className="p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -405,12 +406,12 @@ export default function HedgeFundQuantPanel({
               </div>
             </div>
           </div>
-        </section>
+        </Glass3DCard>
       )}
 
       {/* 2. 5-Pod Institutional Strategy Factory + Citadel/Millennium Central Risk & Almgren-Chriss */}
       {pods?.available && (
-        <section className="tr-surface p-5 space-y-5">
+        <Glass3DCard as="section" tilt={false} className="p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -574,7 +575,7 @@ export default function HedgeFundQuantPanel({
               </div>
             </div>
           </div>
-        </section>
+        </Glass3DCard>
       )}
     </div>
   );

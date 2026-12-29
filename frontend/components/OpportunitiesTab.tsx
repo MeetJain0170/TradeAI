@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import type { WatchlistGroup } from "@/lib/useWatchlist";
 import type { UIMode } from "@/lib/uiMode";
+import Glass3DCard from "@/components/Glass3DCard";
 
 const _CLIENT_SCAN_CACHE = new Map<"ALL" | "IN" | "US", OpportunityItem[]>();
 const _CLIENT_SCAN_META = new Map<"ALL" | "IN" | "US", { elapsedMs?: number; source?: string }>();
@@ -197,9 +198,9 @@ export default function OpportunitiesTab({
   const visibleItems = filteredItems.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
-    <section className="space-y-4 tr-fade-in">
+    <section className="space-y-5 tr-fade-in">
       {regime && (
-        <div className="tr-surface p-5">
+        <Glass3DCard as="div" maxTiltDeg={0.75} className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <span
@@ -248,7 +249,7 @@ export default function OpportunitiesTab({
               </div>
             ))}
           </div>
-        </div>
+        </Glass3DCard>
       )}
 
       {/* AI Alert Sentinel Agent — Red / Orange / Yellow Severity Monitor */}
