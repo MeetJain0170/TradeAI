@@ -76,9 +76,9 @@ const FRAGMENT_SHADER = `
 
     // Crisp luminous core with soft atmospheric halo
     float core = smoothstep(0.5, 0.08, d);
-    float halo = pow(core, 1.75);
-    vec3 col = mix(u_colorBase, u_colorAccent, v_accent * 0.85);
-    float alpha = halo * v_alpha * (u_isLight > 0.5 ? 0.88 : 1.0);
+    float halo = pow(core, u_isLight > 0.5 ? 1.25 : 1.75);
+    vec3 col = mix(u_colorBase, u_colorAccent, v_accent * (u_isLight > 0.5 ? 0.65 : 0.85));
+    float alpha = clamp(halo * v_alpha * (u_isLight > 0.5 ? 1.45 : 1.0), 0.0, 0.92);
 
     gl_FragColor = vec4(col, alpha);
   }
@@ -125,11 +125,14 @@ const LINE_VERTEX_SHADER = `
 
 const LINE_FRAGMENT_SHADER = `
   precision mediump float;
+  uniform vec3 u_colorBase;
   uniform vec3 u_colorAccent;
   uniform float u_isLight;
   varying float v_alpha;
   void main() {
-    gl_FragColor = vec4(u_colorAccent, v_alpha * (u_isLight > 0.5 ? 1.15 : 1.0));
+    vec3 lineCol = u_isLight > 0.5 ? mix(u_colorBase, u_colorAccent, 0.45) : u_colorAccent;
+    float a = clamp(v_alpha * (u_isLight > 0.5 ? 2.75 : 1.0), 0.0, 0.52);
+    gl_FragColor = vec4(lineCol, a);
   }
 `;
 
@@ -299,6 +302,7 @@ export default function WebGLMarketField({
       mouse: gl.getUniformLocation(lnProg, "u_mouse"),
       resolution: gl.getUniformLocation(lnProg, "u_resolution"),
       variant: gl.getUniformLocation(lnProg, "u_variant"),
+      colorBase: gl.getUniformLocation(lnProg, "u_colorBase"),
       colorAccent: gl.getUniformLocation(lnProg, "u_colorAccent"),
       isLight: gl.getUniformLocation(lnProg, "u_isLight"),
     };
@@ -377,8 +381,8 @@ export default function WebGLMarketField({
       mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * 0.045;
       mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * 0.045;
 
-      const baseRgb: [number, number, number] = isLight ? [0.094, 0.153, 0.251] : [0.64, 0.62, 0.58];
-      const accentRgb: [number, number, number] = isLight ? [0.68, 0.50, 0.14] : [0.831, 0.686, 0.216];
+      const baseRgb: [number, number, number] = isLight ? [0.075, 0.125, 0.220] : [0.64, 0.62, 0.58];
+      const accentRgb: [number, number, number] = isLight ? [0.58, 0.39, 0.06] : [0.831, 0.686, 0.216];
       const varNum = variant === "hero" ? 1.0 : 0.0;
 
       gl.clearColor(0, 0, 0, 0);
@@ -399,6 +403,7 @@ export default function WebGLMarketField({
       gl.uniform2f(lnLoc.mouse, mouseCurrent.x, mouseCurrent.y);
       gl.uniform2f(lnLoc.resolution, canvas.width, canvas.height);
       gl.uniform1f(lnLoc.variant, varNum);
+      gl.uniform3f(lnLoc.colorBase, baseRgb[0], baseRgb[1], baseRgb[2]);
       gl.uniform3f(lnLoc.colorAccent, accentRgb[0], accentRgb[1], accentRgb[2]);
       gl.uniform1f(lnLoc.isLight, isLight ? 1.0 : 0.0);
       gl.drawArrays(gl.LINES, 0, lnCount);
