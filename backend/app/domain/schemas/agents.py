@@ -106,6 +106,9 @@ class DecisionEngineOutput(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     confidence_cap_applied: str | None = None
     component_scores: dict[str, float] = Field(default_factory=dict)
+    applied_weights: dict[str, float] = Field(default_factory=dict)
+    regime_weighting_mode: str = "BALANCED"
+    regime_weighting_note: str = ""
     rationale: list[str] = Field(default_factory=list)
     conflicts: list[str] = Field(default_factory=list)
     three_way_reasoning: dict[str, str] = Field(default_factory=dict)

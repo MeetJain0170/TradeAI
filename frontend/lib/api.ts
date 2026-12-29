@@ -1466,6 +1466,9 @@ export type DecisionEngineOutput = {
   confidence: number;
   confidence_cap_applied: string | null;
   component_scores: Record<string, number>;
+  applied_weights?: Record<string, number>;
+  regime_weighting_mode?: string;
+  regime_weighting_note?: string;
   rationale: string[];
   conflicts: string[];
   three_way_reasoning?: {

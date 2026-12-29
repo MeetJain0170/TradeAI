@@ -37,6 +37,7 @@ from app.services.agents.specialists import (
     MacroAnalysisAgent,
     MarketDataAgent,
     NewsAnalysisAgent,
+    QuantHedgeFundAgent,
     RiskManagerAgent,
     TechnicalAnalysisAgent,
 )
@@ -141,6 +142,7 @@ class MultiAgentGraphRunner:
             MacroAnalysisAgent(),
             CompetitorBenchmarkAgent(),
             BacktestValidationAgent(),
+            QuantHedgeFundAgent(),
         ]
         self._risk_manager = RiskManagerAgent()
         self._coordinator = CoordinatorAgent()

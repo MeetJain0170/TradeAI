@@ -20,17 +20,101 @@ _DIRECTION_TO_SIGN: dict[str, float] = {
     "UNAVAILABLE": 0.0,
 }
 
-# Deterministic weights preserve market/fundamental priority over qualitative text.
+# Balanced base weights across all 9 specialists (no single parameter > 16%, sum = 1.00).
+# Dynamically re-weighted per regime and per-signal reliability inside DecisionEngine.evaluate().
 _AGENT_WEIGHTS: dict[str, float] = {
-    "TechnicalAnalysisAgent": 0.20,
-    "ChartPatternAgent": 0.13,
-    "FundamentalAnalysisAgent": 0.19,
-    "ForecastAgent": 0.15,
-    "NewsAnalysisAgent": 0.11,
-    "MacroAnalysisAgent": 0.07,
-    "BacktestValidationAgent": 0.07,
-    "CompetitorBenchmarkAgent": 0.08,
+    "FundamentalAnalysisAgent": 0.16,
+    "TechnicalAnalysisAgent": 0.14,
+    "QuantHedgeFundAgent": 0.13,
+    "ForecastAgent": 0.11,
+    "NewsAnalysisAgent": 0.10,
+    "BacktestValidationAgent": 0.10,
+    "ChartPatternAgent": 0.09,
+    "CompetitorBenchmarkAgent": 0.09,
+    "MacroAnalysisAgent": 0.08,
 }
+
+# Regime-conditional multipliers ensure parameters that lack predictive probability
+# in the current market state receive LOWER weight, preventing single-factor bias.
+_REGIME_MULTIPLIERS: dict[str, dict[str, float]] = {
+    "TRENDING": {
+        "QuantHedgeFundAgent": 1.30,
+        "TechnicalAnalysisAgent": 1.25,
+        "BacktestValidationAgent": 1.20,
+        "CompetitorBenchmarkAgent": 1.15,
+        "FundamentalAnalysisAgent": 1.00,
+        "MacroAnalysisAgent": 0.95,
+        "NewsAnalysisAgent": 0.90,
+        "ForecastAgent": 0.85,
+        "ChartPatternAgent": 0.72,
+    },
+    "RANGE": {
+        "FundamentalAnalysisAgent": 1.30,
+        "ChartPatternAgent": 1.25,
+        "NewsAnalysisAgent": 1.20,
+        "BacktestValidationAgent": 1.20,
+        "CompetitorBenchmarkAgent": 1.10,
+        "QuantHedgeFundAgent": 1.00,
+        "ForecastAgent": 0.90,
+        "MacroAnalysisAgent": 0.85,
+        "TechnicalAnalysisAgent": 0.70,
+    },
+    "HIGH_VOL_CHOP": {
+        "QuantHedgeFundAgent": 1.35,
+        "FundamentalAnalysisAgent": 1.30,
+        "MacroAnalysisAgent": 1.25,
+        "CompetitorBenchmarkAgent": 1.05,
+        "NewsAnalysisAgent": 1.00,
+        "BacktestValidationAgent": 0.90,
+        "TechnicalAnalysisAgent": 0.75,
+        "ForecastAgent": 0.60,
+        "ChartPatternAgent": 0.55,
+    },
+    "BALANCED": {k: 1.0 for k in _AGENT_WEIGHTS},
+}
+
+
+def _detect_weighting_regime(
+    report_map: dict[str, AgentReport],
+    market_snapshot: dict[str, object] | None,
+) -> tuple[str, str]:
+    """Infer the active weighting regime from Quant/Markov, ADX, and VIX signals."""
+    quant_rep = report_map.get("QuantHedgeFundAgent")
+    macro_rep = report_map.get("MacroAnalysisAgent")
+    q_data = quant_rep.supporting_data if quant_rep else {}
+    m_data = macro_rep.supporting_data if macro_rep else {}
+
+    vix = m_data.get("vix")
+    consensus = str(q_data.get("markov_consensus") or "")
+    agree = float(q_data.get("agreement_score") or 0.67) if q_data else 0.67
+
+    adx_val: float | None = None
+    if market_snapshot:
+        ind = market_snapshot.get("indicators")
+        if isinstance(ind, dict):
+            raw_adx = ind.get("ADX14") or ind.get("adx_14")
+            if isinstance(raw_adx, (int, float)):
+                adx_val = float(raw_adx)
+
+    if (isinstance(vix, (int, float)) and float(vix) >= 24.0) or (q_data and agree < 0.5):
+        return (
+            "HIGH_VOL_CHOP",
+            "High volatility or regime shift detected — higher weight given to Quant Risk, Fundamentals & Macro; lower weight to noisy chart patterns and short-term forecasts.",
+        )
+    if consensus in ("CONSENSUS_BULL", "CONSENSUS_BEAR") or (adx_val is not None and adx_val >= 25.0):
+        return (
+            "TRENDING",
+            "Confirmed trend regime — higher weight given to Hedge Fund Quant, Technical Trend, Backtest Edge & Peer Strength; lower weight to short-term reversal noise.",
+        )
+    if consensus == "SIDEWAYS_OR_TRANSITION" or (adx_val is not None and adx_val < 18.0):
+        return (
+            "RANGE",
+            "Range-bound market detected — higher weight given to Fundamentals, Chart Support/Resistance, News Catalysts & Mean-Reversion Backtest; lower weight to trend-chasing indicators.",
+        )
+    return (
+        "BALANCED",
+        "Balanced market conditions — weights evenly distributed across all 9 fundamental, technical, news, peer, backtest, and quant channels.",
+    )
 
 
 def _signed_agent_score(report: AgentReport) -> float:
@@ -57,30 +141,60 @@ class DecisionEngine:
         if market_rep is not None and market_rep.direction == "UNAVAILABLE":
             market_ok = False
 
+        regime_mode, regime_note = _detect_weighting_regime(report_map, market_snapshot)
+        regime_mults = _REGIME_MULTIPLIERS.get(regime_mode, _REGIME_MULTIPLIERS["BALANCED"])
+
         component_scores: dict[str, float] = {}
+        raw_weights: dict[str, float] = {}
         weighted_sum = 0.0
         total_weight = 0.0
         active_directional: list[tuple[str, str]] = []
 
-        for agent_name, weight in _AGENT_WEIGHTS.items():
+        for agent_name, base_weight in _AGENT_WEIGHTS.items():
             report = report_map.get(agent_name)
             if report is None or report.direction == "UNAVAILABLE":
                 component_scores[agent_name] = 0.0
                 continue
-            effective_weight = weight
-            if agent_name == "ForecastAgent" and report.supporting_data.get("single_model_only"):
-                effective_weight *= 0.65
+            effective_weight = base_weight * regime_mults.get(agent_name, 1.0)
+            sdata = report.supporting_data or {}
+
+            # Probability & reliability dampening: weak/low-conviction signals get less weight!
+            if agent_name == "ForecastAgent":
+                if sdata.get("single_model_only") or "LOW agreement" in (report.summary or ""):
+                    effective_weight *= 0.55
+            elif agent_name == "NewsAnalysisAgent":
+                src_b = int(sdata.get("source_breadth") or 0)
+                ev_c = int(sdata.get("evidence_count") or 0)
+                if src_b <= 1 or ev_c < 3:
+                    effective_weight *= 0.55
+            elif agent_name == "BacktestValidationAgent":
+                best_m = sdata.get("best_metrics") or {}
+                if isinstance(best_m, dict) and float(best_m.get("sharpe_ratio") or 0.0) < 0.0:
+                    effective_weight *= 0.65
+            elif agent_name == "CompetitorBenchmarkAgent":
+                if "limited" in (report.summary or "").lower():
+                    effective_weight *= 0.45
+
+            # Low internal confidence dampening so uncertain guesses never hijack the verdict
+            if float(report.confidence) < 0.45:
+                effective_weight *= 0.60 + 0.40 * (float(report.confidence) / 0.45)
+
             signed = _signed_agent_score(report)
             component_scores[agent_name] = round(signed, 4)
+            raw_weights[agent_name] = effective_weight
             weighted_sum += signed * effective_weight
             total_weight += effective_weight
             if report.direction in ("BULLISH", "BEARISH"):
                 active_directional.append((agent_name, report.direction))
 
+        applied_weights: dict[str, float] = {
+            k: round(v / total_weight, 4) for k, v in raw_weights.items()
+        } if total_weight > 0 else {}
+
         agent_score = (weighted_sum / total_weight) if total_weight > 0 else 0.0
         if signal_result is not None:
-            # Blend quantitative signal_result (60%) with specialist score (40%)
-            blended_score = 0.60 * float(signal_result.score) + 0.40 * agent_score
+            # Blend quantitative signal_result (45%) with regime-weighted 9-channel committee (55%)
+            blended_score = 0.45 * float(signal_result.score) + 0.55 * agent_score
             component_scores["quantitative_signal"] = round(float(signal_result.score), 4)
         else:
             blended_score = agent_score
@@ -185,8 +299,9 @@ class DecisionEngine:
         }
 
         rationale = [
-            f"Aggregated quantitative + multi-agent score={blended_score:+.3f}, confidence={confidence:.3f}.",
+            f"Aggregated regime-weighted ({regime_mode}) score={blended_score:+.3f}, confidence={confidence:.3f}.",
             f"Active specialists={len(active_reports)}/{len(_AGENT_WEIGHTS)}, bullish={len(bulls)}, bearish={len(bears)}.",
+            regime_note,
         ]
         if evidence_gate is not None:
             rationale.append(
@@ -202,6 +317,9 @@ class DecisionEngine:
             confidence=confidence,
             confidence_cap_applied=confidence_cap_applied,
             component_scores=component_scores,
+            applied_weights=applied_weights,
+            regime_weighting_mode=regime_mode,
+            regime_weighting_note=regime_note,
             rationale=rationale,
             conflicts=conflicts,
             three_way_reasoning=three_way,

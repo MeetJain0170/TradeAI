@@ -1573,3 +1573,147 @@ class CompetitorBenchmarkAgent(BaseAgent):
             signals=signals,
             supporting_data=peer_data,
         )
+
+
+class QuantHedgeFundAgent(BaseAgent):
+    """9th Specialist: Markov 3x3 + Causal Forward-HMM + Statistical Jump Model + 5-Pod Carver Factory."""
+
+    name = "QuantHedgeFundAgent"
+    role = "Markov/HMM/Jump regime odds & 5-Pod Carver institutional quant stack"
+
+    async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
+        from app.services.quant.markov_regime import analyze_markov_regime
+        from app.services.quant.pod_engine import evaluate_institutional_pods
+
+        ohlcv = ctx.market_snapshot.get("_ohlcv") or {}
+        closes = ohlcv.get("closes") or []
+        volumes = ohlcv.get("volumes") or []
+        if len(closes) < 65:
+            return AgentReport(
+                agent=self.name,
+                role=self.role,
+                summary="Quantitative regime & 5-pod hedge fund model requires at least 65 daily OHLCV bars.",
+                direction="UNAVAILABLE",
+                confidence=0.0,
+                limitations=["insufficient_ohlcv_for_quant"],
+            )
+
+        is_in = ctx.symbol.strip().upper().endswith((".NS", ".BO"))
+        mk = analyze_markov_regime(
+            ctx.symbol,
+            closes,
+            mode="vol_normalized",
+            cost_bps=25.0 if is_in else 10.0,
+        )
+        pods = (
+            evaluate_institutional_pods(
+                ctx.symbol,
+                closes,
+                volumes if len(volumes) == len(closes) else None,
+                fundamentals=ctx.fundamentals,
+            )
+            if len(closes) >= 100
+            else {"available": False}
+        )
+
+        if not mk.get("available"):
+            return AgentReport(
+                agent=self.name,
+                role=self.role,
+                summary="Quantitative Markov/HMM model unavailable for this price history.",
+                direction="UNAVAILABLE",
+                confidence=0.0,
+                limitations=["markov_unavailable"],
+            )
+
+        cs = mk["current_state"]
+        consensus = str(cs.get("consensus") or "SIDEWAYS_OR_TRANSITION")
+        next_odds = mk["next_day_odds_pct"]
+        bull_pct = float(next_odds.get("BULL") or 33.3)
+        bear_pct = float(next_odds.get("BEAR") or 33.3)
+        mk_sig = float((mk.get("signals") or {}).get("markov_signal_1d") or 0.0)
+        stick = float(mk.get("current_stickiness_pct") or 50.0)
+        agree = float(cs.get("agreement_score") or 0.5)
+
+        pod_verdict = "NEUTRAL"
+        carver_f = round(mk_sig * 20.0, 1)
+        bull_pods = 0
+        tot_pods = 0
+        comb_sr = 0.0
+        comb_dd = 0.0
+        if pods.get("available"):
+            pc = pods["pod_consensus"]
+            pod_verdict = str(pc.get("verdict") or "NEUTRAL")
+            carver_f = float(pods.get("combined_carver_forecast") or 0.0)
+            bull_pods = int(pc.get("bullish_pods") or 0)
+            tot_pods = int(pc.get("total_pods") or 5)
+            cm = pods["combined_portfolio_metrics"]
+            comb_sr = float(cm.get("sharpe") or 0.0)
+            comb_dd = float(cm.get("max_drawdown_pct") or 0.0)
+
+        # Combine Markov/HMM/Jump consensus with 5-Pod Carver forecast
+        quant_score = 0.55 * mk_sig + 0.45 * max(-1.0, min(1.0, carver_f / 20.0))
+        if consensus == "CONSENSUS_BULL" or (quant_score >= 0.22 and pod_verdict == "BULLISH"):
+            direction: AgentDirection = "BULLISH"
+        elif consensus == "CONSENSUS_BEAR" or (quant_score <= -0.22 and pod_verdict == "BEARISH"):
+            direction = "BEARISH"
+        elif quant_score >= 0.28:
+            direction = "BULLISH"
+        elif quant_score <= -0.28:
+            direction = "BEARISH"
+        else:
+            direction = "NEUTRAL"
+
+        conf = round(
+            min(0.88, max(0.45, 0.48 + 0.22 * agree + 0.18 * abs(quant_score))),
+            3,
+        )
+
+        signals = [
+            f"Next-Day Odds: {bull_pct:.0f}% Bull · {bear_pct:.0f}% Bear ({stick:.0f}% Sticky)",
+            f"3-Model Regime: {consensus.replace('_', ' ')}",
+        ]
+        if pods.get("available"):
+            signals.append(f"5-Pod Stack: {bull_pods}/{tot_pods} Bullish · Carver {carver_f:+.1f}/20")
+            signals.append(f"Walk-Forward 5-Pod: Sharpe {comb_sr:.2f} · Max DD {comb_dd:.1f}%")
+
+        risks: list[str] = []
+        if consensus in ("CONSENSUS_BEAR", "LEAN_BEAR"):
+            risks.append(f"Regime models warn of bear persistence ({bear_pct:.0f}% next-day bear odds).")
+        elif agree < 0.6:
+            risks.append("Regime transition detected — Observable Markov, HMM, and Jump Model are split.")
+
+        pod_phrase = (
+            f" Across our 5-Pod Hedge Fund Stack, {bull_pods}/{tot_pods} pods are bullish "
+            f"(Carver forecast {carver_f:+.1f}/20, OOS Sharpe {comb_sr:.2f}, Max DD {comb_dd:.1f}%)."
+            if pods.get("available")
+            else ""
+        )
+        summary = (
+            f"{mk.get('plain_english_summary', '')}{pod_phrase}"
+        ).strip()
+
+        return AgentReport(
+            agent=self.name,
+            role=self.role,
+            summary=summary,
+            direction=direction,
+            confidence=conf,
+            signals=signals[:5],
+            risks=risks[:2],
+            supporting_data={
+                "markov_consensus": consensus,
+                "agreement_score": agree,
+                "next_day_odds_pct": next_odds,
+                "stickiness_pct": stick,
+                "markov_signal_1d": mk_sig,
+                "carver_forecast": carver_f,
+                "bullish_pods": bull_pods,
+                "total_pods": tot_pods,
+                "pod_sharpe": comb_sr,
+                "pod_max_dd_pct": comb_dd,
+                "observable_state": cs.get("observable"),
+                "hmm_forward_state": cs.get("hmm_forward"),
+                "jump_model_state": cs.get("jump_model"),
+            },
+        )

@@ -29,6 +29,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   competitor: "Competitor Standing",
   competitorbenchmark: "Competitor Standing",
   backtest: "Strategy Backtest",
+  quanthedgefund: "Hedge Fund Quant (Markov & 5-Pod)",
 };
 
 function channelLabel(agentName: string): string {
@@ -239,11 +240,15 @@ function buildExecutiveThesis(
     reports.find((r) => r.agent.toLowerCase().includes(sub));
 
   const fund = byName("fundamental");
+  const quant = byName("quanthedgefund");
   const comp = byName("competitor");
   const macro = byName("macro");
   const bt = byName("backtest");
   const tech = byName("technical");
 
+  if (quant && quant.direction !== "UNAVAILABLE") {
+    bullPoints.push(quant.summary);
+  }
   if (fund?.summary && !fund.summary.toLowerCase().includes("unavailable")) {
     const clean = fund.summary.replace(/\s*\(neutral fundamental score[^)]*\)/i, "").trim();
     bullPoints.push(clean);
@@ -254,10 +259,10 @@ function buildExecutiveThesis(
   if (bt && bt.direction === "BULLISH") {
     bullPoints.push(bt.summary.split(".")[0] + ".");
   }
-  if (tech && tech.direction === "BULLISH") {
+  if (tech && tech.direction === "BULLISH" && bullPoints.length < 4) {
     bullPoints.push(tech.summary);
   }
-  if (macro && macro.direction === "BULLISH" && bullPoints.length < 3) {
+  if (macro && macro.direction === "BULLISH" && bullPoints.length < 4) {
     bullPoints.push(macro.summary.split(".").slice(0, 2).join(".") + ".");
   }
 
@@ -499,6 +504,81 @@ export default function TradePlanCard({
                   </div>
                 )}
               </div>
+
+              {/* Impeccable Editorial "Worth Trading Into?" Verdict Card (synthesizes all 9 AI + Quant + Backtest channels) */}
+              {agentResult && (() => {
+                const activeReps = agentResult.agent_reports.filter(
+                  (r) => r.direction !== "UNAVAILABLE" && !r.agent.toLowerCase().includes("marketdata"),
+                );
+                const bullCnt = activeReps.filter((r) => r.direction === "BULLISH").length;
+                const bearCnt = activeReps.filter((r) => r.direction === "BEARISH").length;
+                const neuCnt = activeReps.length - bullCnt - bearCnt;
+                const verdictTitle =
+                  rec.action === "BUY"
+                    ? `Worth Trading Into — ${symbol}`
+                    : rec.action === "SELL" || rec.action === "AVOID"
+                      ? `Not Worth Trading Right Now — ${symbol}`
+                      : `Wait for a Clearer Setup — ${symbol}`;
+                const verdictAccent =
+                  rec.action === "BUY"
+                    ? "var(--bullish)"
+                    : rec.action === "SELL" || rec.action === "AVOID"
+                      ? "var(--bearish)"
+                      : "var(--cautious)";
+                const verdictSub =
+                  rec.action === "BUY"
+                    ? `${bullCnt} of ${activeReps.length} unified AI, Backtest & Hedge Fund Quant channels agree on upside momentum with defined downside risk.`
+                    : rec.action === "SELL" || rec.action === "AVOID"
+                      ? `Risk outweighs reward right now (${bearCnt} bearish vs ${bullCnt} bullish across AI, Backtest & Quant models). Protect capital.`
+                      : `Signals are mixed (${bullCnt} bullish, ${neuCnt} neutral, ${bearCnt} bearish) — hold existing positions with stops, or wait for breakout confirmation.`;
+                return (
+                  <div
+                    className="tr-glass-tile border-l-4 p-4 space-y-2.5"
+                    style={{ borderLeftColor: verdictAccent }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="tr-micro-label" style={{ color: "var(--text-muted)" }}>
+                          Unified AI · Backtest · Hedge Fund Quant Verdict
+                        </div>
+                        <h3 className="mt-0.5 text-[17px] font-bold tracking-[-0.02em]" style={{ color: "var(--text-primary)" }}>
+                          {verdictTitle}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold">
+                        <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--positive-soft)", color: "var(--positive-ink)" }}>
+                          {bullCnt} Bullish
+                        </span>
+                        <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
+                          {neuCnt} Neutral
+                        </span>
+                        {bearCnt > 0 && (
+                          <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--negative-soft)", color: "var(--negative-ink)" }}>
+                            {bearCnt} Bearish
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                      {verdictSub}
+                    </p>
+                    {agentResult.decision?.regime_weighting_note && (
+                      <div
+                        className="flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-[12.5px]"
+                        style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-secondary)" }}
+                      >
+                        <span
+                          className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                          style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-primary)" }}
+                        >
+                          {agentResult.decision.regime_weighting_mode || "ADAPTIVE"} WEIGHTS
+                        </span>
+                        <span>{agentResult.decision.regime_weighting_note}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               <PriceLadderBar
                 stop={rec.stop_loss}
@@ -744,12 +824,13 @@ export default function TradePlanCard({
         const visibleReports = agentResult.agent_reports.filter(
           (r) => !r.agent.toLowerCase().includes("marketdata"),
         );
-        const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 8);
+        const shown = expandAllChannels ? visibleReports : visibleReports.slice(0, 9);
+        const appliedW = agentResult.decision?.applied_weights ?? {};
         return (
           <section className="tr-surface p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                {visibleReports.length}-Channel AI Research Breakdown
+                {visibleReports.length}-Channel AI, Backtest &amp; Quant Research Breakdown
               </h3>
               <div className="flex flex-wrap gap-2">
                 {onOpenCompare && (
@@ -778,6 +859,8 @@ export default function TradePlanCard({
             <div className="grid gap-3 md:grid-cols-2">
               {shown.map((rep) => {
                 const dir = rep.direction.toUpperCase();
+                const wVal = appliedW[rep.agent];
+                const wPct = typeof wVal === "number" && wVal > 0 ? Math.round(wVal * 100) : null;
                 const pillBg =
                   dir === "BULLISH"
                     ? "var(--positive-soft)"
@@ -796,12 +879,23 @@ export default function TradePlanCard({
                       <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                         {channelLabel(rep.agent)}
                       </strong>
-                      <span
-                        className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
-                        style={{ backgroundColor: pillBg, color: pillFg }}
-                      >
-                        {dir}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {wPct != null && (
+                          <span
+                            className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                            style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-muted)" }}
+                            title="Regime-adaptive weight given to this channel in the final decision"
+                          >
+                            {wPct}% wt
+                          </span>
+                        )}
+                        <span
+                          className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                          style={{ backgroundColor: pillBg, color: pillFg }}
+                        >
+                          {dir}
+                        </span>
+                      </div>
                     </div>
                     <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                       {rep.summary}
@@ -811,7 +905,7 @@ export default function TradePlanCard({
               })}
             </div>
 
-            {visibleReports.length > 8 && (
+            {visibleReports.length > 9 && (
               <button
                 type="button"
                 onClick={() => setExpandAllChannels((v) => !v)}

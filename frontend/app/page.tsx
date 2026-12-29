@@ -80,6 +80,7 @@ const DEFAULT_ENABLED_AGENTS = [
   "macro",
   "competitor",
   "backtest",
+  "quanthedgefund",
 ];
 const DEFAULT_SYMBOL = "RELIANCE.NS";
 const DEFAULT_PERIOD = "6mo";

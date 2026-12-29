@@ -19,6 +19,7 @@ const CONSUMER_AGENT_TITLES: Record<string, string> = {
   competitor: "Competitor Standing",
   competitorbenchmark: "Competitor Standing",
   backtest: "Historical Strategy Check",
+  quanthedgefund: "Hedge Fund Quant (Markov & 5-Pod)",
   risk: "Risk & Downside Check",
 };
 
@@ -39,6 +40,7 @@ const TOGGLEABLE_AGENTS = [
   { id: "macro", label: "Macro", desc: "Sector & market regime" },
   { id: "competitor", label: "Competitors", desc: "Industry peer standing & rank" },
   { id: "backtest", label: "Backtester", desc: "2Y 9-strategy edge validation" },
+  { id: "quanthedgefund", label: "Hedge Fund Quant", desc: "Markov 3×3, Forward-HMM, Jump & 5-Pod" },
 ];
 
 function dirStyle(direction: string): { bg: string; fg: string; bar: string } {
