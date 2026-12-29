@@ -23,44 +23,42 @@ import ResearchDrawer from "@/components/ResearchDrawer";
 
 function ConvictionRing({ score, grade }: { score: number; grade: string }) {
   const clamped = Math.max(0, Math.min(100, score));
-  const r = 20;
+  const r = 19;
   const circ = 2 * Math.PI * r;
   const dashOffset = circ - (clamped / 100) * circ;
   const strokeColor =
     clamped >= 68 ? "var(--bullish)" : clamped >= 45 ? "var(--accent-primary)" : "var(--bearish)";
 
   return (
-    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
-      <svg className="h-12 w-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+    <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+      <svg className="h-11 w-11 -rotate-90" viewBox="0 0 46 46" aria-hidden="true">
         <circle
-          cx="24"
-          cy="24"
+          cx="23"
+          cy="23"
           r={r}
           fill="none"
           stroke="var(--glass-border)"
-          strokeWidth="3.5"
+          strokeWidth="3.25"
         />
         <circle
-          cx="24"
-          cy="24"
+          cx="23"
+          cy="23"
           r={r}
           fill="none"
           stroke={strokeColor}
-          strokeWidth="3.5"
+          strokeWidth="3.25"
           strokeLinecap="round"
           strokeDasharray={circ}
           strokeDashoffset={dashOffset}
           style={{ transition: "stroke-dashoffset 600ms cubic-bezier(0.16, 1, 0.3, 1)" }}
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-        <span className="font-mono text-[12px] font-bold tr-tabular" style={{ color: "var(--text-primary)" }}>
-          {Math.round(clamped)}
-        </span>
-        <span className="font-mono text-[8.5px] font-semibold" style={{ color: "var(--text-muted)" }}>
-          {grade}
-        </span>
-      </div>
+      <span
+        className="absolute font-mono text-[13.5px] font-bold leading-none tracking-tight"
+        style={{ color: "var(--text-primary)" }}
+      >
+        {grade}
+      </span>
     </div>
   );
 }
@@ -518,7 +516,7 @@ export default function TradePlanCard({
                   className="tr-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
                   style={{ borderColor: "var(--accent-ring)", color: "var(--accent-primary)" }}
                 >
-                  <span>Paper Portfolio</span>
+                  <span>Trade</span>
                   <span aria-hidden="true">→</span>
                 </button>
               )}
@@ -562,12 +560,24 @@ export default function TradePlanCard({
                       {rec.action}
                     </span>
                     {conviction && (
-                      <div className="flex items-center gap-2.5">
+                      <div
+                        className="inline-flex items-center gap-3 rounded-xl border px-3 py-1.5"
+                        style={{
+                          backgroundColor: "var(--glass-tile)",
+                          borderColor: "var(--glass-border)",
+                        }}
+                      >
                         <ConvictionRing score={conviction.score_0_100} grade={conviction.grade} />
                         <div className="leading-tight">
                           <div className="tr-micro-label">Conviction</div>
-                          <div className="font-mono text-xs font-semibold tr-tabular">
-                            Grade {conviction.grade} · {conviction.score_0_100}/100
+                          <div className="mt-0.5 flex items-baseline gap-1.5">
+                            <span className="font-mono text-sm font-bold tr-tabular" style={{ color: "var(--text-primary)" }}>
+                              {conviction.score_0_100}
+                              <span className="text-[11px] font-normal" style={{ color: "var(--text-muted)" }}>/100</span>
+                            </span>
+                            <span className="text-[11.5px] font-medium" style={{ color: "var(--text-secondary)" }}>
+                              · {conviction.score_0_100 >= 70 ? "High" : conviction.score_0_100 >= 50 ? "Moderate" : "Cautious"}
+                            </span>
                           </div>
                         </div>
                       </div>
