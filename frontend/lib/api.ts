@@ -2950,3 +2950,152 @@ export async function fetchCompetitorPeers(symbol: string): Promise<CompetitorPe
     `/api/v1/intelligence/peers/${encodeURIComponent(symbol.trim().toUpperCase())}`,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Institutional Hedge Fund Markov / Forward-HMM / Jump Model & 5-Pod Factory
+// ---------------------------------------------------------------------------
+
+export type MarkovPerfMetrics = {
+  total_return_pct: number;
+  cagr_pct: number;
+  sharpe: number;
+  sortino: number;
+  max_drawdown_pct: number;
+  annual_turnover: number;
+  avg_exposure_pct: number;
+  win_day_pct?: number;
+};
+
+export type MarkovStateMap = {
+  BULL: number;
+  SIDEWAYS: number;
+  BEAR: number;
+};
+
+export type MarkovRegimeResponse = {
+  available: boolean;
+  symbol: string;
+  mode: "vol_normalized" | "classic_5pct";
+  observations: number;
+  reason?: string;
+  current_state: {
+    observable: "BULL" | "SIDEWAYS" | "BEAR";
+    hmm_forward: "BULL" | "SIDEWAYS" | "BEAR";
+    jump_model: "BULL" | "SIDEWAYS" | "BEAR";
+    consensus: string;
+    agreement_score: number;
+    hmm_posteriors_pct: MarkovStateMap;
+  };
+  stickiness_pct: MarkovStateMap;
+  current_stickiness_pct: number;
+  regime_half_life_days: number;
+  next_day_odds_pct: MarkovStateMap;
+  horizon_odds_pct: {
+    "1d": MarkovStateMap;
+    "5d": MarkovStateMap;
+    "20d": MarkovStateMap;
+    stationary: MarkovStateMap;
+  };
+  transition_counts: Record<"BULL" | "SIDEWAYS" | "BEAR", MarkovStateMap>;
+  matrices_pct: Record<"P1" | "P5" | "P10" | "P20", Record<"BULL" | "SIDEWAYS" | "BEAR", MarkovStateMap>>;
+  signals: {
+    markov_signal_1d: number;
+    markov_signal_5d: number;
+    carver_scaled_forecast: number;
+  };
+  plain_english_summary: string;
+  walk_forward_backtest: {
+    warmup_bars: number;
+    cost_bps: number;
+    buy_and_hold: MarkovPerfMetrics;
+    markov_walk_forward: MarkovPerfMetrics;
+    consensus_jump_hmm: MarkovPerfMetrics;
+  };
+  recent_timeline: {
+    date: string;
+    close: number;
+    observable_state: string;
+    hmm_state: string;
+    jump_state: string;
+    markov_signal: number;
+  }[];
+  pinescript_v5: string;
+};
+
+export type InstitutionalPodItem = {
+  id: string;
+  name: string;
+  description: string;
+  carver_forecast: number;
+  stance: "BULLISH" | "BEARISH" | "NEUTRAL";
+  kill_switch_status: "ACTIVE" | "WARN" | "DELEVERAGED_50" | "KILL_SWITCH_LOCKED";
+  current_drawdown_pct: number;
+  kill_switch_triggers: number;
+  deleveraged_days: number;
+  risk_parity_weight_pct: number;
+  metrics: MarkovPerfMetrics;
+};
+
+export type InstitutionalPodsResponse = {
+  available: boolean;
+  symbol: string;
+  observations: number;
+  cost_bps: number;
+  target_annual_vol_pct: number;
+  diversification_multiplier_idm: number;
+  combined_carver_forecast: number;
+  pod_consensus: {
+    bullish_pods: number;
+    bearish_pods: number;
+    neutral_pods: number;
+    total_pods: number;
+    verdict: "BULLISH" | "BEARISH" | "NEUTRAL";
+  };
+  pods: InstitutionalPodItem[];
+  combined_portfolio_metrics: MarkovPerfMetrics;
+  buy_and_hold_metrics: MarkovPerfMetrics;
+  almgren_chriss_execution: {
+    market: string;
+    order_notional: number;
+    estimated_shares: number;
+    adv_participation_pct: number;
+    statutory_fees_bps: number;
+    half_spread_bps: number;
+    temporary_impact_bps: number;
+    permanent_impact_bps: number;
+    total_one_way_cost_bps: number;
+    recommended_algo: string;
+    recommended_slices: number;
+  };
+  millennium_risk_policy: {
+    warn_drawdown_pct: number;
+    half_risk_drawdown_pct: number;
+    kill_switch_drawdown_pct: number;
+  };
+};
+
+export async function fetchMarkovRegime(
+  symbol: string,
+  period = "5y",
+  mode: "vol_normalized" | "classic_5pct" = "vol_normalized",
+  signal?: AbortSignal,
+): Promise<MarkovRegimeResponse> {
+  const enc = encodeURIComponent(symbol.trim().toUpperCase());
+  return apiFetch<MarkovRegimeResponse>(
+    `/api/v1/quant/markov-regime/${enc}?period=${encodeURIComponent(period)}&mode=${encodeURIComponent(mode)}`,
+    { signal },
+  );
+}
+
+export async function fetchInstitutionalPods(
+  symbol: string,
+  period = "3y",
+  orderNotional = 250000,
+  signal?: AbortSignal,
+): Promise<InstitutionalPodsResponse> {
+  const enc = encodeURIComponent(symbol.trim().toUpperCase());
+  return apiFetch<InstitutionalPodsResponse>(
+    `/api/v1/quant/pods/${enc}?period=${encodeURIComponent(period)}&order_notional=${orderNotional}`,
+    { signal },
+  );
+}

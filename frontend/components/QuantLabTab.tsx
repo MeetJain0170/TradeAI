@@ -14,10 +14,12 @@ import {
   type QuantStatArbResponse,
   type QuantTearsheetResponse,
 } from "@/lib/api";
+import HedgeFundQuantPanel from "@/components/HedgeFundQuantPanel";
 
-type QuantSubTab = "tearsheet" | "alpha" | "portfolio" | "statarb" | "knowledge";
+type QuantSubTab = "hedgefund" | "tearsheet" | "alpha" | "portfolio" | "statarb" | "knowledge";
 
 const SUB_TABS: { key: QuantSubTab; label: string }[] = [
+  { key: "hedgefund", label: "Markov & 5-Pod Hedge Fund Lab" },
   { key: "tearsheet", label: "360° Factor & Forensics" },
   { key: "alpha", label: "Alpha101 & LLM AlphaAgent" },
   { key: "portfolio", label: "Black-Litterman, RMT & Tail Risk" },
@@ -34,7 +36,7 @@ export default function QuantLabTab({
   watchlist: string[];
   agentResult: MultiAgentAnalysisResponse | null;
 }) {
-  const [subTab, setSubTab] = useState<QuantSubTab>("tearsheet");
+  const [subTab, setSubTab] = useState<QuantSubTab>("hedgefund");
   const [period, setPeriod] = useState<string>("2y");
   const [notional, setNotional] = useState<number>(250000);
 
@@ -224,6 +226,11 @@ export default function QuantLabTab({
           ))}
         </div>
       </div>
+
+      {/* 0. Flagship Markov Chain, Forward-HMM, Jump Model & 5-Pod Institutional Command Center */}
+      {subTab === "hedgefund" && (
+        <HedgeFundQuantPanel symbol={symbol} period={period} notional={notional} />
+      )}
 
       {/* 1. 360° Factor, Volatility, Microstructure & Forensics Tearsheet */}
       {subTab === "tearsheet" && (

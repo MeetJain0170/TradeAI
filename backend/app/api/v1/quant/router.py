@@ -491,3 +491,86 @@ async def ingest_and_analyze_unbounded_filing(
             "lazy_prices_yoy_diff": yoy_diff,
         }
     )
+
+
+@router.get("/markov-regime/{symbol}", response_model=SuccessResponse[dict[str, Any]], dependencies=[_QUANT_COMPUTE_LIMIT])
+async def get_markov_regime_analysis(
+    symbol: str,
+    _user: AutomationOrActiveUserDep,
+    period: str = Query(default="5y", description="History window (1y, 2y, 3y, 5y, max)"),
+    mode: str = Query(default="vol_normalized", description="vol_normalized (institutional) or classic_5pct (Rowan +-5%)"),
+) -> SuccessResponse[dict[str, Any]]:
+    """Run the full 10-element Markov Chain + Causal Forward-HMM + Nystrup-Bemporad Jump Model + Pine Script v5."""
+    from app.services.quant.markov_regime import analyze_markov_regime
+
+    sym = symbol.strip().upper()
+    clean_mode = "classic_5pct" if mode == "classic_5pct" else "vol_normalized"
+    prof = infer_exchange_profile(sym)
+
+    def _run() -> dict[str, Any]:
+        ohlcv_map = _fetch_ohlcv_map_sync([sym], period=period)
+        if sym not in ohlcv_map or ohlcv_map[sym].empty:
+            raise ValueError(f"Unable to fetch OHLCV history for '{sym}'.")
+        df = ohlcv_map[sym]
+        closes = df["Close"].dropna().to_numpy(dtype=float)
+        dates = [str(idx.date()) if hasattr(idx, "date") else str(idx) for idx in df.index[-len(closes):]]
+        return analyze_markov_regime(
+            sym,
+            closes,
+            dates=dates,
+            mode=clean_mode,  # type: ignore[arg-type]
+            cost_bps=prof.round_trip_cost_bps * 0.5,
+        )
+
+    try:
+        res = await asyncio.to_thread(_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return success_response(res)
+
+
+@router.get("/pods/{symbol}", response_model=SuccessResponse[dict[str, Any]], dependencies=[_QUANT_COMPUTE_LIMIT])
+async def get_institutional_pods_evaluation(
+    symbol: str,
+    _user: AutomationOrActiveUserDep,
+    period: str = Query(default="3y", description="History window for walk-forward pod evaluation"),
+    order_notional: float = Query(default=250_000.0, gt=0),
+) -> SuccessResponse[dict[str, Any]]:
+    """Evaluate 5 Hedge Fund Alpha Pods (Carver Scaling, Millennium Kill-Switches, Risk-Parity & Almgren-Chriss)."""
+    from app.services.quant.pod_engine import evaluate_institutional_pods
+
+    sym = symbol.strip().upper()
+
+    def _run() -> dict[str, Any]:
+        ohlcv_map = _fetch_ohlcv_map_sync([sym], period=period)
+        if sym not in ohlcv_map or ohlcv_map[sym].empty:
+            raise ValueError(f"Unable to fetch OHLCV history for '{sym}'.")
+        df = ohlcv_map[sym]
+        closes = df["Close"].dropna().to_numpy(dtype=float)
+        vols = df["Volume"].fillna(250000.0).to_numpy(dtype=float)[-len(closes):]
+        # Pull lightweight fundamental quality hints for the AQR QVM Pod
+        fund_hint: dict[str, Any] = {}
+        try:
+            import yfinance as yf
+
+            info = yf.Ticker(sym).info or {}
+            fund_hint = {
+                "roe": info.get("returnOnEquity"),
+                "operating_margin": info.get("operatingMargins"),
+                "pe_ratio": info.get("trailingPE") or info.get("forwardPE"),
+            }
+        except Exception:
+            pass
+        return evaluate_institutional_pods(
+            sym,
+            closes,
+            vols,
+            fundamentals=fund_hint,
+            order_notional=order_notional,
+        )
+
+    try:
+        res = await asyncio.to_thread(_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return success_response(res)

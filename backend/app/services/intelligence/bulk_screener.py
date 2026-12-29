@@ -268,6 +268,25 @@ def _batch_ml_predict_screener(
             "max_dd_60d": np.minimum(0.0, dist_52w_high),
             "vix_vol_interact": vix_level * vol_20d,
             "cs_rel_str_rank": cs_rel_str_rank,
+            # v3 Causal Markov / HMM / Jump & Microstructure proxies for 5,069-stock batch inference
+            "markov_p_bull_1d": np.where(ret_20d >= 0.04, 0.78, np.where(ret_20d <= -0.04, 0.12, 0.32)),
+            "markov_p_bear_1d": np.where(ret_20d <= -0.04, 0.76, np.where(ret_20d >= 0.04, 0.10, 0.30)),
+            "markov_signal_1d": np.clip(ret_20d / np.maximum(0.04, vol_20d * 0.28), -0.85, 0.85),
+            "markov_signal_5d": np.clip(ret_20d / np.maximum(0.06, vol_20d * 0.35), -0.65, 0.65),
+            "markov_stickiness": np.where(np.abs(ret_20d) >= 0.04, 0.78, 0.62),
+            "markov_pi_bull_gap": np.clip(ret_20d * 2.0, -0.45, 0.45),
+            "hmm_bull_prob": np.clip(0.5 + ret_20d * 3.2, 0.05, 0.95),
+            "hmm_bear_prob": np.clip(0.5 - ret_20d * 3.2, 0.05, 0.95),
+            "jump_regime_state": np.where(ret_20d >= 0.04, 1.0, np.where(ret_20d <= -0.04, -1.0, 0.0)),
+            "regime_consensus_agree": np.where(np.sign(ret_20d) == np.sign(ret_60d), 1.0, 0.67),
+            "alpha_vp_corr_10": np.clip(np.sign(ret_5d) * 0.25, -1.0, 1.0),
+            "amihud_20d": np.log1p(np.abs(ret_5d) / np.maximum(1.0, close * avg_vol / 1e8)),
+            "clv_5d": np.clip(ret_5d * 5.0, -1.0, 1.0),
+            "skew_20d": np.zeros(n, dtype=float),
+            "down_vol_ratio_20d": np.full(n, 0.7, dtype=float),
+            "overnight_gap_10d": np.zeros(n, dtype=float),
+            "pead_impulse": np.where((vol / avg_vol) >= 1.8, np.clip(ret_5d * 6.0, -2.0, 2.0), 0.0),
+            "pca_residual_z": np.clip(bb_zscore * 0.8, -4.0, 4.0),
         }
 
         feat_cols = list(champ.get("feature_columns") or FEATURE_COLUMNS)

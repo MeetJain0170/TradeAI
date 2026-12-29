@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi, Time } from "lightweight-charts";
 import {
   fetchIndicators,
+  fetchMarkovRegime,
   type HistoryResponse,
   type IndicatorsResponse,
+  type MarkovRegimeResponse,
   type MultiAgentAnalysisResponse,
 } from "@/lib/api";
 import TechnicalAnalysis from "@/components/TechnicalAnalysis";
@@ -103,7 +105,20 @@ export default function CandlestickChart({
   const [indicatorsData, setIndicatorsData] = useState<IndicatorsResponse | null>(null);
   const [indicatorsLoading, setIndicatorsLoading] = useState(false);
   const [indicatorsError, setIndicatorsError] = useState<string | null>(null);
+  const [showMarkovHud, setShowMarkovHud] = useState(true);
+  const [markovHud, setMarkovHud] = useState<MarkovRegimeResponse | null>(null);
   const [themeTick, setThemeTick] = useState(0);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setMarkovHud(null);
+    fetchMarkovRegime(symbol, "3y", "vol_normalized", ctrl.signal)
+      .then((res) => {
+        if (!ctrl.signal.aborted && res.available) setMarkovHud(res);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [symbol]);
 
   const isIntraday = period === "1d" || period === "5d";
 
@@ -476,6 +491,19 @@ export default function CandlestickChart({
             ))}
           </div>
 
+          <button
+            type="button"
+            onClick={() => setShowMarkovHud((v) => !v)}
+            className="tr-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+            style={{
+              backgroundColor: showMarkovHud ? "var(--accent-soft)" : undefined,
+              color: showMarkovHud ? "var(--accent-primary)" : undefined,
+              borderColor: showMarkovHud ? "var(--accent-primary)" : undefined,
+            }}
+          >
+            <span>Markov Matrix</span>
+          </button>
+
           <div className="relative">
             <button
               type="button"
@@ -678,6 +706,86 @@ export default function CandlestickChart({
           borderColor: "var(--border-subtle)",
         }}
       >
+        {/* Native Floating 3x3 Markov Transition Matrix & HMM Confirmation HUD (Better than TradingView Pine Script) */}
+        {showMarkovHud && markovHud?.available && (
+          <div
+            className="pointer-events-auto absolute right-3 top-3 z-20 hidden w-[275px] rounded-xl border p-3 shadow-lg backdrop-blur-md md:block"
+            style={{
+              backgroundColor: "rgba(15, 23, 42, 0.84)",
+              borderColor: "var(--border-strong)",
+              color: "#f8fafc",
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+              <span style={{ color: "#38bdf8" }}>Markov Regime HUD</span>
+              <span
+                className="rounded px-1.5 py-0.5 font-mono"
+                style={{
+                  backgroundColor: markovHud.current_state.consensus.includes("BULL")
+                    ? "rgba(16, 185, 129, 0.22)"
+                    : markovHud.current_state.consensus.includes("BEAR")
+                      ? "rgba(239, 68, 68, 0.22)"
+                      : "rgba(148, 163, 184, 0.22)",
+                  color: markovHud.current_state.consensus.includes("BULL")
+                    ? "#6ee7b7"
+                    : markovHud.current_state.consensus.includes("BEAR")
+                      ? "#fca5a5"
+                      : "#cbd5e1",
+                }}
+              >
+                {markovHud.current_state.observable} · {markovHud.current_stickiness_pct}% Sticky
+              </span>
+            </div>
+
+            <table className="mt-2 w-full text-center font-mono text-[10.5px] tr-tabular">
+              <thead>
+                <tr className="text-[9.5px]" style={{ color: "#94a3b8" }}>
+                  <th className="py-0.5 text-left">Now</th>
+                  <th className="py-0.5">→B</th>
+                  <th className="py-0.5">→S</th>
+                  <th className="py-0.5">→R</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(["BULL", "SIDEWAYS", "BEAR"] as const).map((row) => {
+                  const activeRow = markovHud.current_state.observable === row;
+                  return (
+                    <tr
+                      key={row}
+                      style={{
+                        backgroundColor: activeRow ? "rgba(56, 189, 248, 0.16)" : undefined,
+                        fontWeight: activeRow ? 700 : 500,
+                      }}
+                    >
+                      <td className="py-0.5 text-left text-[10px]" style={{ color: activeRow ? "#38bdf8" : "#cbd5e1" }}>
+                        {row === "SIDEWAYS" ? "SIDE" : row}
+                      </td>
+                      <td className="py-0.5" style={{ color: "#6ee7b7" }}>
+                        {markovHud.matrices_pct.P1[row].BULL.toFixed(0)}%
+                      </td>
+                      <td className="py-0.5" style={{ color: "#cbd5e1" }}>
+                        {markovHud.matrices_pct.P1[row].SIDEWAYS.toFixed(0)}%
+                      </td>
+                      <td className="py-0.5" style={{ color: "#fca5a5" }}>
+                        {markovHud.matrices_pct.P1[row].BEAR.toFixed(0)}%
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            <div className="mt-2 flex items-center justify-between border-t pt-1.5 font-mono text-[10px]" style={{ borderColor: "rgba(148, 163, 184, 0.2)" }}>
+              <span style={{ color: "#94a3b8" }}>
+                HMM: <strong style={{ color: "#f8fafc" }}>{markovHud.current_state.hmm_forward}</strong> · Jump: <strong style={{ color: "#f8fafc" }}>{markovHud.current_state.jump_model}</strong>
+              </span>
+              <span style={{ color: markovHud.signals.markov_signal_1d >= 0 ? "#6ee7b7" : "#fca5a5", fontWeight: 700 }}>
+                {markovHud.signals.markov_signal_1d >= 0 ? "+" : ""}
+                {(markovHud.signals.markov_signal_1d * 100).toFixed(0)}%
+              </span>
+            </div>
+          </div>
+        )}
         {loading && (
           <div
             className="absolute inset-0 z-20 flex flex-col items-center justify-center backdrop-blur-sm"

@@ -2,11 +2,13 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  fetchMarkovRegime,
   fetchQuantTearsheet,
   fetchRegimeWalkForward,
   fetchTradePlan,
   type ConvictionSummary,
   type HorizonRecommendation,
+  type MarkovRegimeResponse,
   type MultiAgentAnalysisResponse,
   type QuantTearsheetResponse,
   type QuickBriefResponse,
@@ -321,6 +323,7 @@ export default function TradePlanCard({
 }) {
   const [plan, setPlan] = useState<TradePlan | null>(externalPlan ?? null);
   const [regime, setRegime] = useState<RegimeSnapshot | null>(null);
+  const [markovOdds, setMarkovOdds] = useState<MarkovRegimeResponse | null>(null);
   const [quantSnap, setQuantSnap] = useState<QuantTearsheetResponse | null>(null);
   const [expandAllChannels, setExpandAllChannels] = useState(false);
   const [activeHorizon, setActiveHorizon] = useState<TradeHorizon>("positional");
@@ -329,15 +332,18 @@ export default function TradePlanCard({
   useEffect(() => {
     const ctrl = new AbortController();
     setRegime(null);
+    setMarkovOdds(null);
     setQuantSnap(null);
     setExpandAllChannels(false);
     Promise.allSettled([
       fetchRegimeWalkForward(symbol, "2y", ctrl.signal),
       fetchQuantTearsheet(symbol, "2y", 250000, ctrl.signal),
-    ]).then(([regRes, quantRes]) => {
+      fetchMarkovRegime(symbol, "3y", "vol_normalized", ctrl.signal),
+    ]).then(([regRes, quantRes, mkRes]) => {
       if (ctrl.signal.aborted) return;
       if (regRes.status === "fulfilled") setRegime(regRes.value.current_regime);
       if (quantRes.status === "fulfilled") setQuantSnap(quantRes.value);
+      if (mkRes.status === "fulfilled" && mkRes.value.available) setMarkovOdds(mkRes.value);
     });
     return () => ctrl.abort();
   }, [symbol]);
@@ -672,6 +678,27 @@ export default function TradePlanCard({
                       </button>
                     )}
                   </div>
+                </div>
+              )}
+
+              {markovOdds?.available && (
+                <div className="border-t pt-3 space-y-2" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                      Next-Day Regime Odds · {markovOdds.current_state.consensus.replace(/_/g, " ")}
+                    </span>
+                    <span className="font-mono text-[11.5px] font-semibold tr-tabular" style={{ color: "var(--text-primary)" }}>
+                      Bull {markovOdds.next_day_odds_pct.BULL}% · Sideways {markovOdds.next_day_odds_pct.SIDEWAYS}% · Pullback {markovOdds.next_day_odds_pct.BEAR}%
+                    </span>
+                  </div>
+                  <div className="flex h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-canvas)" }}>
+                    <div style={{ width: `${markovOdds.next_day_odds_pct.BULL}%`, backgroundColor: "var(--bullish)" }} />
+                    <div style={{ width: `${markovOdds.next_day_odds_pct.SIDEWAYS}%`, backgroundColor: "var(--text-muted)" }} />
+                    <div style={{ width: `${markovOdds.next_day_odds_pct.BEAR}%`, backgroundColor: "var(--bearish)" }} />
+                  </div>
+                  <p className="text-[13px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    {markovOdds.plain_english_summary}
+                  </p>
                 </div>
               )}
 

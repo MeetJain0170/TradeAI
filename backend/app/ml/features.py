@@ -46,6 +46,26 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "max_dd_60d",
     "vix_vol_interact",
     "cs_rel_str_rank",
+    # 10 v3 Strictly Causal Markov + Forward-HMM + Statistical Jump Model Regime Features
+    "markov_p_bull_1d",
+    "markov_p_bear_1d",
+    "markov_signal_1d",
+    "markov_signal_5d",
+    "markov_stickiness",
+    "markov_pi_bull_gap",
+    "hmm_bull_prob",
+    "hmm_bear_prob",
+    "jump_regime_state",
+    "regime_consensus_agree",
+    # 8 v3 Kakushadze Formulaic & Microstructure Alpha Features
+    "alpha_vp_corr_10",
+    "amihud_20d",
+    "clv_5d",
+    "skew_20d",
+    "down_vol_ratio_20d",
+    "overnight_gap_10d",
+    "pead_impulse",
+    "pca_residual_z",
 )
 
 
@@ -167,6 +187,54 @@ def _compute_symbol_features(
     roll_max_60 = close.rolling(60, min_periods=20).max()
     out["max_dd_60d"] = (close / roll_max_60.replace(0.0, np.nan)) - 1.0
     out["vix_vol_interact"] = (pd.to_numeric(out["vix_level"], errors="coerce").fillna(16.0) / 20.0) * vol_20.fillna(0.25)
+
+    # 10 v3 Strictly Causal Markov + Forward-HMM + Statistical Jump Model Regime Features
+    from app.services.quant.markov_regime import (
+        compute_causal_hmm_series,
+        compute_causal_jump_series,
+        compute_causal_markov_series,
+        compute_regime_consensus_series,
+    )
+
+    c_arr = close.to_numpy(dtype=float)
+    mk = compute_causal_markov_series(c_arr, mode="vol_normalized", lookback=20, min_warmup=35)
+    hmm = compute_causal_hmm_series(c_arr)
+    jmp = compute_causal_jump_series(c_arr, jump_penalty=2.5)
+    agree = compute_regime_consensus_series(mk["obs_state"], hmm["hmm_state"], jmp["jump_state_idx"])
+
+    out["markov_p_bull_1d"] = mk["markov_p_bull_1d"]
+    out["markov_p_bear_1d"] = mk["markov_p_bear_1d"]
+    out["markov_signal_1d"] = mk["markov_signal_1d"]
+    out["markov_signal_5d"] = mk["markov_signal_5d"]
+    out["markov_stickiness"] = mk["markov_stickiness"]
+    out["markov_pi_bull_gap"] = mk["markov_pi_bull_gap"]
+    out["hmm_bull_prob"] = hmm["hmm_bull_prob"]
+    out["hmm_bear_prob"] = hmm["hmm_bear_prob"]
+    out["jump_regime_state"] = jmp["jump_regime_state"]
+    out["regime_consensus_agree"] = agree
+
+    # 8 v3 Kakushadze Formulaic & Microstructure Alpha Features (strictly causal)
+    out["alpha_vp_corr_10"] = close.rolling(10, min_periods=6).corr(vol).clip(-1.0, 1.0).fillna(0.0)
+    dollar_vol = (close * vol).replace(0.0, np.nan)
+    out["amihud_20d"] = np.log1p((daily_ret.abs() / dollar_vol * 1e8).rolling(20, min_periods=10).mean().clip(lower=0.0)).clip(0.0, 10.0).fillna(0.0)
+    hl_span = (high - low).replace(0.0, np.nan)
+    clv_raw = ((close - low) - (high - close)) / hl_span
+    out["clv_5d"] = clv_raw.rolling(5, min_periods=3).mean().clip(-1.0, 1.0).fillna(0.0)
+    out["skew_20d"] = daily_ret.rolling(20, min_periods=12).skew().clip(-4.0, 4.0).fillna(0.0)
+    down_std = daily_ret.clip(upper=0.0).rolling(20, min_periods=12).std() * np.sqrt(252.0)
+    out["down_vol_ratio_20d"] = (down_std / vol_20.replace(0.0, np.nan)).clip(0.0, 2.5).fillna(0.7)
+    open_col = out["open"].astype(float) if "open" in out.columns else close.shift(1).fillna(close)
+    overnight = (open_col / close.shift(1).replace(0.0, np.nan)) - 1.0
+    out["overnight_gap_10d"] = overnight.rolling(10, min_periods=5).sum().clip(-0.35, 0.35).fillna(0.0)
+    # Causal institutional volume-shock drift proxy (PEAD / breakout accumulation)
+    v_ratio = vol / vol_mean.replace(0.0, np.nan)
+    shock = np.where((v_ratio.fillna(1.0) >= 1.8) & (daily_ret.abs().fillna(0.0) >= 0.025), daily_ret.fillna(0.0) * 15.0, 0.0)
+    out["pead_impulse"] = pd.Series(shock, index=out.index).ewm(alpha=0.12, adjust=False).mean().clip(-2.5, 2.5)
+    # Mean-reversion residual z-score vs 20d exponential equilibrium
+    ema20_eq = close.ewm(span=20, adjust=False).mean()
+    resid = (close - ema20_eq) / ema20_eq.replace(0.0, np.nan)
+    resid_sd = resid.rolling(20, min_periods=10).std().replace(0.0, np.nan)
+    out["pca_residual_z"] = (resid / resid_sd).clip(-4.0, 4.0).fillna(0.0)
 
     # Default placeholders overwritten during cross-sectional batch ranking
     out["cs_ret20_rank"] = 0.5

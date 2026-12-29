@@ -1098,6 +1098,28 @@ class MacroAnalysisAgent(BaseAgent):
         except Exception:
             peer_data = {"available": False, "peers": []}
 
+        # Layer 2 Hedge Fund Markov + Forward-HMM + Statistical Jump Model Consensus
+        markov_snap: dict[str, Any] = {"available": False}
+        try:
+            ohlcv_dict = ctx.market_snapshot.get("_ohlcv") or {}
+            c_list = ohlcv_dict.get("closes") or []
+            if len(c_list) >= 65:
+                from app.services.quant.markov_regime import analyze_markov_regime
+
+                markov_snap = analyze_markov_regime(ctx.symbol, c_list, mode="vol_normalized")
+                if markov_snap.get("available"):
+                    mk_cons = str((markov_snap.get("current_state") or {}).get("consensus") or "")
+                    if mk_cons == "CONSENSUS_BULL":
+                        score += 0.18
+                    elif mk_cons == "LEAN_BULL":
+                        score += 0.08
+                    elif mk_cons == "CONSENSUS_BEAR":
+                        score -= 0.18
+                    elif mk_cons == "LEAN_BEAR":
+                        score -= 0.08
+        except Exception:
+            markov_snap = {"available": False}
+
         if score >= 0.25:
             direction: AgentDirection = "BULLISH"
         elif score <= -0.25:
