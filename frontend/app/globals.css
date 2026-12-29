@@ -337,7 +337,6 @@
 /* Interactive 3D Physical Glass Surface with specular top refraction & pointer sheen */
 .tr-glass-3d {
   position: relative;
-  isolation: isolate;
   background: var(--glass-bg);
   backdrop-filter: blur(26px) saturate(165%);
   -webkit-backdrop-filter: blur(26px) saturate(165%);
@@ -345,13 +344,16 @@
   border-top-color: var(--glass-highlight);
   border-radius: 18px;
   box-shadow: var(--glass-shadow);
-  transform: perspective(1200px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, 0, 0);
-  transform-style: preserve-3d;
-  will-change: transform;
   transition:
     transform 320ms var(--ease-out-expo),
     box-shadow 280ms var(--ease-tactile),
     border-color 240ms var(--ease-tactile);
+}
+
+.tr-glass-3d-tilt {
+  transform: perspective(1200px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, 0, 0);
+  transform-style: preserve-3d;
+  will-change: transform;
 }
 
 .tr-glass-3d::before {

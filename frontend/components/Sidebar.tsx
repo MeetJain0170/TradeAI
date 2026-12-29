@@ -98,7 +98,7 @@ export default function Sidebar({
 
   return (
     <aside
-      className="flex w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:h-screen lg:w-[244px] lg:border-b-0 lg:border-r"
+      className="relative z-40 flex w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:h-screen lg:w-[244px] lg:border-b-0 lg:border-r"
       style={{
         background: "var(--glass-bg)",
         borderColor: "var(--glass-border)",

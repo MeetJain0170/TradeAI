@@ -6,6 +6,7 @@ import { currencySymbolFor, exchangeLabelFor } from "@/lib/currency";
 import type { UIMode } from "@/lib/uiMode";
 import Glass3DCard from "@/components/Glass3DCard";
 import StaggeredText from "@/components/StaggeredText";
+import PortalTooltip from "@/components/PortalTooltip";
 
 const WebGLMarketField = dynamic(() => import("@/components/WebGLMarketField"), {
   ssr: false,
@@ -95,7 +96,7 @@ export default function CommandHeader({
   const displayName = canonicalName || quote?.name || symbol;
 
   return (
-    <Glass3DCard as="header" tilt={false} className="overflow-hidden px-5 py-4.5 sm:px-6 sm:py-5">
+    <Glass3DCard as="header" tilt={false} className="relative z-30 px-5 py-4.5 sm:px-6 sm:py-5">
       {/* Subtle WebGL atmospheric depth horizon that recedes smoothly on scroll */}
       <div
         className="tr-scroll-atmosphere pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] opacity-55"
@@ -215,37 +216,25 @@ export default function CommandHeader({
             style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
           >
             {HORIZONS.map((h) => (
-              <div key={h.key} className="group relative">
-                <button
-                  type="button"
-                  title={h.tooltip}
-                  aria-label={h.tooltip}
-                  onClick={() => onHorizonChange(h.key)}
-                  className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor: horizon === h.key ? "var(--accent-soft)" : "transparent",
-                    color: horizon === h.key ? "var(--accent-primary)" : "var(--text-secondary)",
-                  }}
-                >
-                  {h.label}
-                </button>
-                <div
-                  role="tooltip"
-                  className="pointer-events-none absolute left-1/2 top-full z-[70] mt-2 w-52 -translate-x-1/2 rounded-lg border px-2.5 py-1.5 text-center text-[11px] leading-snug opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100"
-                  style={{
-                    backgroundColor: "var(--bg-canvas)",
-                    borderColor: "var(--border-strong)",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <div className="font-semibold" style={{ color: "var(--accent-primary)" }}>
-                    {h.label} ({h.shortHint})
-                  </div>
-                  <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-secondary)" }}>
-                    {h.tooltip.split(" — ")[1]}
-                  </div>
-                </div>
-              </div>
+              <PortalTooltip
+                key={h.key}
+                title={`${h.label} (${h.shortHint})`}
+                description={h.tooltip.split(" — ")[1]}
+                trigger={
+                  <button
+                    type="button"
+                    aria-label={h.tooltip}
+                    onClick={() => onHorizonChange(h.key)}
+                    className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: horizon === h.key ? "var(--accent-soft)" : "transparent",
+                      color: horizon === h.key ? "var(--accent-primary)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {h.label}
+                  </button>
+                }
+              />
             ))}
           </div>
 

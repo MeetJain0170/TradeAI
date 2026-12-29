@@ -75,7 +75,7 @@ export default function Glass3DCard({
       ref={ref as never}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      className={`tr-glass-3d ${className}`}
+      className={`tr-glass-3d ${tilt ? "tr-glass-3d-tilt" : ""} ${className}`}
       style={style}
     >
       {children}
