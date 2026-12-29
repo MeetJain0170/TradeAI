@@ -347,9 +347,16 @@ function buildExecutiveThesis(
     bullPoints.push(macro.summary.split(".").slice(0, 2).join(".") + ".");
   }
 
+  const isWarningReason = (text: string) =>
+    /(weak evidence|no verified news|filing evidence was available|unavailable|insufficient|limited data|no primary filing)/i.test(text);
+
   if (bullPoints.length === 0) {
     for (const r of rec.simple_reasons) {
-      if (!r.toLowerCase().includes("weak evidence")) bullPoints.push(r);
+      if (isWarningReason(r)) {
+        if (watchPoints.length < 4 && !watchPoints.includes(r)) watchPoints.push(r);
+      } else {
+        bullPoints.push(r);
+      }
     }
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import StockSearch from "@/components/StockSearch";
 import TradeAILogo from "@/components/TradeAILogo";
 import type { PaperAccountSummary, ProfileResponse } from "@/lib/api";
@@ -94,12 +95,34 @@ export default function Sidebar({
   const [wlDraftMode, setWlDraftMode] = useState<"none" | "create" | "rename">("none");
   const [wlDraftName, setWlDraftName] = useState("");
   const [confirmDeleteWl, setConfirmDeleteWl] = useState<WatchlistGroup | null>(null);
+  const wlMenuRef = useRef<HTMLDivElement | null>(null);
   const email = typeof profile?.email === "string" ? profile.email : "Trader";
   const currentWl = watchlists.find((w) => w.id === activeWatchlistId) ?? watchlists[0];
 
   useEffect(() => {
     setThemeState(getTheme());
   }, []);
+
+  useEffect(() => {
+    if (!wlMenuOpen && !confirmDeleteWl) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (wlMenuOpen && wlMenuRef.current && !wlMenuRef.current.contains(e.target as Node)) {
+        setWlMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setWlMenuOpen(false);
+        setConfirmDeleteWl(null);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [wlMenuOpen, confirmDeleteWl]);
 
   const handleToggleTheme = () => {
     const next: ThemeMode = theme === "dark" ? "light" : "dark";
@@ -198,8 +221,9 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* Grouped Calm Editorial Navigation */}
-      <nav className="space-y-0.5 px-2.5 py-2.5" aria-label="Workspace navigation">
+      {/* Grouped Calm Editorial Navigation + Watchlists share scrollable region so Dev mode never clips */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <nav className="space-y-0.5 px-2.5 py-2" aria-label="Workspace navigation">
         {(() => {
           const visibleItems = NAV_ITEMS.filter((item) => uiMode === "dev" || !item.devOnly);
           return visibleItems.map((item, idx) => {
@@ -275,11 +299,11 @@ export default function Sidebar({
 
       {/* Multiple Named Watchlists */}
       <div
-        className="flex-1 overflow-y-auto border-t px-3 py-3"
+        className="border-t px-3 py-2.5"
         style={{ borderColor: "var(--glass-border)" }}
       >
         {/* Custom Glass Watchlist Dropdown */}
-        <div className="relative pb-2">
+        <div ref={wlMenuRef} className="relative pb-2">
           <button
             type="button"
             onClick={() => setWlMenuOpen((o) => !o)}
@@ -374,53 +398,59 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Delete Confirmation Popup Modal */}
-        {confirmDeleteWl && (
-          <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
-            onClick={() => setConfirmDeleteWl(null)}
-          >
+        {/* Delete Confirmation Popup Modal (portalized to body to escape backdrop-blur containing block) */}
+        {confirmDeleteWl &&
+          typeof document !== "undefined" &&
+          createPortal(
             <div
-              className="tr-fade-in w-full max-w-sm rounded-2xl border p-5"
-              style={{
-                backgroundColor: "var(--bg-canvas)",
-                borderColor: "var(--border-strong)",
-                boxShadow: "var(--glass-shadow)",
-              }}
-              onClick={(e) => e.stopPropagation()}
+              className="fixed inset-0 z-[9995] flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Delete ${confirmDeleteWl.name}`}
+              onClick={() => setConfirmDeleteWl(null)}
             >
-              <h3 className="text-[16px] font-semibold">
-                Delete &ldquo;{confirmDeleteWl.name}&rdquo;?
-              </h3>
-              <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                This will permanently remove this watchlist and its {confirmDeleteWl.symbols.length} saved ticker(s).
-              </p>
-              <div className="mt-4 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDeleteWl(null)}
-                  className="tr-btn-secondary px-3.5 py-1.5 text-xs"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteWatchlist(confirmDeleteWl.id);
-                    setConfirmDeleteWl(null);
-                  }}
-                  className="tr-press rounded-xl px-3.5 py-1.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor: "var(--bearish)",
-                    color: "#ffffff",
-                  }}
-                >
-                  Yes, Delete
-                </button>
+              <div
+                className="tr-fade-in w-full max-w-sm rounded-2xl border p-5"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-strong)",
+                  boxShadow: "var(--glass-shadow)",
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3 className="text-[16px] font-semibold">
+                  Delete &ldquo;{confirmDeleteWl.name}&rdquo;?
+                </h3>
+                <p className="mt-1.5 text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                  This will permanently remove this watchlist and its {confirmDeleteWl.symbols.length} saved ticker(s).
+                </p>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteWl(null)}
+                    className="tr-btn-secondary px-3.5 py-1.5 text-xs"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteWatchlist(confirmDeleteWl.id);
+                      setConfirmDeleteWl(null);
+                    }}
+                    className="tr-press rounded-xl px-3.5 py-1.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: "var(--bearish)",
+                      color: "#ffffff",
+                    }}
+                  >
+                    Yes, Delete
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </div>,
+            document.body,
+          )}
 
         {wlDraftMode !== "none" && (
           <form
@@ -492,10 +522,11 @@ export default function Sidebar({
           })}
         </div>
       </div>
+      </div>
 
-      {/* Paper Equity + Sign out with pb-16 safe area */}
+      {/* Paper Equity + Sign out with safe bottom spacing */}
       <div
-        className="border-t px-3.5 pt-3 pb-16 lg:pb-16 space-y-2.5"
+        className="shrink-0 border-t px-3.5 pt-3 pb-4 space-y-2.5"
         style={{ borderColor: "var(--glass-border)" }}
       >
         <button

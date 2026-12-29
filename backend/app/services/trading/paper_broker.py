@@ -465,8 +465,11 @@ class PaperTradingService:
             lessons.append(
                 f"Average loss ({avg_loss:,.0f}) exceeds average win ({avg_win:,.0f}) - tighten stop-losses and let winners reach Target 1."
             )
+        def _cur(sym: str) -> str:
+            return "₹" if sym.upper().endswith((".NS", ".BO")) else "$"
+
         lessons.append(
-            f"Top performer: {best_sym[0]} ({best_sym[1]:+,.2f}). Weakest: {worst_sym[0]} ({worst_sym[1]:+,.2f})."
+            f"Top performer: {best_sym[0]} ({_cur(best_sym[0])}{best_sym[1]:+,.2f}). Weakest: {worst_sym[0]} ({_cur(worst_sym[0])}{worst_sym[1]:+,.2f})."
         )
 
         return {

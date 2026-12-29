@@ -102,6 +102,25 @@ export default function CandlestickChart({
     }
   }, [agentResult?.run_id, agentResult?.chart_annotations?.recommended_indicators]);
   const [indicatorMenuOpen, setIndicatorMenuOpen] = useState(false);
+  const indicatorMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!indicatorMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (indicatorMenuRef.current && !indicatorMenuRef.current.contains(e.target as Node)) {
+        setIndicatorMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIndicatorMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [indicatorMenuOpen]);
   const [indicatorsData, setIndicatorsData] = useState<IndicatorsResponse | null>(null);
   const [indicatorsLoading, setIndicatorsLoading] = useState(false);
   const [indicatorsError, setIndicatorsError] = useState<string | null>(null);
@@ -504,7 +523,7 @@ export default function CandlestickChart({
             <span>Markov Matrix</span>
           </button>
 
-          <div className="relative z-30">
+          <div ref={indicatorMenuRef} className="relative z-30">
             <button
               type="button"
               onClick={() => setIndicatorMenuOpen((o) => !o)}

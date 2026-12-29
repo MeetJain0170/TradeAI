@@ -198,7 +198,7 @@ export default function HedgeFundQuantPanel({
                   {markov.current_state.hmm_forward}
                 </span>
                 <span className="font-mono text-[11px] tr-tabular" style={{ color: "var(--text-secondary)" }}>
-                  B:{markov.current_state.hmm_posteriors_pct.BULL}% · S:{markov.current_state.hmm_posteriors_pct.SIDEWAYS}% · R:{markov.current_state.hmm_posteriors_pct.BEAR}%
+                  Bull:{markov.current_state.hmm_posteriors_pct.BULL}% · Side:{markov.current_state.hmm_posteriors_pct.SIDEWAYS}% · Bear:{markov.current_state.hmm_posteriors_pct.BEAR}%
                 </span>
               </div>
             </div>

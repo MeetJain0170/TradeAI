@@ -126,7 +126,22 @@ def compute_almgren_chriss_execution(
     impact_eta: float = 0.35,
 ) -> dict[str, Any]:
     """Compute Square-Root Market Impact + Almgren-Chriss (2000) Optimal Execution Trajectory."""
-    px = max(1e-4, float(price))
+    raw_px = float(price) if price is not None else 0.0
+    if not math.isfinite(raw_px) or raw_px <= 0.0:
+        return {
+            "order_notional": round(float(order_notional), 2),
+            "order_shares": 0.0,
+            "adv_notional": 0.0,
+            "adv_participation_pct": 0.0,
+            "square_root_impact_bps": 0.0,
+            "half_spread_bps": round(0.5 * spread_bps, 2),
+            "total_expected_one_way_cost_bps": round(statutory_fee_bps * 0.5 + 0.5 * spread_bps, 2),
+            "almgren_chriss_urgency_kappa": 0.0,
+            "execution_schedule": [],
+            "max_recommended_single_order_notional": 0.0,
+            "estimated_strategy_capacity_aum": 0.0,
+        }
+    px = raw_px
     total_shares = max(1.0, float(order_notional) / px)
     adv = max(100.0, float(adv_shares))
     adv_notional = adv * px

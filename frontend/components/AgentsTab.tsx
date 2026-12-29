@@ -259,7 +259,7 @@ export default function AgentsTab({
         </p>
 
         {uiMode === "dev" && (
-          <div className="mx-auto mt-6 grid max-w-6xl grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+          <div className="mx-auto mt-6 grid max-w-4xl grid-cols-1 gap-2.5 sm:grid-cols-3">
             {TOGGLEABLE_AGENTS.map((ag) => {
               const on = enabledAgents.includes(ag.id);
               return (
@@ -313,13 +313,17 @@ export default function AgentsTab({
             className="mt-6 flex flex-wrap justify-center gap-4 border-t pt-4 text-xs"
             style={{ borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
           >
-            {recentRuns.map((run) => (
-              <span key={run.run_id}>
-                Previous ({run.horizon}):{" "}
+            {recentRuns.map((run, idx) => (
+              <span
+                key={run.run_id}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px]"
+                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--glass-tile)" }}
+              >
+                <span style={{ color: "var(--text-muted)" }}>#{idx + 1} · {run.horizon}</span>
                 <strong style={{ color: "var(--text-primary)" }}>
                   {run.decision_after_risk}
-                </strong>{" "}
-                · {Math.round(run.decision_confidence * 100)}%
+                </strong>
+                <span>{Math.round(run.decision_confidence * 100)}%</span>
               </span>
             ))}
           </div>

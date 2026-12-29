@@ -203,7 +203,7 @@ export default function QuantLabTab({
               disabled={tearsheetLoading}
               className="tr-btn-primary px-3 py-1.5 text-xs font-semibold"
             >
-              {tearsheetLoading ? "Computing…" : "Refresh Quant"}
+              {tearsheetLoading && subTab === "tearsheet" ? "Computing…" : "Refresh Quant"}
             </button>
           </div>
         </div>
@@ -415,7 +415,7 @@ export default function QuantLabTab({
                     <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
                       {tearsheet.execution_and_impact.execution_schedule.map((s) => (
                         <div key={s.slice} className="tr-glass-tile px-2.5 py-1.5">
-                          S{s.slice}: {s.pct_of_order}% ({Math.round(s.shares)} sh)
+                          S{s.slice}: {s.pct_of_order}% ({Number.isFinite(s.shares) && s.shares >= 0 && s.shares < 1e7 ? `${Math.round(s.shares).toLocaleString("en-IN")} sh` : "n/a"})
                         </div>
                       ))}
                     </div>

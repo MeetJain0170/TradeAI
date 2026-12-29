@@ -506,7 +506,9 @@ export default function ModelLabTab() {
 
         {!ledger || ledger.recent_predictions.length === 0 ? (
           <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
-            No live predictions recorded yet - run &ldquo;Analyze with AI&rdquo; on any ticker and it will automatically appear here for ongoing outcome tracking and PSI drift monitoring.
+            {ledger && ledger.total_logged > 0
+              ? `${ledger.total_logged} predictions are logged in PostgreSQL (${ledger.graded_count} graded), but row details are unavailable in this snapshot. Click "Grade Outcomes" to refresh the table.`
+              : `No live predictions recorded yet. Run "Analyze with AI" on any ticker and it will automatically appear here for ongoing outcome tracking and PSI drift monitoring.`}
           </p>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-xl border" style={{ borderColor: "var(--glass-border)" }}>

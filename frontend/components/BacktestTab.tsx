@@ -841,6 +841,20 @@ export default function BacktestTab({
                   Skips entries moving &gt;{Math.round(portMaxCorr * 100)}% in lockstep with existing holdings
                 </span>
               </div>
+
+              {(() => {
+                const hasIN = portSymbols.some((s) => /\.(NS|BO)$/i.test(s));
+                const hasUS = portSymbols.some((s) => !/\.(NS|BO)$/i.test(s));
+                if (!hasIN || !hasUS) return null;
+                return (
+                  <div
+                    className="rounded-lg border px-3 py-2 text-[11.5px]"
+                    style={{ borderColor: "var(--caution)", backgroundColor: "var(--caution-soft)", color: "var(--caution-ink)" }}
+                  >
+                    <strong>Mixed currency basket:</strong> Combining INR (<code>.NS/.BO</code>) and USD stocks applies one fee schedule ({portMarket === "IN" ? "India 26 bps" : "US 9 bps"}) and mixes FX returns without conversion.
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -859,9 +873,18 @@ export default function BacktestTab({
                   />
                   <div
                     className="mt-1 font-mono text-base font-bold tr-tabular"
-                    style={{ color: portResult.total_return_pct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
+                    style={{
+                      color:
+                        typeof portResult.total_return_pct === "number" && Number.isFinite(portResult.total_return_pct)
+                          ? portResult.total_return_pct >= 0
+                            ? "var(--positive-ink)"
+                            : "var(--negative-ink)"
+                          : "var(--text-muted)",
+                    }}
                   >
-                    {portResult.total_return_pct >= 0 ? "+" : ""}{portResult.total_return_pct}%
+                    {typeof portResult.total_return_pct === "number" && Number.isFinite(portResult.total_return_pct)
+                      ? `${portResult.total_return_pct >= 0 ? "+" : ""}${portResult.total_return_pct.toFixed(2)}%`
+                      : "N/A"}
                   </div>
                 </div>
                 <div>
@@ -874,7 +897,11 @@ export default function BacktestTab({
                       </span>
                     }
                   />
-                  <div className="mt-1 font-mono text-base font-bold tr-tabular">{portResult.cagr_pct}%</div>
+                  <div className="mt-1 font-mono text-base font-bold tr-tabular">
+                    {typeof portResult.cagr_pct === "number" && Number.isFinite(portResult.cagr_pct)
+                      ? `${portResult.cagr_pct.toFixed(2)}%`
+                      : "N/A"}
+                  </div>
                 </div>
                 <div>
                   <PortalTooltip
@@ -887,7 +914,9 @@ export default function BacktestTab({
                     }
                   />
                   <div className="mt-1 font-mono text-base font-bold tr-tabular">
-                    {portResult.sharpe} / {portResult.sortino}
+                    {typeof portResult.sharpe === "number" && Number.isFinite(portResult.sharpe) ? portResult.sharpe.toFixed(2) : "N/A"}{" "}
+                    /{" "}
+                    {typeof portResult.sortino === "number" && Number.isFinite(portResult.sortino) ? portResult.sortino.toFixed(2) : "N/A"}
                   </div>
                 </div>
                 <div>
@@ -901,7 +930,9 @@ export default function BacktestTab({
                     }
                   />
                   <div className="mt-1 font-mono text-base font-bold tr-tabular" style={{ color: "var(--negative-ink)" }}>
-                    {portResult.max_drawdown_pct}%
+                    {typeof portResult.max_drawdown_pct === "number" && Number.isFinite(portResult.max_drawdown_pct)
+                      ? `${portResult.max_drawdown_pct.toFixed(2)}%`
+                      : "N/A"}
                   </div>
                 </div>
                 <div>
@@ -1509,7 +1540,7 @@ export default function BacktestTab({
       </div>
       )}
 
-      {subTab !== "portfolio" && result && (
+      {subTab === "single" && result && (
         <div className="space-y-5">
           {/* Plain-English Money Verdict */}
           {(() => {

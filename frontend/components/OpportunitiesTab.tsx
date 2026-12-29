@@ -100,6 +100,7 @@ export default function OpportunitiesTab({
   const pageSize = 20;
   const sectorMenuRef = useRef<HTMLDivElement | null>(null);
   const wlMenuRef = useRef<HTMLDivElement | null>(null);
+  const scanReqIdRef = useRef(0);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -166,6 +167,7 @@ export default function OpportunitiesTab({
   }, [allWatchedSymbols]);
 
   const loadData = useCallback(async (mkt: "ALL" | "IN" | "US", force = false) => {
+    const reqId = ++scanReqIdRef.current;
     const cached = _CLIENT_SCAN_CACHE.get(mkt);
     if (!force && cached && _CLIENT_REGIME_CACHE) {
       setRegime(_CLIENT_REGIME_CACHE);
@@ -184,6 +186,7 @@ export default function OpportunitiesTab({
         fetchMarketRegime(force),
         fetchOpportunities(mkt, force),
       ]);
+      if (reqId !== scanReqIdRef.current) return;
       const meta = {
         elapsedMs: (opp as { scan_elapsed_ms?: number }).scan_elapsed_ms,
         source: (opp as { scan_source?: string }).scan_source,
@@ -196,9 +199,10 @@ export default function OpportunitiesTab({
       setScanMeta(meta);
       setPage(1);
     } catch (err) {
+      if (reqId !== scanReqIdRef.current) return;
       setError(err instanceof Error ? err.message : "Scanner unavailable.");
     } finally {
-      setLoading(false);
+      if (reqId === scanReqIdRef.current) setLoading(false);
     }
   }, []);
 
@@ -388,24 +392,24 @@ export default function OpportunitiesTab({
 
         const tierPalette = {
           RED: {
-            border: "rgba(239, 68, 68, 0.55)",
-            bg: "rgba(239, 68, 68, 0.12)",
-            dot: "#ef4444",
-            text: "#fca5a5",
+            border: "var(--bearish)",
+            bg: "var(--negative-soft)",
+            dot: "var(--bearish)",
+            text: "var(--negative-ink)",
             label: "RED · CRITICAL",
           },
           ORANGE: {
-            border: "rgba(249, 115, 22, 0.55)",
-            bg: "rgba(249, 115, 22, 0.12)",
-            dot: "#f97316",
-            text: "#fdba74",
+            border: "var(--caution)",
+            bg: "var(--caution-soft)",
+            dot: "var(--caution)",
+            text: "var(--caution-ink)",
             label: "ORANGE · WARNING",
           },
           YELLOW: {
-            border: "rgba(234, 179, 8, 0.50)",
-            bg: "rgba(234, 179, 8, 0.11)",
-            dot: "#eab308",
-            text: "#fde047",
+            border: "var(--accent-ring)",
+            bg: "var(--accent-soft)",
+            dot: "var(--accent-primary)",
+            text: "var(--accent-primary)",
             label: "YELLOW · WATCH",
           },
         } as const;
@@ -523,7 +527,7 @@ export default function OpportunitiesTab({
                               </div>
                               <span
                                 className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-wide"
-                                style={{ backgroundColor: "rgba(0,0,0,0.28)", color: pal.text }}
+                                style={{ backgroundColor: "var(--bg-canvas)", color: pal.text, border: "1px solid var(--glass-border)" }}
                               >
                                 {pal.label}
                               </span>
@@ -543,8 +547,8 @@ export default function OpportunitiesTab({
                             </p>
                             {al.recommended_action && (
                               <p
-                                className="mt-2 rounded-md px-2 py-1 text-[11px] font-medium"
-                                style={{ backgroundColor: "rgba(0,0,0,0.22)", color: "var(--text-secondary)" }}
+                                className="mt-2 rounded-md border px-2 py-1 text-[11px] font-medium"
+                                style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
                               >
                                 Action: {al.recommended_action}
                               </p>

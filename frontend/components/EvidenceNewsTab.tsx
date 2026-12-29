@@ -66,9 +66,16 @@ function shortSnippet(content: string, title: string): string {
     return text;
   };
   clean = stripLeadingTitle(clean);
-  clean = clean.replace(/^Reported by [^.]+\.\s*/i, "").trim();
+  clean = clean
+    .replace(/^Reported by\s+.+?\s+on\s+\d{4}-\d{2}-\d{2}(?:\s+regarding\s+[^.]*?)?\.\s*/i, "")
+    .replace(/^Reported by [^.]+\.\s*/i, "")
+    .replace(/^(?:com|in|org|net|co)\s+on\s+\d{4}-\d{2}-\d{2}(?:\s+regarding\s+[^.]*?)?\.\s*/i, "")
+    .replace(/^(?:NS|BO|BSE|NSE)\)\s*[.:-]?\s*/i, "")
+    .replace(/^[a-z0-9.-]*\.(?:com|in|org|net|co)\s+(?:on\s+\d{4}-\d{2}-\d{2}\s+)?(?:regarding\s+[^.]*?\.\s*)?/i, "")
+    .trim();
   clean = stripLeadingTitle(clean);
-  if (!clean) return "";
+  // Hide snippet if it merely echoes the title or leaves tiny truncated garbage
+  if (!clean || clean.length < 18 || clean.toLowerCase() === title.toLowerCase()) return "";
   return clean.length > 340 ? `${clean.slice(0, 337)}…` : clean;
 }
 
@@ -95,6 +102,7 @@ export default function EvidenceNewsTab({
 }) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [showRoutineNotices, setShowRoutineNotices] = useState(false);
+  const [headlineFilter, setHeadlineFilter] = useState<"ALL" | "strategic" | "market" | "routine">("ALL");
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [copilotQ, setCopilotQ] = useState("");
@@ -261,13 +269,20 @@ export default function EvidenceNewsTab({
           {(() => {
             const liveItems =
               streamedNews.length > 0 ? streamedNews : (quickBrief?.news ?? []);
+            const filteredLive =
+              headlineFilter === "ALL"
+                ? liveItems
+                : liveItems.filter(
+                    (it) =>
+                      classifyArticleTag({ title: it.title, content: it.snippet } as RAGEvidence).tier === headlineFilter,
+                  );
             if (liveItems.length > 0 || newsStreaming) {
               return (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                        Live Headlines for {symbol} ({liveItems.length})
+                        Live Headlines for {symbol} ({filteredLive.length}/{liveItems.length})
                       </span>
                       {newsStreaming && (
                         <span
@@ -279,22 +294,63 @@ export default function EvidenceNewsTab({
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={onRunDeepAnalysis}
-                      disabled={analyzing}
-                      className="tr-btn-secondary px-3 py-1 text-xs"
-                    >
-                      {analyzing ? "Analyzing…" : "Run Deep AI Verification"}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="inline-flex rounded-lg border p-0.5 text-[11px]" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--glass-tile)" }}>
+                        {(
+                          [
+                            { id: "ALL" as const, label: "All" },
+                            { id: "strategic" as const, label: "Strategic" },
+                            { id: "market" as const, label: "Market" },
+                            { id: "routine" as const, label: "Routine" },
+                          ]
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setHeadlineFilter(f.id)}
+                            className="rounded px-2 py-0.5 font-semibold"
+                            style={{
+                              backgroundColor: headlineFilter === f.id ? "var(--accent-soft)" : "transparent",
+                              color: headlineFilter === f.id ? "var(--accent-primary)" : "var(--text-secondary)",
+                            }}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onRunDeepAnalysis}
+                        disabled={analyzing}
+                        className="tr-btn-secondary px-3 py-1 text-xs"
+                      >
+                        {analyzing ? "Analyzing…" : "Run Deep AI Verification"}
+                      </button>
+                    </div>
                   </div>
                   <div className="divide-y" style={{ borderColor: "var(--border-subtle)" }}>
-                    {liveItems.map((item, idx) => {
+                    {filteredLive.length === 0 ? (
+                      <p className="py-4 text-xs" style={{ color: "var(--text-muted)" }}>
+                        No {headlineFilter} headlines in the current batch. Switch to All to view every article.
+                      </p>
+                    ) : filteredLive.map((item, idx) => {
                       const ctx = shortSnippet(item.snippet, item.title);
+                      const tag = classifyArticleTag({ title: item.title, content: item.snippet } as RAGEvidence);
                       return (
                         <article key={`${item.title}-${idx}`} className="py-3 tr-fade-in">
-                          <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-muted)" }}>
-                            <span>{item.source}</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                            <span className="inline-flex items-center gap-2">
+                              <span>{item.source}</span>
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: tag.tier === "strategic" ? "var(--accent-soft)" : "var(--glass-tile)",
+                                  color: tag.tier === "strategic" ? "var(--accent-primary)" : "var(--text-muted)",
+                                }}
+                              >
+                                {tag.label}
+                              </span>
+                            </span>
                             <span className="font-mono">{formatShortDate(item.published_at)}</span>
                           </div>
                           {item.url ? (
