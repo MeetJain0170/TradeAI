@@ -49,6 +49,7 @@ _SCREENER_COLUMNS: list[str] = [
     "price_earnings_ttm",      # 23
     "return_on_equity",        # 24
     "sector",                  # 25
+    "industry",                # 26
 ]
 
 
@@ -168,6 +169,7 @@ async def _fetch_tv_market(
             "pe": float(vals[23]) if vals[23] is not None else None,
             "roe": float(vals[24]) if vals[24] is not None else None,
             "sector": str(vals[25] or "Equities").strip(),
+            "industry": str(vals[26] or "").strip() if len(vals) > 26 else "",
         }
         _LIVE_SCREENER_SNAPSHOTS[symbol] = row_obj
         parsed.append(row_obj)
@@ -456,6 +458,7 @@ async def scan_opportunities_via_screener(
                 "symbol": r["symbol"],
                 "name": r["name"],
                 "sector": r["sector"],
+                "industry": r.get("industry") or "",
                 "market": r["market"],
                 "currency": r["currency"],
                 "price": round(price, 2),

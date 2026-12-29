@@ -132,14 +132,16 @@ export default function AuthScreen({
     >
       {/* Principle 5: Immersive WebGL 3D Market Topology Hero Backdrop */}
       <div className="tr-scroll-atmosphere pointer-events-none fixed inset-0 z-0" aria-hidden="true">
-        <WebGLMarketField variant="hero" />
         <div
           className="absolute inset-0"
           style={{
             background:
-              "radial-gradient(ellipse 72% 58% at 22% 28%, var(--accent-soft), transparent 68%), radial-gradient(ellipse 60% 50% at 85% 80%, rgba(255,255,255,0.025), transparent 70%)",
+              theme === "light"
+                ? "radial-gradient(ellipse 68% 54% at 18% 24%, rgba(196, 150, 52, 0.20), transparent 68%), radial-gradient(ellipse 58% 52% at 86% 84%, rgba(24, 39, 64, 0.14), transparent 70%)"
+                : "radial-gradient(ellipse 72% 58% at 22% 28%, var(--accent-soft), transparent 68%), radial-gradient(ellipse 60% 50% at 85% 80%, rgba(255,255,255,0.025), transparent 70%)",
           }}
         />
+        <WebGLMarketField variant="hero" />
       </div>
 
       {/* Top Navigation Bar aligned to 12-column container */}
@@ -214,18 +216,6 @@ export default function AuthScreen({
         {/* Left 7 Columns - Editorial Value Hierarchy */}
         <section className="space-y-8 lg:col-span-7">
           <div className="space-y-5">
-            <div
-              className="tr-fade-in inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.09em]"
-              style={{
-                backgroundColor: "var(--accent-soft)",
-                borderColor: "var(--accent-ring)",
-                color: "var(--accent-primary)",
-              }}
-            >
-              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--accent-primary)" }} />
-              Institutional Equity Intelligence
-            </div>
-
             <StaggeredText
               text="From Market Complexity to Financial Clarity."
               as="h1"
@@ -274,29 +264,41 @@ export default function AuthScreen({
               <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
                 Workspace Access
               </div>
-              <h2 className="text-[22px] font-bold tracking-tight">
-                {mode === "signin" ? "Sign in to your desk" : "Create your TradeAI account"}
-              </h2>
-              <p className="tr-type-supporting text-[13.5px]">
-                {mode === "signin"
-                  ? "Continue your multi-agent research, strategy tests, and paper portfolio."
-                  : "Set up your persistent paper desk and institutional research workspace."}
-              </p>
+              <div key={mode} className="tr-auth-swap space-y-1.5">
+                <h2 className="text-[22px] font-bold tracking-tight">
+                  {mode === "signin" ? "Sign in to your desk" : "Create your TradeAI account"}
+                </h2>
+                <p className="tr-type-supporting text-[13.5px]">
+                  {mode === "signin"
+                    ? "Continue your multi-agent research, strategy tests, and paper portfolio."
+                    : "Set up your persistent paper desk and institutional research workspace."}
+                </p>
+              </div>
             </div>
 
+            {/* Smooth gliding segmented pill */}
             <div
-              className="mt-6 grid grid-cols-2 rounded-xl border p-1"
+              className="relative mt-6 grid grid-cols-2 rounded-xl border p-1"
               style={{
                 backgroundColor: "var(--glass-tile)",
                 borderColor: "var(--glass-border)",
               }}
             >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-lg border transition-transform duration-300"
+                style={{
+                  transform: mode === "signup" ? "translateX(100%)" : "translateX(0%)",
+                  transitionTimingFunction: "cubic-bezier(0.16, 1, 0.3, 1)",
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent-ring)",
+                }}
+              />
               <button
                 type="button"
                 onClick={() => switchMode("signin")}
-                className="rounded-lg py-2 text-xs font-semibold transition-colors duration-75"
+                className="relative z-10 rounded-lg py-2 text-xs font-semibold transition-colors duration-200"
                 style={{
-                  backgroundColor: mode === "signin" ? "var(--accent-soft)" : "transparent",
                   color: mode === "signin" ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
               >
@@ -305,9 +307,8 @@ export default function AuthScreen({
               <button
                 type="button"
                 onClick={() => switchMode("signup")}
-                className="rounded-lg py-2 text-xs font-semibold transition-colors duration-75"
+                className="relative z-10 rounded-lg py-2 text-xs font-semibold transition-colors duration-200"
                 style={{
-                  backgroundColor: mode === "signup" ? "var(--accent-soft)" : "transparent",
                   color: mode === "signup" ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
               >
@@ -315,7 +316,7 @@ export default function AuthScreen({
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
+            <form onSubmit={(e) => void handleSubmit(e)} className="mt-6">
               <div>
                 <label
                   htmlFor="auth-email"
@@ -336,7 +337,7 @@ export default function AuthScreen({
                 />
               </div>
 
-              <div>
+              <div className="mt-4">
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="auth-password"
@@ -365,35 +366,51 @@ export default function AuthScreen({
                   placeholder="Minimum 8 characters"
                   className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
                 />
-                {mode === "signup" && (passwordFocused || password.length > 0) && (
-                  <div
-                    className="mt-2 rounded-lg border px-3 py-2.5 text-xs space-y-1"
-                    style={{
-                      backgroundColor: "var(--glass-tile)",
-                      borderColor: unmetRules.length === 0 ? "var(--positive)" : "var(--border-subtle)",
-                    }}
-                  >
-                    <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                      {unmetRules.length === 0 ? "Password meets all requirements" : "Password requirements:"}
-                    </div>
-                    {passwordRules.map((rule) => (
-                      <div
-                        key={rule.key}
-                        className="flex items-center gap-1.5 text-[11.5px]"
-                        style={{
-                          color: rule.met ? "var(--positive-ink)" : "var(--text-secondary)",
-                        }}
-                      >
-                        <span>{rule.met ? "✓" : "•"}</span>
-                        <span>{rule.label}</span>
+                <div
+                  className="tr-accordion"
+                  data-open={mode === "signup" && (passwordFocused || password.length > 0) ? "true" : "false"}
+                  style={{
+                    marginTop:
+                      mode === "signup" && (passwordFocused || password.length > 0) ? "8px" : "0px",
+                  }}
+                  aria-hidden={!(mode === "signup" && (passwordFocused || password.length > 0))}
+                >
+                  <div className="tr-accordion-inner">
+                    <div
+                      className="rounded-lg border px-3 py-2.5 text-xs space-y-1"
+                      style={{
+                        backgroundColor: "var(--glass-tile)",
+                        borderColor: unmetRules.length === 0 ? "var(--positive)" : "var(--border-subtle)",
+                      }}
+                    >
+                      <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                        {unmetRules.length === 0 ? "Password meets all requirements" : "Password requirements:"}
                       </div>
-                    ))}
+                      {passwordRules.map((rule) => (
+                        <div
+                          key={rule.key}
+                          className="flex items-center gap-1.5 text-[11.5px]"
+                          style={{
+                            color: rule.met ? "var(--positive-ink)" : "var(--text-secondary)",
+                          }}
+                        >
+                          <span>{rule.met ? "✓" : "•"}</span>
+                          <span>{rule.label}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
 
-              {mode === "signup" && (
-                <div>
+              {/* Smooth height & opacity accordion for Confirm Password */}
+              <div
+                className="tr-accordion"
+                data-open={mode === "signup" ? "true" : "false"}
+                style={{ marginTop: mode === "signup" ? "16px" : "0px" }}
+                aria-hidden={mode !== "signup"}
+              >
+                <div className="tr-accordion-inner">
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="auth-confirm"
@@ -404,6 +421,7 @@ export default function AuthScreen({
                     </label>
                     <button
                       type="button"
+                      tabIndex={mode === "signup" ? 0 : -1}
                       onClick={() => setShowConfirmPassword((v) => !v)}
                       className="text-xs font-medium hover:underline"
                       style={{ color: "var(--text-secondary)" }}
@@ -415,19 +433,21 @@ export default function AuthScreen({
                     id="auth-confirm"
                     type={showConfirmPassword ? "text" : "password"}
                     autoComplete="new-password"
-                    required
+                    required={mode === "signup"}
+                    disabled={mode !== "signup"}
+                    tabIndex={mode === "signup" ? 0 : -1}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter password"
                     className="tr-input mt-1.5 w-full px-3.5 py-2.5 text-sm"
                   />
                 </div>
-              )}
+              </div>
 
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border px-3.5 py-2.5 text-xs"
+                  className="tr-auth-swap mt-4 rounded-lg border px-3.5 py-2.5 text-xs"
                   style={{
                     borderColor: "var(--negative)",
                     backgroundColor: "var(--negative-soft)",
@@ -441,15 +461,17 @@ export default function AuthScreen({
               <button
                 type="submit"
                 disabled={loading}
-                className="tr-btn-primary w-full px-4 py-2.5 text-sm"
+                className="tr-btn-primary mt-5 w-full px-4 py-2.5 text-sm"
               >
-                {loading
-                  ? mode === "signin"
-                    ? "Signing in…"
-                    : "Creating account…"
-                  : mode === "signin"
-                    ? "Sign in to TradeAI"
-                    : "Create account"}
+                <span key={`${mode}-${loading}`} className="tr-auth-swap inline-block">
+                  {loading
+                    ? mode === "signin"
+                      ? "Signing in…"
+                      : "Creating account…"
+                    : mode === "signin"
+                      ? "Sign in to TradeAI"
+                      : "Create account"}
+                </span>
               </button>
             </form>
 

@@ -90,7 +90,6 @@ export default function OpportunitiesTab({
   onSelectAndTrade: (symbol: string) => void;
 }) {
   const [market, setMarket] = useState<"ALL" | "IN" | "US">("ALL");
-  const [qualityFilter, setQualityFilter] = useState<"TOP" | "ALL">("TOP");
   const [sectorFilter, setSectorFilter] = useState<string>("ALL");
   const [sectorMenuOpen, setSectorMenuOpen] = useState(false);
   const [sectorSearch, setSectorSearch] = useState("");
@@ -254,10 +253,14 @@ export default function OpportunitiesTab({
     const counts = new Map<string, number>();
     for (const item of mergedItems) {
       const sec = (item.sector || "Equities").trim();
-      if (!sec) continue;
-      counts.set(sec, (counts.get(sec) ?? 0) + 1);
+      if (sec) counts.set(sec, (counts.get(sec) ?? 0) + 1);
+      const ind = String((item as { industry?: string }).industry || "").trim();
+      if (ind && ind !== sec) {
+        counts.set(ind, (counts.get(ind) ?? 0) + 1);
+      }
     }
-    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    // Strictly sorted A -> Z alphabetically
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [mergedItems]);
 
   const filteredSectorCounts = useMemo(
@@ -286,22 +289,18 @@ export default function OpportunitiesTab({
     if (activeWatchlistSymbols && !matchesWatchlist(r.symbol, activeWatchlistSymbols)) {
       return false;
     }
-    if (sectorFilter !== "ALL" && (r.sector || "Equities").trim() !== sectorFilter) {
-      return false;
+    if (sectorFilter !== "ALL") {
+      const sec = (r.sector || "Equities").trim();
+      const ind = String((r as { industry?: string }).industry || "").trim();
+      if (sec !== sectorFilter && ind !== sectorFilter) {
+        return false;
+      }
     }
     return true;
   });
 
-  const topCount = baseScoped.filter(
-    (r) => r.grade === "A+" || r.grade === "A" || r.grade === "B",
-  ).length;
-
   const q = searchTerm.trim().toUpperCase();
-  const filteredItems = (
-    qualityFilter === "TOP"
-      ? baseScoped.filter((r) => r.grade === "A+" || r.grade === "A" || r.grade === "B")
-      : baseScoped
-  ).filter(
+  const filteredItems = baseScoped.filter(
     (r) =>
       !q ||
       r.symbol.toUpperCase().includes(q) ||
@@ -590,8 +589,7 @@ export default function OpportunitiesTab({
               )}
             </div>
             <p className="mt-0.5 text-[13px]" style={{ color: "var(--text-secondary)" }}>
-              <strong>Top Picks</strong> shows Grade A+/A/B leaders ·{" "}
-              <strong>All Scanned</strong> shows all {baseScoped.length.toLocaleString()} stocks in scope
+              Ranked highest conviction first across {baseScoped.length.toLocaleString()} stocks in view
             </p>
           </div>
 
@@ -604,10 +602,122 @@ export default function OpportunitiesTab({
                 setPage(1);
               }}
               placeholder="Search ticker or name…"
-              className="tr-input w-40 px-2.5 py-1.5 font-mono text-xs"
+              className="tr-input w-44 px-3 py-1.5 font-mono text-xs"
             />
 
-            {/* Custom Searchable Sector Dropdown (with alias search + stock counts) */}
+            {/* Simple Scope Bar: All Stocks | Watchlist | Sectors */}
+            <button
+              type="button"
+              onClick={() => {
+                setWatchlistFilter("ALL");
+                setSectorFilter("ALL");
+                setSectorSearch("");
+                setSectorMenuOpen(false);
+                setWlMenuOpen(false);
+                setPage(1);
+              }}
+              className="tr-press rounded-xl border px-3 py-1.5 text-xs font-semibold"
+              style={{
+                backgroundColor:
+                  watchlistFilter === "ALL" && sectorFilter === "ALL"
+                    ? "var(--accent-soft)"
+                    : "var(--glass-tile)",
+                borderColor:
+                  watchlistFilter === "ALL" && sectorFilter === "ALL"
+                    ? "var(--accent-primary)"
+                    : "var(--glass-border)",
+                color:
+                  watchlistFilter === "ALL" && sectorFilter === "ALL"
+                    ? "var(--accent-primary)"
+                    : "var(--text-secondary)",
+              }}
+            >
+              All Stocks
+            </button>
+
+            {/* Watchlist Dropdown */}
+            <div ref={wlMenuRef} className="relative z-30">
+              <button
+                type="button"
+                aria-label="Filter by watchlist"
+                aria-expanded={wlMenuOpen}
+                onClick={() => {
+                  setWlMenuOpen((o) => !o);
+                  setSectorMenuOpen(false);
+                }}
+                className="tr-input tr-press flex min-w-[140px] max-w-[210px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
+                style={{
+                  backgroundColor: watchlistFilter !== "ALL" ? "var(--accent-soft)" : undefined,
+                  borderColor:
+                    watchlistFilter !== "ALL" || wlMenuOpen
+                      ? "var(--accent-primary)"
+                      : "var(--glass-border)",
+                  color: watchlistFilter !== "ALL" ? "var(--accent-primary)" : undefined,
+                }}
+              >
+                <span className="truncate">
+                  {activeWatchlistObj
+                    ? `${activeWatchlistObj.name} (${activeWatchlistObj.symbols.length})`
+                    : "Watchlist"}
+                </span>
+                <svg
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${wlMenuOpen ? "rotate-180" : ""}`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              {wlMenuOpen && (
+                <div
+                  onWheel={(e) => e.stopPropagation()}
+                  className="tr-fade-in absolute left-0 z-[90] mt-2 max-h-72 w-60 overflow-y-auto overscroll-contain rounded-xl border p-1.5 space-y-0.5"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-strong)",
+                    boxShadow: "0 22px 52px rgba(0, 0, 0, 0.45)",
+                  }}
+                >
+                  {watchlists.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
+                      No watchlists created yet.
+                    </div>
+                  ) : (
+                    watchlists.map((w) => {
+                      const active = watchlistFilter === w.id;
+                      return (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => {
+                            setWatchlistFilter(w.id);
+                            setSectorFilter("ALL");
+                            setSearchTerm("");
+                            setWlMenuOpen(false);
+                            setPage(1);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors"
+                          style={{
+                            backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                            color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                          }}
+                        >
+                          <span className="truncate">{w.name}</span>
+                          <span className="shrink-0 font-mono text-[11px] tr-tabular" style={{ color: "var(--text-muted)" }}>
+                            {w.symbols.length}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Alphabetical Searchable Sectors Dropdown */}
             <div ref={sectorMenuRef} className="relative z-30">
               <button
                 type="button"
@@ -617,17 +727,19 @@ export default function OpportunitiesTab({
                   setSectorMenuOpen((o) => !o);
                   setWlMenuOpen(false);
                 }}
-                className="tr-input tr-press flex min-w-[180px] max-w-[220px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
+                className="tr-input tr-press flex min-w-[155px] max-w-[215px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
                 style={{
+                  backgroundColor: sectorFilter !== "ALL" ? "var(--accent-soft)" : undefined,
                   borderColor:
                     sectorFilter !== "ALL" || sectorMenuOpen
                       ? "var(--accent-primary)"
                       : "var(--glass-border)",
+                  color: sectorFilter !== "ALL" ? "var(--accent-primary)" : undefined,
                 }}
               >
                 <span className="truncate">
                   {sectorFilter === "ALL"
-                    ? `All Sectors (${sectorCounts.length})`
+                    ? `Sectors (${sectorCounts.length})`
                     : sectorFilter}
                 </span>
                 <svg
@@ -636,7 +748,6 @@ export default function OpportunitiesTab({
                   fill="none"
                   stroke="currentColor"
                   strokeWidth={2}
-                  style={{ color: "var(--text-secondary)" }}
                 >
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                 </svg>
@@ -657,7 +768,7 @@ export default function OpportunitiesTab({
                       autoFocus
                       value={sectorSearch}
                       onChange={(e) => setSectorSearch(e.target.value)}
-                      placeholder="Search sectors (Pharma, Banks, IT, Auto…)"
+                      placeholder="Search sectors A-Z (Pharma, Banks, IT…)"
                       className="tr-input w-full px-2.5 py-1.5 text-xs"
                     />
                   </div>
@@ -698,10 +809,11 @@ export default function OpportunitiesTab({
                             type="button"
                             onClick={() => {
                               setSectorFilter(sec);
+                              setWatchlistFilter("ALL");
                               setSectorMenuOpen(false);
                               setPage(1);
                             }}
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors"
                             style={{
                               backgroundColor: active ? "var(--accent-soft)" : "transparent",
                               color: active ? "var(--accent-primary)" : "var(--text-primary)",
@@ -720,130 +832,7 @@ export default function OpportunitiesTab({
               )}
             </div>
 
-            {/* Custom Watchlist Filter Dropdown (auto-clears conflicting sector & shows all watchlist stocks) */}
-            <div ref={wlMenuRef} className="relative z-30">
-              <button
-                type="button"
-                aria-label="Filter by watchlist"
-                aria-expanded={wlMenuOpen}
-                onClick={() => {
-                  setWlMenuOpen((o) => !o);
-                  setSectorMenuOpen(false);
-                }}
-                className="tr-input tr-press flex min-w-[180px] max-w-[230px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
-                style={{
-                  borderColor:
-                    watchlistFilter !== "ALL" || wlMenuOpen
-                      ? "var(--accent-primary)"
-                      : "var(--glass-border)",
-                }}
-              >
-                <span className="truncate">
-                  {activeWatchlistObj
-                    ? `Watchlist: ${activeWatchlistObj.name} (${activeWatchlistObj.symbols.length})`
-                    : "All Market Stocks"}
-                </span>
-                <svg
-                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${wlMenuOpen ? "rotate-180" : ""}`}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  style={{ color: "var(--text-secondary)" }}
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-
-              {wlMenuOpen && (
-                <div
-                  onWheel={(e) => e.stopPropagation()}
-                  className="tr-fade-in absolute left-0 z-[90] mt-2 max-h-72 w-64 overflow-y-auto overscroll-contain rounded-xl border p-1.5 space-y-0.5"
-                  style={{
-                    backgroundColor: "var(--bg-surface)",
-                    borderColor: "var(--border-strong)",
-                    boxShadow: "0 22px 52px rgba(0, 0, 0, 0.45)",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setWatchlistFilter("ALL");
-                      setQualityFilter("TOP");
-                      setWlMenuOpen(false);
-                      setPage(1);
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors"
-                    style={{
-                      backgroundColor: watchlistFilter === "ALL" ? "var(--accent-soft)" : "transparent",
-                      color: watchlistFilter === "ALL" ? "var(--accent-primary)" : "var(--text-primary)",
-                    }}
-                  >
-                    <span>All Market Stocks</span>
-                    <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      {items.length.toLocaleString()}
-                    </span>
-                  </button>
-
-                  {watchlists.map((w) => {
-                    const active = watchlistFilter === w.id;
-                    return (
-                      <button
-                        key={w.id}
-                        type="button"
-                        onClick={() => {
-                          setWatchlistFilter(w.id);
-                          setSectorFilter("ALL");
-                          setSearchTerm("");
-                          setQualityFilter("ALL");
-                          setWlMenuOpen(false);
-                          setPage(1);
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors"
-                        style={{
-                          backgroundColor: active ? "var(--accent-soft)" : "transparent",
-                          color: active ? "var(--accent-primary)" : "var(--text-primary)",
-                        }}
-                      >
-                        <span className="truncate">Watchlist: {w.name}</span>
-                        <span className="shrink-0 font-mono text-[11px] tr-tabular" style={{ color: "var(--text-muted)" }}>
-                          {w.symbols.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div
-              className="inline-flex rounded-xl border p-0.5"
-              style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
-            >
-              {(
-                [
-                  { id: "TOP", label: `Top Picks (A & B) · ${topCount}` },
-                  { id: "ALL", label: `All Scanned · ${baseScoped.length}` },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => {
-                    setQualityFilter(f.id);
-                    setPage(1);
-                  }}
-                  className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor: qualityFilter === f.id ? "var(--accent-soft)" : "transparent",
-                    color: qualityFilter === f.id ? "var(--accent-primary)" : "var(--text-secondary)",
-                  }}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-
+            {/* India / US Market Switch */}
             <div
               className="inline-flex rounded-xl border p-0.5"
               style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
@@ -855,6 +844,7 @@ export default function OpportunitiesTab({
                   onClick={() => {
                     setMarket(m);
                     setSectorFilter("ALL");
+                    setPage(1);
                   }}
                   className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
                   style={{
@@ -862,7 +852,7 @@ export default function OpportunitiesTab({
                     color: market === m ? "var(--accent-primary)" : "var(--text-secondary)",
                   }}
                 >
-                  {m === "ALL" ? "All" : m === "IN" ? "India NSE" : "US"}
+                  {m === "ALL" ? "All" : m === "IN" ? "India" : "US"}
                 </button>
               ))}
             </div>
@@ -871,7 +861,7 @@ export default function OpportunitiesTab({
               type="button"
               onClick={() => void loadData(market, true)}
               disabled={loading}
-              className="tr-btn-secondary px-3.5 py-1.5 text-xs"
+              className="tr-btn-secondary px-3 py-1.5 text-xs"
             >
               {loading ? "Scanning…" : "Rescan"}
             </button>
@@ -896,7 +886,6 @@ export default function OpportunitiesTab({
                   type="button"
                   onClick={() => {
                     setWatchlistFilter("ALL");
-                    setQualityFilter("TOP");
                     setPage(1);
                   }}
                   aria-label="Clear watchlist filter"
