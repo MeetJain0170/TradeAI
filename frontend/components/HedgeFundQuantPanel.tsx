@@ -187,9 +187,9 @@ export default function HedgeFundQuantPanel({
 
             <div className="tr-glass-tile p-3.5">
               <div className="tr-micro-label">Causal Forward-HMM</div>
-              <div className="mt-1.5 flex items-center justify-between">
+              <div className="mt-1.5 space-y-1">
                 <span
-                  className="rounded px-2 py-0.5 font-mono text-xs font-bold"
+                  className="inline-block rounded px-2 py-0.5 font-mono text-xs font-bold"
                   style={{
                     backgroundColor: stateBadgeStyle(markov.current_state.hmm_forward).bg,
                     color: stateBadgeStyle(markov.current_state.hmm_forward).fg,
@@ -197,9 +197,11 @@ export default function HedgeFundQuantPanel({
                 >
                   {markov.current_state.hmm_forward}
                 </span>
-                <span className="font-mono text-[11px] tr-tabular" style={{ color: "var(--text-secondary)" }}>
-                  Bull:{markov.current_state.hmm_posteriors_pct.BULL}% · Side:{markov.current_state.hmm_posteriors_pct.SIDEWAYS}% · Bear:{markov.current_state.hmm_posteriors_pct.BEAR}%
-                </span>
+                <div className="flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px] tr-tabular" style={{ color: "var(--text-secondary)" }}>
+                  <span>Bull {markov.current_state.hmm_posteriors_pct.BULL}%</span>
+                  <span>Side {markov.current_state.hmm_posteriors_pct.SIDEWAYS}%</span>
+                  <span>Bear {markov.current_state.hmm_posteriors_pct.BEAR}%</span>
+                </div>
               </div>
             </div>
 
@@ -292,7 +294,7 @@ export default function HedgeFundQuantPanel({
                             key={row}
                             style={{
                               borderBottom: "1px solid var(--glass-border)",
-                              backgroundColor: isCurRow ? "rgba(56, 189, 248, 0.06)" : undefined,
+                              backgroundColor: isCurRow ? "var(--accent-soft)" : undefined,
                             }}
                           >
                             <td className="px-3 py-3 text-left font-bold">
@@ -553,7 +555,7 @@ export default function HedgeFundQuantPanel({
                 Almgren–Chriss Execution &amp; Market Impact ({pods.almgren_chriss_execution.market})
               </div>
               <div style={{ color: "var(--text-secondary)" }}>
-                Algo: <strong style={{ color: "var(--text-primary)" }}>{pods.almgren_chriss_execution.recommended_algo}</strong> ({pods.almgren_chriss_execution.recommended_slices} slices) · ADV Participation {pods.almgren_chriss_execution.adv_participation_pct}%
+                Algo: <strong style={{ color: "var(--text-primary)" }}>{pods.almgren_chriss_execution.recommended_algo}</strong> ({pods.almgren_chriss_execution.recommended_slices} {pods.almgren_chriss_execution.recommended_slices === 1 ? "slice" : "slices"}) · ADV Participation {pods.almgren_chriss_execution.adv_participation_pct}%
               </div>
             </div>
             <div className="flex flex-wrap gap-4 font-mono tr-tabular">

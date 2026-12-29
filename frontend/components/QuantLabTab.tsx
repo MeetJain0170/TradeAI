@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchMasterKnowledgeBase,
   fetchQuantTearsheet,
@@ -62,10 +62,14 @@ export default function QuantLabTab({
   const [alphaRes, setAlphaRes] = useState<QuantAlphaMineResponse | null>(null);
   const [alphaLoading, setAlphaLoading] = useState(false);
   const [alphaErr, setAlphaErr] = useState<string | null>(null);
+  const alphaAbortRef = useRef<AbortController | null>(null);
 
   const [baseCurrency, setBaseCurrency] = useState<string>(
     symbol.endsWith(".NS") || symbol.endsWith(".BO") ? "INR" : "USD",
   );
+  useEffect(() => {
+    setBaseCurrency(symbol.endsWith(".NS") || symbol.endsWith(".BO") ? "INR" : "USD");
+  }, [symbol]);
   const [viewExpectedRet, setViewExpectedRet] = useState<number>(18);
   const [viewConfidence, setViewConfidence] = useState<number>(72);
   const [optRes, setOptRes] = useState<QuantPortfolioOptimizeResponse | null>(null);
@@ -77,6 +81,8 @@ export default function QuantLabTab({
   const [statArbErr, setStatArbErr] = useState<string | null>(null);
 
   const [kbRes, setKbRes] = useState<MasterKnowledgeBaseResponse | null>(null);
+  const [kbLoading, setKbLoading] = useState(false);
+  const [kbErr, setKbErr] = useState<string | null>(null);
 
   const loadTearsheet = useCallback(async () => {
     setTearsheetLoading(true);
@@ -95,13 +101,24 @@ export default function QuantLabTab({
     void loadTearsheet();
   }, [loadTearsheet]);
 
-  useEffect(() => {
-    if (subTab === "knowledge" && !kbRes) {
-      void fetchMasterKnowledgeBase()
-        .then(setKbRes)
-        .catch(() => null);
+  const loadKnowledgeBase = useCallback(async () => {
+    setKbLoading(true);
+    setKbErr(null);
+    try {
+      const res = await fetchMasterKnowledgeBase();
+      setKbRes(res);
+    } catch (err) {
+      setKbErr(err instanceof Error ? err.message : "Failed to load Knowledge Base.");
+    } finally {
+      setKbLoading(false);
     }
-  }, [subTab, kbRes]);
+  }, []);
+
+  useEffect(() => {
+    if (subTab === "knowledge" && !kbRes && !kbLoading && !kbErr) {
+      void loadKnowledgeBase();
+    }
+  }, [subTab, kbRes, kbLoading, kbErr, loadKnowledgeBase]);
 
   const parseSymbols = () =>
     universeInput
@@ -110,21 +127,43 @@ export default function QuantLabTab({
       .filter(Boolean);
 
   const handleRunAlphaMine = async () => {
+    alphaAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    alphaAbortRef.current = ctrl;
+    const timeoutId = window.setTimeout(() => ctrl.abort(), 30_000);
     setAlphaLoading(true);
     setAlphaErr(null);
     try {
-      const res = await runQuantAlphaMining({
-        symbols: parseSymbols(),
-        period,
-        custom_expression: customAlphaExpr.trim() || undefined,
-        generations: 2,
-      });
-      setAlphaRes(res);
+      const res = await runQuantAlphaMining(
+        {
+          symbols: parseSymbols(),
+          period,
+          custom_expression: customAlphaExpr.trim() || undefined,
+          generations: 2,
+        },
+        ctrl.signal,
+      );
+      if (!ctrl.signal.aborted) setAlphaRes(res);
     } catch (err) {
-      setAlphaErr(err instanceof Error ? err.message : "Alpha mining failed.");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setAlphaErr(
+          "Alpha mining timed out after 30s (try a shorter horizon like 1Y or 2Y, or rebuild the API container to enable vectorized ts_decay_linear).",
+        );
+      } else {
+        setAlphaErr(err instanceof Error ? err.message : "Alpha mining failed.");
+      }
     } finally {
+      window.clearTimeout(timeoutId);
+      if (alphaAbortRef.current === ctrl) alphaAbortRef.current = null;
       setAlphaLoading(false);
     }
+  };
+
+  const handleCancelAlphaMine = () => {
+    alphaAbortRef.current?.abort();
+    alphaAbortRef.current = null;
+    setAlphaLoading(false);
+    setAlphaErr("Alpha mining cancelled.");
   };
 
   const handleRunPortfolioOpt = async () => {
@@ -177,7 +216,7 @@ export default function QuantLabTab({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-              INSTITUTIONAL QUANTITATIVE WORKSTATION · UNBOUNDED v4 ENGINE
+              INSTITUTIONAL QUANTITATIVE WORKSTATION
             </div>
             <h2 className="mt-1 text-lg font-bold tracking-tight">
               Quant Lab - {symbol}
@@ -292,7 +331,7 @@ export default function QuantLabTab({
                     {tearsheet.accounting_forensics.solvency_and_eva.eva_spread_pct}%
                   </div>
                   <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-                    Zone: {tearsheet.accounting_forensics.solvency_and_eva.solvency_zone} · ROIC{" "}
+                    Zone: {tearsheet.accounting_forensics.solvency_and_eva.solvency_zone.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())} · ROIC{" "}
                     {tearsheet.accounting_forensics.solvency_and_eva.roic_pct}%
                   </div>
                 </div>
@@ -326,7 +365,7 @@ export default function QuantLabTab({
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr style={{ color: "var(--text-muted)" }} className="border-b border-white/10">
+                        <tr style={{ color: "var(--text-muted)", borderColor: "var(--glass-border)" }} className="border-b">
                           <th className="py-2">Factor</th>
                           <th className="py-2">Beta (β)</th>
                           <th className="py-2">t-Stat</th>
@@ -364,15 +403,18 @@ export default function QuantLabTab({
                 </div>
 
                 <div className="tr-surface p-5 xl:col-span-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-sm font-bold">Square-Root Impact &amp; Almgren-Chriss</h3>
-                    <input
-                      type="number"
-                      value={notional}
-                      onChange={(e) => setNotional(Math.max(1000, Number(e.target.value) || 100000))}
-                      aria-label="Order notional"
-                      className="tr-input w-28 rounded px-2 py-1 font-mono text-xs"
-                    />
+                    <label className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      <span>Notional ({tearsheet.exchange_profile.currency})</span>
+                      <input
+                        type="number"
+                        value={notional}
+                        onChange={(e) => setNotional(Math.max(1000, Number(e.target.value) || 100000))}
+                        aria-label="Order notional"
+                        className="tr-input w-28 rounded px-2 py-1 font-mono text-xs"
+                      />
+                    </label>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
@@ -412,13 +454,19 @@ export default function QuantLabTab({
 
                   <div className="space-y-1.5">
                     <div className="tr-micro-label">Optimal Slice Trajectory ({tearsheet.exchange_profile.currency})</div>
-                    <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
-                      {tearsheet.execution_and_impact.execution_schedule.map((s) => (
-                        <div key={s.slice} className="tr-glass-tile px-2.5 py-1.5">
-                          S{s.slice}: {s.pct_of_order}% ({Number.isFinite(s.shares) && s.shares >= 0 && s.shares < 1e7 ? `${Math.round(s.shares).toLocaleString("en-IN")} sh` : "n/a"})
-                        </div>
-                      ))}
-                    </div>
+                    {tearsheet.execution_and_impact.execution_schedule.length > 0 ? (
+                      <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                        {tearsheet.execution_and_impact.execution_schedule.map((s) => (
+                          <div key={s.slice} className="tr-glass-tile px-2.5 py-1.5">
+                            S{s.slice}: {s.pct_of_order}% ({Number.isFinite(s.shares) && s.shares >= 0 && s.shares < 1e7 ? `${Math.round(s.shares).toLocaleString("en-IN")} sh` : "n/a"})
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                        Slice schedule unavailable for this price/horizon snapshot. Try 2Y or click Refresh Quant.
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -449,17 +497,33 @@ export default function QuantLabTab({
                   onChange={(e) => setCustomAlphaExpr(e.target.value)}
                   className="tr-input w-full rounded-lg px-3 py-2 font-mono text-xs"
                 />
-                <button
-                  type="button"
-                  onClick={() => void handleRunAlphaMine()}
-                  disabled={alphaLoading}
-                  className="tr-btn-primary shrink-0 px-4 py-2 text-xs font-semibold"
-                >
-                  {alphaLoading ? "Evolving…" : "Mine Alphas"}
-                </button>
+                {alphaLoading ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelAlphaMine}
+                    className="tr-btn-secondary shrink-0 px-4 py-2 text-xs font-semibold"
+                    style={{ color: "var(--negative-ink)", borderColor: "var(--bearish)" }}
+                  >
+                    Cancel (Evolving…)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleRunAlphaMine()}
+                    className="tr-btn-primary shrink-0 px-4 py-2 text-xs font-semibold"
+                  >
+                    Mine Alphas
+                  </button>
+                )}
               </div>
             </div>
           </div>
+
+          {!alphaRes && !alphaLoading && !alphaErr && (
+            <div className="tr-glass-tile p-4 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Click <strong>Mine Alphas</strong> to score WorldQuant Alpha101 &amp; Qlib Alpha158 signals plus evolve your custom formula over the basket above (recommended horizon: <strong>1Y or 2Y</strong> for fastest runs; auto-times out at 30s).
+            </div>
+          )}
 
           {alphaErr && <p className="text-xs" style={{ color: "var(--negative-ink)" }}>{alphaErr}</p>}
 
@@ -482,7 +546,7 @@ export default function QuantLabTab({
                       <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
                         {a.hypothesis}
                       </div>
-                      <code className="block rounded bg-black/20 px-2 py-1 font-mono text-[11px]">
+                      <code className="block rounded border px-2 py-1 font-mono text-[11px]" style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--glass-border)" }}>
                         {a.expression}
                       </code>
                     </div>
@@ -495,7 +559,7 @@ export default function QuantLabTab({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs font-mono">
                     <thead>
-                      <tr style={{ color: "var(--text-muted)" }} className="border-b border-white/10">
+                      <tr style={{ color: "var(--text-muted)", borderColor: "var(--glass-border)" }} className="border-b">
                         <th className="py-1.5">Factor</th>
                         <th className="py-1.5">Rank-IC</th>
                         <th className="py-1.5">IC-IR</th>
@@ -507,7 +571,7 @@ export default function QuantLabTab({
                       {alphaRes.worldquant_qlib_leaderboard.map((row) => (
                         <tr key={row.alpha} className="border-b" style={{ borderColor: "var(--glass-border)" }}>
                           <td className="py-1.5 font-semibold">{row.alpha}</td>
-                          <td className="py-1.5 tr-tabular">{row.rank_ic}</td>
+                          <td className="py-1.5 font-semibold tr-tabular" style={{ color: row.rank_ic >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}>{row.rank_ic}</td>
                           <td className="py-1.5 tr-tabular">{row.ic_ir}</td>
                           <td className="py-1.5 tr-tabular">{row.t_stat}</td>
                           <td className="py-1.5 tr-tabular">{row.grinold_expected_ir}</td>
@@ -535,20 +599,28 @@ export default function QuantLabTab({
               />
             </div>
             <div>
-              <label className="tr-micro-label">AI View on {symbol} (Ann. % / Conf %)</label>
-              <div className="mt-1 flex gap-1.5">
-                <input
-                  type="number"
-                  value={viewExpectedRet}
-                  onChange={(e) => setViewExpectedRet(Number(e.target.value))}
-                  className="tr-input w-1/2 rounded-lg px-2 py-2 font-mono text-xs"
-                />
-                <input
-                  type="number"
-                  value={viewConfidence}
-                  onChange={(e) => setViewConfidence(Number(e.target.value))}
-                  className="tr-input w-1/2 rounded-lg px-2 py-2 font-mono text-xs"
-                />
+              <label className="tr-micro-label">AI View on {symbol}</label>
+              <div className="mt-1 grid grid-cols-2 gap-1.5">
+                <label className="space-y-0.5">
+                  <span className="block text-[10px]" style={{ color: "var(--text-muted)" }}>Exp. Ann. %</span>
+                  <input
+                    type="number"
+                    value={viewExpectedRet}
+                    onChange={(e) => setViewExpectedRet(Number(e.target.value))}
+                    aria-label="Expected annual return percent"
+                    className="tr-input w-full rounded-lg px-2 py-1.5 font-mono text-xs"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="block text-[10px]" style={{ color: "var(--text-muted)" }}>Confidence %</span>
+                  <input
+                    type="number"
+                    value={viewConfidence}
+                    onChange={(e) => setViewConfidence(Number(e.target.value))}
+                    aria-label="View confidence percent"
+                    className="tr-input w-full rounded-lg px-2 py-1.5 font-mono text-xs"
+                  />
+                </label>
               </div>
             </div>
             <div className="flex items-end gap-2">
@@ -598,9 +670,11 @@ export default function QuantLabTab({
                 </div>
                 <div className="tr-glass-tile p-3">
                   <div className="tr-micro-label">EVT GPD 99% Tail ES</div>
-                  <div className="mt-1 font-mono text-base font-bold" style={{ color: "var(--caution-ink)" }}>
-                    -{optRes.cvar_and_evt_tail.evt_daily_es_99_pct}% daily · ¼-Kelly{" "}
-                    {(optRes.cvar_and_evt_tail.recommended_quarter_kelly_exposure * 100).toFixed(0)}%
+                  <div className="mt-1 font-mono text-sm font-bold" style={{ color: "var(--caution-ink)" }}>
+                    -{optRes.cvar_and_evt_tail.evt_daily_es_99_pct}% daily
+                  </div>
+                  <div className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    0.25x Kelly: {(optRes.cvar_and_evt_tail.recommended_quarter_kelly_exposure * 100).toFixed(0)}%
                   </div>
                 </div>
                 <div className="tr-glass-tile p-3">
@@ -615,7 +689,7 @@ export default function QuantLabTab({
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono">
                   <thead>
-                    <tr style={{ color: "var(--text-muted)" }} className="border-b border-white/10">
+                    <tr style={{ color: "var(--text-muted)", borderColor: "var(--glass-border)" }} className="border-b">
                       <th className="py-2">Asset</th>
                       <th className="py-2">Ccy</th>
                       <th className="py-2">Eq Prior %</th>
@@ -696,7 +770,7 @@ export default function QuantLabTab({
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono">
                   <thead>
-                    <tr style={{ color: "var(--text-muted)" }} className="border-b border-white/10">
+                    <tr style={{ color: "var(--text-muted)", borderColor: "var(--glass-border)" }} className="border-b">
                       <th className="py-2">Pair</th>
                       <th className="py-2">ADF t-Stat</th>
                       <th className="py-2">Cointegrated</th>
@@ -711,11 +785,33 @@ export default function QuantLabTab({
                       <tr key={p.pair} className="border-b" style={{ borderColor: "var(--glass-border)" }}>
                         <td className="py-2 font-bold">{p.pair}</td>
                         <td className="py-2 tr-tabular">{p.adf_t_stat}</td>
-                        <td className="py-2">{p.cointegrated ? "YES (5%)" : "NO"}</td>
+                        <td className="py-2">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{
+                              backgroundColor: p.cointegrated ? "var(--positive-soft)" : "var(--glass-tile)",
+                              color: p.cointegrated ? "var(--positive-ink)" : "var(--text-muted)",
+                            }}
+                          >
+                            {p.cointegrated ? "YES (5%)" : "NO"}
+                          </span>
+                        </td>
                         <td className="py-2 tr-tabular">{p.kalman_hedge_beta}</td>
                         <td className="py-2 tr-tabular">{p.kalman_z_score}</td>
                         <td className="py-2 tr-tabular">{p.half_life_days}d</td>
-                        <td className="py-2 font-bold">{p.ou_signal}</td>
+                        <td className="py-2">
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                            style={{
+                              backgroundColor:
+                                p.ou_signal === "NEUTRAL" ? "var(--glass-tile)" : "var(--accent-soft)",
+                              color:
+                                p.ou_signal === "NEUTRAL" ? "var(--text-muted)" : "var(--accent-primary)",
+                            }}
+                          >
+                            {p.ou_signal.replace(/_/g, " ")}
+                          </span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -744,6 +840,21 @@ export default function QuantLabTab({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {kbLoading && (
+            <div className="tr-surface p-6 text-xs animate-pulse" style={{ color: "var(--text-muted)" }}>
+              Loading authoritative knowledge base and security master index…
+            </div>
+          )}
+
+          {kbErr && (
+            <div className="tr-surface flex items-center justify-between gap-3 p-4 text-xs" style={{ color: "var(--negative-ink)" }}>
+              <span>{kbErr}</span>
+              <button type="button" onClick={() => void loadKnowledgeBase()} className="tr-btn-secondary px-3 py-1 text-xs">
+                Retry
+              </button>
             </div>
           )}
 

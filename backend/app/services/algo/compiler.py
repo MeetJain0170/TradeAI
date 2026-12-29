@@ -172,17 +172,35 @@ def compile_prompt_to_ast(
             ConditionBlock(id="c2", indicator="RSI_14", operator="<", value=55.0),
         ]
 
-    # 5. Extract exits & risk
-    sl_m = re.search(r"(?:stop[\s-]*loss|stop|sl)\s*(?:at|of|is)?\s*(\d+(?:\.\d+)?)\s*%", low)
-    tp_m = re.search(r"(?:take[\s-]*profit|target|profit|tp)\s*(?:at|of|is)?\s*(\d+(?:\.\d+)?)\s*%", low)
-    tr_m = re.search(r"trail(?:ing)?(?:\s*stop)?\s*(?:at|of|is)?\s*(\d+(?:\.\d+)?)\s*%", low)
-    dl_m = re.search(r"daily\s*(?:max\s*)?loss\s*(?:limit|cap|at|of)?\s*(\d+(?:\.\d+)?)\s*%", low)
+    # 5. Extract exits & risk (support both "stop loss 3%" and "3% stop loss")
+    sl_m = re.search(
+        r"(?:stop[\s-]*loss|stop|sl)\s*(?:at|of|is)?\s*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*(?:stop[\s-]*loss|stop|sl)\b",
+        low,
+    )
+    tp_m = re.search(
+        r"(?:take[\s-]*profit|target|profit|tp)\s*(?:at|of|is)?\s*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*(?:take[\s-]*profit|target|profit|tp)\b",
+        low,
+    )
+    tr_m = re.search(
+        r"trail(?:ing)?(?:\s*stop)?\s*(?:at|of|is)?\s*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*trail(?:ing)?(?:\s*stop)?\b",
+        low,
+    )
+    dl_m = re.search(
+        r"daily\s*(?:max\s*)?loss\s*(?:limit|cap|at|of)?\s*(\d+(?:\.\d+)?)\s*%|(\d+(?:\.\d+)?)\s*%\s*daily\s*(?:max\s*)?loss\b",
+        low,
+    )
     hold_m = re.search(r"hold\s*(?:for\s*)?(\d{1,3})\s*(?:day|days|bar|bars)", low)
 
-    stop_loss_pct = float(sl_m.group(1)) if sl_m else (1.5 if interval in ("1m", "5m", "15m") else 3.5)
-    take_profit_pct = float(tp_m.group(1)) if tp_m else round(stop_loss_pct * 2.2, 1)
-    trailing_stop_pct = float(tr_m.group(1)) if tr_m else round(max(1.0, stop_loss_pct * 0.7), 1)
-    daily_max_loss_pct = float(dl_m.group(1)) if dl_m else 3.0
+    def _pick_num(m: re.Match[str] | None) -> float | None:
+        if not m:
+            return None
+        val = m.group(1) or m.group(2)
+        return float(val) if val is not None else None
+
+    stop_loss_pct = _pick_num(sl_m) or (1.5 if interval in ("1m", "5m", "15m") else 3.5)
+    take_profit_pct = _pick_num(tp_m) or round(stop_loss_pct * 2.2, 1)
+    trailing_stop_pct = _pick_num(tr_m) or round(max(1.0, stop_loss_pct * 0.7), 1)
+    daily_max_loss_pct = _pick_num(dl_m) or 3.0
     max_hold_bars = int(hold_m.group(1)) if hold_m else (20 if interval in ("1m", "5m", "15m") else 35)
 
     # 6. Extract execution algorithm & slices

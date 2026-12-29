@@ -191,6 +191,8 @@ export default function AlgoDeskTab({
   const [editingBot, setEditingBot] = useState<AlgoBotItem | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [confirmKillFleet, setConfirmKillFleet] = useState(false);
+  const [confirmDeleteBotId, setConfirmDeleteBotId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{
     name: string;
     allocated_budget: number;
@@ -544,18 +546,41 @@ export default function AlgoDeskTab({
             >
               {ticking ? "Running…" : "Replay Bar Tick"}
             </button>
-            <button
-              type="button"
-              onClick={() => void handleEmergencyStop()}
-              className="tr-press rounded-xl border px-3 py-2 text-xs font-semibold"
-              style={{
-                borderColor: "var(--bearish)",
-                backgroundColor: "var(--negative-soft)",
-                color: "var(--negative-ink)",
-              }}
-            >
-              Kill-Switch
-            </button>
+            {!confirmKillFleet ? (
+              <button
+                type="button"
+                onClick={() => setConfirmKillFleet(true)}
+                className="tr-press rounded-xl border px-3 py-2 text-xs font-semibold"
+                style={{
+                  borderColor: "var(--bearish)",
+                  backgroundColor: "var(--negative-soft)",
+                  color: "var(--negative-ink)",
+                }}
+              >
+                Kill-Switch
+              </button>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmKillFleet(false);
+                    void handleEmergencyStop();
+                  }}
+                  className="tr-press rounded-xl px-3 py-2 text-xs font-bold text-white"
+                  style={{ backgroundColor: "var(--bearish)" }}
+                >
+                  Confirm Stop All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmKillFleet(false)}
+                  className="tr-btn-secondary px-2.5 py-2 text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1163,7 +1188,9 @@ export default function AlgoDeskTab({
 
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <label className="space-y-1">
-                <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>Bot Wallet Budget</span>
+                <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                  Bot Wallet Budget ({ast.universe.market === "US" ? "$" : "₹"})
+                </span>
                 <input
                   type="number"
                   step={25000}
@@ -1435,9 +1462,37 @@ export default function AlgoDeskTab({
                           Resume
                         </button>
                       )}
-                      <button type="button" onClick={() => void handleDeleteBot(bot)} className="tr-btn-secondary px-2.5 py-1 text-xs" style={{ color: "var(--negative-ink)" }}>
-                        Delete
-                      </button>
+                      {confirmDeleteBotId === bot.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteBotId(null);
+                              void handleDeleteBot(bot);
+                            }}
+                            className="rounded-lg px-2.5 py-1 text-xs font-bold text-white"
+                            style={{ backgroundColor: "var(--bearish)" }}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteBotId(null)}
+                            className="tr-btn-secondary px-2 py-1 text-xs"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteBotId(bot.id)}
+                          className="tr-btn-secondary px-2.5 py-1 text-xs"
+                          style={{ color: "var(--negative-ink)" }}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

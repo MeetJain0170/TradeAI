@@ -70,9 +70,13 @@ def ts_corr(x: pd.DataFrame, y: pd.DataFrame, window: int = 10) -> pd.DataFrame:
 
 def ts_decay_linear(df: pd.DataFrame, window: int = 10) -> pd.DataFrame:
     w = max(2, int(window))
-    weights = np.arange(1, w + 1, dtype=float)
+    # Pure vectorized weighted shifted sum (~100x faster than rolling().apply(lambda...))
+    weights = np.arange(w, 0, -1, dtype=float)
     weights /= weights.sum()
-    return df.rolling(w, min_periods=w).apply(lambda arr: float(np.dot(arr, weights)), raw=True).bfill().fillna(0.0)
+    acc = df * weights[0]
+    for lag in range(1, w):
+        acc = acc + df.shift(lag) * weights[lag]
+    return acc.bfill().fillna(0.0)
 
 
 # --------------------------------------------------------------------------- #

@@ -79,6 +79,8 @@ export default function ModelLabTab() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmPromote, setConfirmPromote] = useState(false);
+  const [ledgerFilter, setLedgerFilter] = useState<"ALL" | "PENDING" | "GRADED">("ALL");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -146,6 +148,23 @@ export default function ModelLabTab() {
   const chall = data?.registry.challenger;
   const ledger = data?.ledger;
   const drift = ledger?.drift;
+  const challBeatsChamp = Boolean(
+    champ &&
+      chall &&
+      chall.alpha_ranker.oos_rank_ic >= champ.alpha_ranker.oos_rank_ic &&
+      (chall.meta_labeler.oos_brier_calibrated ?? 1) <= (champ.meta_labeler.oos_brier_calibrated ?? 1),
+  );
+  const filteredPredictions = (ledger?.recent_predictions ?? []).filter((row) =>
+    ledgerFilter === "ALL"
+      ? true
+      : ledgerFilter === "PENDING"
+        ? row.actual_outcome === "PENDING"
+        : row.actual_outcome !== "PENDING",
+  );
+  const maxFeatImp = Math.max(
+    1,
+    ...(champ?.alpha_ranker.feature_importance.slice(0, 8).map((f) => f.importance_pct) ?? [1]),
+  );
 
   return (
     <div className="space-y-5">
@@ -165,6 +184,7 @@ export default function ModelLabTab() {
               type="button"
               onClick={() => void handleGrade()}
               disabled={busyAction !== null}
+              title="Checks matured AI predictions against actual OHLCV Triple-Barrier outcomes"
               className="tr-btn-secondary px-3 py-1.5 text-xs"
             >
               {busyAction === "grade" ? "Grading…" : "Grade Matured Outcomes"}
@@ -173,20 +193,51 @@ export default function ModelLabTab() {
               type="button"
               onClick={() => void handleRetrain("challenger")}
               disabled={busyAction !== null}
+              title="Trains a shadow Challenger model without replacing the live Champion"
               className="tr-btn-primary px-3.5 py-1.5 text-xs"
             >
               {busyAction === "retrain_challenger" ? "Training Challenger…" : "Train Challenger"}
             </button>
-            {chall && (
+            {chall && !confirmPromote && (
               <button
                 type="button"
-                onClick={() => void handlePromote(chall.version)}
+                onClick={() => setConfirmPromote(true)}
                 disabled={busyAction !== null}
-                className="tr-btn-secondary px-3 py-1.5 text-xs"
-                style={{ borderColor: "var(--positive)", color: "var(--positive-ink)" }}
+                title={
+                  challBeatsChamp
+                    ? "Challenger outperforms Champion on OOS Rank IC and Brier"
+                    : "Warning: Challenger trails Champion on OOS metrics. Click to review before promoting."
+                }
+                className="tr-btn-secondary px-3 py-1.5 text-xs font-semibold"
+                style={{
+                  borderColor: challBeatsChamp ? "var(--positive)" : "var(--caution)",
+                  color: challBeatsChamp ? "var(--positive-ink)" : "var(--caution-ink)",
+                }}
               >
-                {busyAction === "promote" ? "Promoting…" : `Promote ${chall.version}`}
+                {challBeatsChamp ? `Promote ${chall.version}` : `Review Promote (${chall.version})`}
               </button>
+            )}
+            {chall && confirmPromote && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1" style={{ borderColor: challBeatsChamp ? "var(--positive)" : "var(--caution)", backgroundColor: challBeatsChamp ? "var(--positive-soft)" : "var(--caution-soft)" }}>
+                <span className="text-[11px] font-semibold" style={{ color: challBeatsChamp ? "var(--positive-ink)" : "var(--caution-ink)" }}>
+                  {challBeatsChamp ? "Beats Champion" : "Trails Champion on Rank IC!"}
+                </span>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    setConfirmPromote(false);
+                    void handlePromote(chall.version);
+                  }}
+                  className="rounded px-2 py-0.5 text-[11px] font-bold text-white"
+                  style={{ backgroundColor: challBeatsChamp ? "var(--positive)" : "var(--caution)" }}
+                >
+                  Confirm
+                </button>
+                <button type="button" onClick={() => setConfirmPromote(false)} className="tr-btn-secondary px-2 py-0.5 text-[11px]">
+                  Cancel
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -347,7 +398,7 @@ export default function ModelLabTab() {
                     <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--glass-bg)" }}>
                       <div
                         className="h-full rounded-full"
-                        style={{ width: `${Math.min(100, f.importance_pct * 4)}%`, backgroundColor: "var(--accent-primary)" }}
+                        style={{ width: `${Math.min(100, (f.importance_pct / maxFeatImp) * 100)}%`, backgroundColor: "var(--accent-primary)" }}
                       />
                     </div>
                   </div>
@@ -366,31 +417,33 @@ export default function ModelLabTab() {
                   </span>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-left text-[11.5px]">
                     <thead>
                       <tr style={{ color: "var(--text-muted)" }}>
-                        <th className="py-1 font-medium">Alpha Family</th>
-                        <th className="py-1 font-medium">Val IC</th>
-                        <th className="py-1 font-medium">OOS IC</th>
-                        <th className="py-1 font-medium">IC-IR</th>
-                        <th className="py-1 font-medium">20d Spread</th>
+                        <th className="py-1.5 pr-3 font-medium">Alpha Family</th>
+                        <th className="py-1.5 px-2 text-right font-medium whitespace-nowrap">Val IC</th>
+                        <th className="py-1.5 px-2 text-right font-medium whitespace-nowrap">OOS IC</th>
+                        <th className="py-1.5 px-2 text-right font-medium whitespace-nowrap">IC-IR</th>
+                        <th className="py-1.5 pl-2 text-right font-medium whitespace-nowrap">20d Spread</th>
                       </tr>
                     </thead>
                     <tbody>
                       {champ.model_benchmark.alpha_models.map((row) => (
                         <tr
                           key={row.family}
-                          className="border-t font-mono"
+                          className="border-t font-mono tr-tabular"
                           style={{
                             borderColor: "var(--border-subtle)",
                             color: row.family === champ.alpha_ranker.family ? "var(--positive-ink)" : "var(--text-primary)",
                           }}
                         >
-                          <td className="py-1 font-sans font-medium">{row.family}</td>
-                          <td className="py-1">{row.val_rank_ic.toFixed(4)}</td>
-                          <td className="py-1 font-semibold">{row.oos_rank_ic.toFixed(4)}</td>
-                          <td className="py-1">{row.oos_ic_ir.toFixed(3)}</td>
-                          <td className="py-1">{row.oos_decile_spread_pct >= 0 ? "+" : ""}{row.oos_decile_spread_pct}%</td>
+                          <td className="max-w-[165px] truncate py-1.5 pr-3 font-sans font-medium" title={row.family}>
+                            {row.family.replace("HistGradientBoosting", "HGB").replace("Ensemble(", "Ens(")}
+                          </td>
+                          <td className="py-1.5 px-2 text-right">{row.val_rank_ic.toFixed(4)}</td>
+                          <td className="py-1.5 px-2 text-right font-semibold">{row.oos_rank_ic.toFixed(4)}</td>
+                          <td className="py-1.5 px-2 text-right">{row.oos_ic_ir.toFixed(3)}</td>
+                          <td className="py-1.5 pl-2 text-right">{row.oos_decile_spread_pct >= 0 ? "+" : ""}{row.oos_decile_spread_pct}%</td>
                         </tr>
                       ))}
                     </tbody>
@@ -468,15 +521,15 @@ export default function ModelLabTab() {
             {[
               { title: "Book A · Quant-ML Only", desc: "Alpha Rank >= 55", stats: ledger.shadow_arena.book_a_ml_only },
               { title: "Book B · Quant + R:R Gate", desc: "Alpha >= 50 & R:R >= 1.5", stats: ledger.shadow_arena.book_b_rules_rr },
-              { title: "Book C · Full 8-Agent Committee", desc: "Approved BUY after RiskEngine Veto", stats: ledger.shadow_arena.book_c_full_committee },
+              { title: "Book C · Full 9-Agent Committee", desc: "Approved BUY after RiskEngine Veto", stats: ledger.shadow_arena.book_c_full_committee },
             ].map((b) => (
               <div key={b.title} className="tr-glass-tile p-4 space-y-1.5">
                 <div className="text-xs font-semibold">{b.title}</div>
                 <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>{b.desc}</div>
-                <div className="mt-2 flex items-baseline justify-between font-mono text-xs">
-                  <span>Signals: <strong>{b.stats.signals_count}</strong> ({b.stats.graded_count} graded)</span>
-                  <span style={{ color: "var(--positive-ink)" }}>
-                    Win: {b.stats.win_rate_pct != null ? `${b.stats.win_rate_pct}%` : "-"} · Avg: {b.stats.avg_return_pct != null ? `${b.stats.avg_return_pct >= 0 ? "+" : ""}${b.stats.avg_return_pct}%` : "-"}
+                <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 font-mono text-xs tr-tabular">
+                  <span className="whitespace-nowrap">Signals: <strong>{b.stats.signals_count}</strong> ({b.stats.graded_count} graded)</span>
+                  <span className="whitespace-nowrap" style={{ color: "var(--positive-ink)" }}>
+                    Win: {b.stats.win_rate_pct != null ? `${b.stats.win_rate_pct}%` : "N/A"} · Avg: {b.stats.avg_return_pct != null ? `${b.stats.avg_return_pct >= 0 ? "+" : ""}${b.stats.avg_return_pct}%` : "N/A"}
                   </span>
                 </div>
               </div>
@@ -494,14 +547,34 @@ export default function ModelLabTab() {
               Every AI analysis logs its Champion &amp; Challenger probability, entry/SL/target levels, and gets graded automatically against realized Triple-Barrier OHLCV outcomes.
             </p>
           </div>
-          {ledger?.live_hit_rate_pct != null && (
-            <span
-              className="rounded-lg px-3 py-1 font-mono text-xs font-bold"
-              style={{ backgroundColor: "var(--positive-soft)", color: "var(--positive-ink)" }}
-            >
-              Live Hit Rate: {ledger.live_hit_rate_pct}% · Brier: {ledger.live_brier_score ?? "-"}
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {ledger && ledger.recent_predictions.length > 0 && (
+              <div className="inline-flex rounded-lg border p-0.5 text-[11px]" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--glass-tile)" }}>
+                {(["ALL", "PENDING", "GRADED"] as const).map((fl) => (
+                  <button
+                    key={fl}
+                    type="button"
+                    onClick={() => setLedgerFilter(fl)}
+                    className="rounded px-2 py-0.5 font-semibold"
+                    style={{
+                      backgroundColor: ledgerFilter === fl ? "var(--accent-soft)" : "transparent",
+                      color: ledgerFilter === fl ? "var(--accent-primary)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {fl}
+                  </button>
+                ))}
+              </div>
+            )}
+            {ledger?.live_hit_rate_pct != null && (
+              <span
+                className="rounded-lg px-3 py-1 font-mono text-xs font-bold"
+                style={{ backgroundColor: "var(--positive-soft)", color: "var(--positive-ink)" }}
+              >
+                Live Hit Rate: {ledger.live_hit_rate_pct}% · Brier: {ledger.live_brier_score ?? "-"}
+              </span>
+            )}
+          </div>
         </div>
 
         {!ledger || ledger.recent_predictions.length === 0 ? (
@@ -526,8 +599,8 @@ export default function ModelLabTab() {
                 </tr>
               </thead>
               <tbody>
-                {ledger.recent_predictions.map((row) => (
-                  <tr key={row.id} style={{ borderBottom: "1px solid var(--glass-border)" }} className="hover:bg-white/[0.03]">
+                {filteredPredictions.map((row) => (
+                  <tr key={row.id} style={{ borderBottom: "1px solid var(--glass-border)" }} className="transition-colors hover:opacity-90">
                     <td className="px-3 py-2 font-mono font-bold">{row.symbol}</td>
                     <td className="px-3 py-2 font-mono">{row.predicted_action}</td>
                     <td className="px-3 py-2 font-mono">
@@ -538,7 +611,7 @@ export default function ModelLabTab() {
                     </td>
                     <td className="px-3 py-2 font-mono">{row.alpha_score != null ? row.alpha_score.toFixed(1) : "-"}</td>
                     <td className="px-3 py-2 font-mono text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      {row.entry_price.toFixed(2)} / {row.stop_loss?.toFixed(2) ?? "-"} / {row.target_1?.toFixed(2) ?? "-"}
+                      {typeof row.entry_price === "number" ? row.entry_price.toFixed(2) : "-"} / {row.stop_loss != null ? row.stop_loss.toFixed(2) : "-"} / {row.target_1 != null ? row.target_1.toFixed(2) : "-"}
                     </td>
                     <td className="px-3 py-2 font-mono">
                       <span

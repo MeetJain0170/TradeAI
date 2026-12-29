@@ -2898,15 +2898,19 @@ export async function fetchQuantTearsheet(
   );
 }
 
-export async function runQuantAlphaMining(payload: {
-  symbols: string[];
-  period?: string;
-  custom_expression?: string;
-  generations?: number;
-}): Promise<QuantAlphaMineResponse> {
+export async function runQuantAlphaMining(
+  payload: {
+    symbols: string[];
+    period?: string;
+    custom_expression?: string;
+    generations?: number;
+  },
+  signal?: AbortSignal,
+): Promise<QuantAlphaMineResponse> {
   return apiFetch<QuantAlphaMineResponse>("/api/v1/quant/alpha-mine", {
     method: "POST",
     body: JSON.stringify(payload),
+    signal,
   });
 }
 
