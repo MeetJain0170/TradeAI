@@ -78,7 +78,7 @@ const FRAGMENT_SHADER = `
     float core = smoothstep(0.5, 0.08, d);
     float halo = pow(core, 1.75);
     vec3 col = mix(u_colorBase, u_colorAccent, v_accent * 0.85);
-    float alpha = halo * v_alpha * (u_isLight > 0.5 ? 0.62 : 1.0);
+    float alpha = halo * v_alpha * (u_isLight > 0.5 ? 0.88 : 1.0);
 
     gl_FragColor = vec4(col, alpha);
   }
@@ -129,7 +129,7 @@ const LINE_FRAGMENT_SHADER = `
   uniform float u_isLight;
   varying float v_alpha;
   void main() {
-    gl_FragColor = vec4(u_colorAccent, v_alpha * (u_isLight > 0.5 ? 0.65 : 1.0));
+    gl_FragColor = vec4(u_colorAccent, v_alpha * (u_isLight > 0.5 ? 1.15 : 1.0));
   }
 `;
 
@@ -377,8 +377,8 @@ export default function WebGLMarketField({
       mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * 0.045;
       mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * 0.045;
 
-      const baseRgb: [number, number, number] = isLight ? [0.42, 0.40, 0.36] : [0.64, 0.62, 0.58];
-      const accentRgb: [number, number, number] = isLight ? [0.604, 0.420, 0.086] : [0.831, 0.686, 0.216];
+      const baseRgb: [number, number, number] = isLight ? [0.22, 0.27, 0.35] : [0.64, 0.62, 0.58];
+      const accentRgb: [number, number, number] = isLight ? [0.72, 0.52, 0.12] : [0.831, 0.686, 0.216];
       const varNum = variant === "hero" ? 1.0 : 0.0;
 
       gl.clearColor(0, 0, 0, 0);

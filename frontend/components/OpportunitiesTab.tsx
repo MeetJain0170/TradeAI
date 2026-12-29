@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchMarketRegime,
   fetchOpportunities,
@@ -18,6 +18,66 @@ const _CLIENT_SCAN_CACHE = new Map<"ALL" | "IN" | "US", OpportunityItem[]>();
 const _CLIENT_SCAN_META = new Map<"ALL" | "IN" | "US", { elapsedMs?: number; source?: string }>();
 let _CLIENT_REGIME_CACHE: MarketRegimeResponse | null = null;
 
+// Friendly search aliases so investors searching common terms ("pharma", "banks", "it", "auto", "defense", "fmcg")
+// always find matching TradingView / GICS / NIFTY sectors immediately.
+const SECTOR_ALIASES: Record<string, string[]> = {
+  "health technology": ["pharma", "pharmaceuticals", "healthcare", "biotech", "medtech", "drugs", "hospitals"],
+  "health services": ["healthcare", "hospitals", "diagnostics", "pharma", "medical"],
+  "healthcare": ["pharma", "pharmaceuticals", "biotech", "hospitals", "medical"],
+  "finance": ["bank", "banking", "banks", "nbfc", "insurance", "financial", "fintech", "brokerage"],
+  "financial services": ["bank", "banking", "banks", "nbfc", "insurance", "finance", "fintech"],
+  "electronic technology": ["tech", "it", "semiconductors", "chips", "hardware", "defense", "aerospace", "electronics"],
+  "technology services": ["tech", "it", "software", "saas", "cloud", "ai", "internet", "cybersecurity"],
+  "information technology": ["it", "tech", "software", "saas", "cloud", "ai"],
+  "producer manufacturing": ["industrials", "manufacturing", "defense", "capital goods", "engineering", "auto", "machinery"],
+  "process industries": ["chemicals", "metals", "steel", "cement", "paper", "agri", "materials"],
+  "non-energy minerals": ["metals", "mining", "steel", "aluminium", "copper", "gold", "materials"],
+  "energy minerals": ["oil", "gas", "energy", "petroleum", "coal", "refining"],
+  "utilities": ["power", "electricity", "renewable", "solar", "gas", "water", "energy"],
+  "consumer non-durables": ["fmcg", "food", "beverages", "tobacco", "personal care", "consumer"],
+  "consumer durables": ["auto", "automobiles", "ev", "appliances", "home", "furniture", "consumer"],
+  "consumer services": ["hotels", "travel", "media", "hospitality", "restaurants", "entertainment"],
+  "retail trade": ["retail", "ecommerce", "stores", "apparel", "consumer"],
+  "communications": ["telecom", "telecommunications", "5g", "wireless", "media"],
+  "transportation": ["logistics", "airlines", "shipping", "railways", "ports", "freight"],
+  "commercial services": ["b2b", "consulting", "staffing", "services", "advertising"],
+  "industrial services": ["infrastructure", "infra", "epc", "construction", "oilfield", "engineering"],
+  "distribution services": ["wholesale", "supply chain", "logistics", "distributors"],
+  "real estate": ["reit", "realty", "housing", "property", "construction"],
+};
+
+function sectorMatchesQuery(sectorName: string, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  const low = sectorName.toLowerCase();
+  if (low.includes(q)) return true;
+  const aliases = SECTOR_ALIASES[low];
+  if (aliases && aliases.some((a) => a.includes(q) || q.includes(a))) return true;
+  return false;
+}
+
+function normalizeTickerSet(symbols: string[]): Set<string> {
+  const set = new Set<string>();
+  for (const raw of symbols) {
+    const up = raw.trim().toUpperCase();
+    if (!up) continue;
+    set.add(up);
+    if (up.endsWith(".NS") || up.endsWith(".BO")) {
+      set.add(up.slice(0, -3));
+    }
+  }
+  return set;
+}
+
+function matchesWatchlist(symbol: string, normalizedSet: Set<string>): boolean {
+  const up = symbol.trim().toUpperCase();
+  if (normalizedSet.has(up)) return true;
+  if ((up.endsWith(".NS") || up.endsWith(".BO")) && normalizedSet.has(up.slice(0, -3))) {
+    return true;
+  }
+  return false;
+}
+
 export default function OpportunitiesTab({
   uiMode = "consumer",
   watchlists = [],
@@ -32,10 +92,38 @@ export default function OpportunitiesTab({
   const [market, setMarket] = useState<"ALL" | "IN" | "US">("ALL");
   const [qualityFilter, setQualityFilter] = useState<"TOP" | "ALL">("TOP");
   const [sectorFilter, setSectorFilter] = useState<string>("ALL");
+  const [sectorMenuOpen, setSectorMenuOpen] = useState(false);
+  const [sectorSearch, setSectorSearch] = useState("");
   const [watchlistFilter, setWatchlistFilter] = useState<string>("ALL");
+  const [wlMenuOpen, setWlMenuOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 20;
+  const sectorMenuRef = useRef<HTMLDivElement | null>(null);
+  const wlMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (sectorMenuRef.current && !sectorMenuRef.current.contains(e.target as Node)) {
+        setSectorMenuOpen(false);
+      }
+      if (wlMenuRef.current && !wlMenuRef.current.contains(e.target as Node)) {
+        setWlMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSectorMenuOpen(false);
+        setWlMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const [regime, setRegime] = useState<MarketRegimeResponse | null>(() => _CLIENT_REGIME_CACHE);
   const [items, setItems] = useState<OpportunityItem[]>(() => _CLIENT_SCAN_CACHE.get("ALL") ?? []);
@@ -43,6 +131,7 @@ export default function OpportunitiesTab({
     () => _CLIENT_SCAN_META.get("ALL") ?? {},
   );
   const [customItems, setCustomItems] = useState<OpportunityItem[]>([]);
+  const [customLoading, setCustomLoading] = useState(false);
   const [loading, setLoading] = useState(() => !_CLIENT_SCAN_CACHE.has("ALL"));
   const [error, setError] = useState<string | null>(null);
   const [wlAlerts, setWlAlerts] = useState<WatchlistAlertItem[]>([]);
@@ -122,22 +211,37 @@ export default function OpportunitiesTab({
   useEffect(() => {
     if (watchlistFilter === "ALL") {
       setCustomItems([]);
+      setCustomLoading(false);
       return;
     }
     const wl = watchlists.find((w) => w.id === watchlistFilter);
     if (!wl || wl.symbols.length === 0) {
       setCustomItems([]);
+      setCustomLoading(false);
       return;
     }
-    const known = new Set(items.map((i) => i.symbol.toUpperCase()));
-    const missing = wl.symbols.filter((s) => !known.has(s.toUpperCase()));
+    const known = normalizeTickerSet(items.map((i) => i.symbol));
+    const missing = wl.symbols.filter((s) => !matchesWatchlist(s, known));
     if (missing.length === 0) {
       setCustomItems([]);
+      setCustomLoading(false);
       return;
     }
+    let cancelled = false;
+    setCustomLoading(true);
     scanCustomSymbols(missing)
-      .then((res) => setCustomItems(res.opportunities))
-      .catch(() => setCustomItems([]));
+      .then((res) => {
+        if (!cancelled) setCustomItems(res.opportunities ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setCustomItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setCustomLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [watchlistFilter, watchlists, items]);
 
   const mergedItems = useMemo(() => {
@@ -146,19 +250,30 @@ export default function OpportunitiesTab({
     return [...items, ...customItems.filter((c) => !seen.has(c.symbol.toUpperCase()))];
   }, [items, customItems]);
 
-  const sectors = useMemo(() => {
-    const set = new Set<string>();
+  const sectorCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     for (const item of mergedItems) {
-      if (item.sector) set.add(item.sector);
+      const sec = (item.sector || "Equities").trim();
+      if (!sec) continue;
+      counts.set(sec, (counts.get(sec) ?? 0) + 1);
     }
-    return Array.from(set).sort();
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [mergedItems]);
 
+  const filteredSectorCounts = useMemo(
+    () => sectorCounts.filter(([sec]) => sectorMatchesQuery(sec, sectorSearch)),
+    [sectorCounts, sectorSearch],
+  );
+
+  const activeWatchlistObj = useMemo(
+    () => (watchlistFilter === "ALL" ? null : watchlists.find((w) => w.id === watchlistFilter) ?? null),
+    [watchlistFilter, watchlists],
+  );
+
   const activeWatchlistSymbols = useMemo(() => {
-    if (watchlistFilter === "ALL") return null;
-    const wl = watchlists.find((w) => w.id === watchlistFilter);
-    return wl ? new Set(wl.symbols.map((s) => s.toUpperCase())) : null;
-  }, [watchlistFilter, watchlists]);
+    if (!activeWatchlistObj) return null;
+    return normalizeTickerSet(activeWatchlistObj.symbols);
+  }, [activeWatchlistObj]);
 
   const regimeColors =
     regime?.regime === "RISK_ON"
@@ -168,10 +283,10 @@ export default function OpportunitiesTab({
         : { bg: "var(--caution-soft)", fg: "var(--caution-ink)" };
 
   const baseScoped = mergedItems.filter((r) => {
-    if (activeWatchlistSymbols && !activeWatchlistSymbols.has(r.symbol.toUpperCase())) {
+    if (activeWatchlistSymbols && !matchesWatchlist(r.symbol, activeWatchlistSymbols)) {
       return false;
     }
-    if (sectorFilter !== "ALL" && r.sector !== sectorFilter) {
+    if (sectorFilter !== "ALL" && (r.sector || "Equities").trim() !== sectorFilter) {
       return false;
     }
     return true;
@@ -492,41 +607,214 @@ export default function OpportunitiesTab({
               className="tr-input w-40 px-2.5 py-1.5 font-mono text-xs"
             />
 
-            <select
-              aria-label="Filter by sector"
-              value={sectorFilter}
-              onChange={(e) => {
-                setSectorFilter(e.target.value);
-                setPage(1);
-              }}
-              className="tr-input max-w-[170px] px-2.5 py-1.5 text-xs font-medium"
-              style={{ backgroundColor: "var(--bg-canvas)" }}
-            >
-              <option value="ALL">All Sectors ({sectors.length})</option>
-              {sectors.map((sec) => (
-                <option key={sec} value={sec}>
-                  {sec}
-                </option>
-              ))}
-            </select>
+            {/* Custom Searchable Sector Dropdown (with alias search + stock counts) */}
+            <div ref={sectorMenuRef} className="relative z-30">
+              <button
+                type="button"
+                aria-label="Filter by sector"
+                aria-expanded={sectorMenuOpen}
+                onClick={() => {
+                  setSectorMenuOpen((o) => !o);
+                  setWlMenuOpen(false);
+                }}
+                className="tr-input tr-press flex min-w-[180px] max-w-[220px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
+                style={{
+                  borderColor:
+                    sectorFilter !== "ALL" || sectorMenuOpen
+                      ? "var(--accent-primary)"
+                      : "var(--glass-border)",
+                }}
+              >
+                <span className="truncate">
+                  {sectorFilter === "ALL"
+                    ? `All Sectors (${sectorCounts.length})`
+                    : sectorFilter}
+                </span>
+                <svg
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${sectorMenuOpen ? "rotate-180" : ""}`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
 
-            <select
-              aria-label="Filter by watchlist"
-              value={watchlistFilter}
-              onChange={(e) => {
-                setWatchlistFilter(e.target.value);
-                setPage(1);
-              }}
-              className="tr-input max-w-[170px] px-2.5 py-1.5 text-xs font-medium"
-              style={{ backgroundColor: "var(--bg-canvas)" }}
-            >
-              <option value="ALL">All Market Stocks</option>
-              {watchlists.map((w) => (
-                <option key={w.id} value={w.id}>
-                  Watchlist: {w.name} ({w.symbols.length})
-                </option>
-              ))}
-            </select>
+              {sectorMenuOpen && (
+                <div
+                  className="tr-fade-in absolute left-0 z-[90] mt-2 w-72 overflow-hidden rounded-xl border"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-strong)",
+                    boxShadow: "0 22px 52px rgba(0, 0, 0, 0.45)",
+                  }}
+                >
+                  <div className="border-b p-2" style={{ borderColor: "var(--glass-border)" }}>
+                    <input
+                      type="text"
+                      autoFocus
+                      value={sectorSearch}
+                      onChange={(e) => setSectorSearch(e.target.value)}
+                      placeholder="Search sectors (Pharma, Banks, IT, Auto…)"
+                      className="tr-input w-full px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div
+                    onWheel={(e) => e.stopPropagation()}
+                    className="max-h-72 overflow-y-auto overscroll-contain p-1.5 space-y-0.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSectorFilter("ALL");
+                        setSectorSearch("");
+                        setSectorMenuOpen(false);
+                        setPage(1);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-semibold transition-colors"
+                      style={{
+                        backgroundColor: sectorFilter === "ALL" ? "var(--accent-soft)" : "transparent",
+                        color: sectorFilter === "ALL" ? "var(--accent-primary)" : "var(--text-primary)",
+                      }}
+                    >
+                      <span>All Sectors</span>
+                      <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                        {mergedItems.length.toLocaleString()}
+                      </span>
+                    </button>
+
+                    {filteredSectorCounts.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
+                        No sector matches &ldquo;{sectorSearch}&rdquo;.
+                      </div>
+                    ) : (
+                      filteredSectorCounts.map(([sec, count]) => {
+                        const active = sectorFilter === sec;
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => {
+                              setSectorFilter(sec);
+                              setSectorMenuOpen(false);
+                              setPage(1);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/5"
+                            style={{
+                              backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                              color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                            }}
+                          >
+                            <span className="truncate">{sec}</span>
+                            <span className="shrink-0 font-mono text-[11px] tr-tabular" style={{ color: "var(--text-muted)" }}>
+                              {count}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Custom Watchlist Filter Dropdown (auto-clears conflicting sector & shows all watchlist stocks) */}
+            <div ref={wlMenuRef} className="relative z-30">
+              <button
+                type="button"
+                aria-label="Filter by watchlist"
+                aria-expanded={wlMenuOpen}
+                onClick={() => {
+                  setWlMenuOpen((o) => !o);
+                  setSectorMenuOpen(false);
+                }}
+                className="tr-input tr-press flex min-w-[180px] max-w-[230px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
+                style={{
+                  borderColor:
+                    watchlistFilter !== "ALL" || wlMenuOpen
+                      ? "var(--accent-primary)"
+                      : "var(--glass-border)",
+                }}
+              >
+                <span className="truncate">
+                  {activeWatchlistObj
+                    ? `Watchlist: ${activeWatchlistObj.name} (${activeWatchlistObj.symbols.length})`
+                    : "All Market Stocks"}
+                </span>
+                <svg
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${wlMenuOpen ? "rotate-180" : ""}`}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              {wlMenuOpen && (
+                <div
+                  onWheel={(e) => e.stopPropagation()}
+                  className="tr-fade-in absolute left-0 z-[90] mt-2 max-h-72 w-64 overflow-y-auto overscroll-contain rounded-xl border p-1.5 space-y-0.5"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-strong)",
+                    boxShadow: "0 22px 52px rgba(0, 0, 0, 0.45)",
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWatchlistFilter("ALL");
+                      setQualityFilter("TOP");
+                      setWlMenuOpen(false);
+                      setPage(1);
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold transition-colors"
+                    style={{
+                      backgroundColor: watchlistFilter === "ALL" ? "var(--accent-soft)" : "transparent",
+                      color: watchlistFilter === "ALL" ? "var(--accent-primary)" : "var(--text-primary)",
+                    }}
+                  >
+                    <span>All Market Stocks</span>
+                    <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {items.length.toLocaleString()}
+                    </span>
+                  </button>
+
+                  {watchlists.map((w) => {
+                    const active = watchlistFilter === w.id;
+                    return (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => {
+                          setWatchlistFilter(w.id);
+                          setSectorFilter("ALL");
+                          setSearchTerm("");
+                          setQualityFilter("ALL");
+                          setWlMenuOpen(false);
+                          setPage(1);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors"
+                        style={{
+                          backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                          color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                        }}
+                      >
+                        <span className="truncate">Watchlist: {w.name}</span>
+                        <span className="shrink-0 font-mono text-[11px] tr-tabular" style={{ color: "var(--text-muted)" }}>
+                          {w.symbols.length}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div
               className="inline-flex rounded-xl border p-0.5"
@@ -589,6 +877,65 @@ export default function OpportunitiesTab({
             </button>
           </div>
         </div>
+
+        {(activeWatchlistObj || sectorFilter !== "ALL" || customLoading) && (
+          <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
+            {activeWatchlistObj && (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent-ring)",
+                  color: "var(--accent-primary)",
+                }}
+              >
+                <span>
+                  Watchlist: {activeWatchlistObj.name} ({baseScoped.length}/{activeWatchlistObj.symbols.length} loaded)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWatchlistFilter("ALL");
+                    setQualityFilter("TOP");
+                    setPage(1);
+                  }}
+                  aria-label="Clear watchlist filter"
+                  className="ml-0.5 font-bold hover:opacity-75"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {sectorFilter !== "ALL" && (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-medium"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent-ring)",
+                  color: "var(--accent-primary)",
+                }}
+              >
+                <span>Sector: {sectorFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSectorFilter("ALL");
+                    setPage(1);
+                  }}
+                  aria-label="Clear sector filter"
+                  className="ml-0.5 font-bold hover:opacity-75"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {customLoading && (
+              <span className="font-mono text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                Fetching missing watchlist stocks…
+              </span>
+            )}
+          </div>
+        )}
 
         {error && (
           <div
