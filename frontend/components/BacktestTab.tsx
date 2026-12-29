@@ -7,13 +7,16 @@ import {
   runDSLBacktest,
   runPortfolioSimulation,
   runStrategyBacktest,
+  searchMarketSymbols,
   type BacktestResponse,
   type MultiAgentAnalysisResponse,
   type PortfolioBacktestResponse,
   type RegimeWalkForwardResponse,
   type StrategyDSL,
+  type SymbolSearchResult,
 } from "@/lib/api";
 import type { UIMode } from "@/lib/uiMode";
+import PortalTooltip from "@/components/PortalTooltip";
 
 const STRATEGIES = [
   {
@@ -238,17 +241,74 @@ export default function BacktestTab({
 }) {
   const detectedBest = detectBestStrategyFromAgent(agentResult);
   const [subTab, setSubTab] = useState<"single" | "portfolio" | "builder">("single");
-  const [portSymbolsText, setPortSymbolsText] = useState<string>(
+  const [portSymbols, setPortSymbols] = useState<string[]>(
     watchlist.length >= 2
-      ? watchlist.slice(0, 6).join(", ")
-      : "RELIANCE.NS, TCS.NS, HDFCBANK.NS, ICICIBANK.NS, INFY.NS, BEL.NS",
+      ? watchlist.slice(0, 6).map((s) => s.toUpperCase())
+      : ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS", "BEL.NS"],
   );
+  const [portSearchQuery, setPortSearchQuery] = useState("");
+  const [portSearchResults, setPortSearchResults] = useState<SymbolSearchResult[]>([]);
+  const [portSearchOpen, setPortSearchOpen] = useState(false);
+  const [portSearchLoading, setPortSearchLoading] = useState(false);
+  const portSearchRef = useRef<HTMLDivElement | null>(null);
   const [portMarket, setPortMarket] = useState<"IN" | "US">(
     symbol.toUpperCase().endsWith(".NS") || symbol.toUpperCase().endsWith(".BO") ? "IN" : "US",
   );
   const [portMaxCorr, setPortMaxCorr] = useState<number>(0.75);
   const [portRunning, setPortRunning] = useState(false);
   const [portResult, setPortResult] = useState<PortfolioBacktestResponse | null>(null);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (portSearchRef.current && !portSearchRef.current.contains(e.target as Node)) {
+        setPortSearchOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPortSearchOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    const trimmed = portSearchQuery.trim();
+    if (!trimmed) {
+      setPortSearchResults([]);
+      setPortSearchLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setPortSearchLoading(true);
+      try {
+        const res = await searchMarketSymbols(trimmed, 15, ctrl.signal);
+        if (!ctrl.signal.aborted) {
+          setPortSearchResults(res?.results ?? []);
+        }
+      } catch {
+        if (!ctrl.signal.aborted) setPortSearchResults([]);
+      } finally {
+        if (!ctrl.signal.aborted) setPortSearchLoading(false);
+      }
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [portSearchQuery]);
+
+  const togglePortSymbol = (rawSym: string) => {
+    const up = rawSym.trim().toUpperCase();
+    if (!up) return;
+    setPortSymbols((prev) =>
+      prev.includes(up) ? prev.filter((s) => s !== up) : prev.length < 30 ? [...prev, up] : prev,
+    );
+  };
   const [strategy, setStrategy] = useState<BacktestStrategyId>(
     detectedBest ?? "trend_momentum",
   );
@@ -407,13 +467,9 @@ export default function BacktestTab({
   };
 
   const handleRunPortfolio = async () => {
-    const syms = portSymbolsText
-      .split(",")
-      .map((s) => s.trim().toUpperCase())
-      .filter(Boolean)
-      .slice(0, 100);
+    const syms = portSymbols.map((s) => s.trim().toUpperCase()).filter(Boolean).slice(0, 100);
     if (syms.length < 2) {
-      setError("Enter at least 2 comma-separated ticker symbols for portfolio simulation.");
+      setError("Select at least 2 stocks from the search dropdown to run a portfolio simulation.");
       return;
     }
     setPortRunning(true);
@@ -472,20 +528,33 @@ export default function BacktestTab({
       {/* Phase 2: Multi-Stock Portfolio Simulator */}
       {subTab === "portfolio" && (
         <div className="space-y-4">
-          <div className="tr-glass-tile p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="tr-glass-tile p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold">Multi-Stock Regime-Routed Portfolio Simulator</h3>
-                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                  Simulates ATR volatility position sizing, 60-day correlation caps, and realistic India (26 bps) / US (9 bps) costs.
+                <h3 className="text-[15px] font-semibold">Multi-Stock Regime-Routed Portfolio Simulator</h3>
+                <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  Pick multiple stocks below to simulate volatility-balanced sizing, diversification rules, and real trading fees.
                 </p>
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                {watchlist.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const list = watchlist.slice(0, 12).map((s) => s.toUpperCase());
+                      setPortSymbols(list);
+                      setPortMarket(list.some((s) => s.endsWith(".NS") || s.endsWith(".BO")) ? "IN" : "US");
+                    }}
+                    className="tr-btn-secondary px-2.5 py-1 text-[11px]"
+                  >
+                    Use My Watchlist ({watchlist.length})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setPortMarket("IN");
-                    setPortSymbolsText("RELIANCE.NS, TCS.NS, HDFCBANK.NS, ICICIBANK.NS, INFY.NS, BEL.NS");
+                    setPortSymbols(["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS", "BEL.NS"]);
                   }}
                   className="tr-btn-secondary px-2.5 py-1 text-[11px]"
                 >
@@ -495,7 +564,7 @@ export default function BacktestTab({
                   type="button"
                   onClick={() => {
                     setPortMarket("US");
-                    setPortSymbolsText("NVDA, AAPL, MSFT, AMZN, META, AVGO");
+                    setPortSymbols(["NVDA", "AAPL", "MSFT", "AMZN", "META", "AVGO"]);
                   }}
                   className="tr-btn-secondary px-2.5 py-1 text-[11px]"
                 >
@@ -503,80 +572,363 @@ export default function BacktestTab({
                 </button>
               </div>
             </div>
-            <div className="grid gap-3 md:grid-cols-12">
-              <input
-                type="text"
-                value={portSymbolsText}
-                onChange={(e) => setPortSymbolsText(e.target.value)}
-                placeholder="Comma-separated symbols (e.g., RELIANCE.NS, TCS.NS, INFY.NS)"
-                className="tr-input px-3 py-2 font-mono text-xs md:col-span-7"
-              />
-              <select
-                value={portMarket}
-                onChange={(e) => setPortMarket(e.target.value as "IN" | "US")}
-                className="tr-input px-2.5 py-2 text-xs md:col-span-2"
+
+            {/* Selected Stock Pills + Multi-Select Live Search Dropdown */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {portSymbols.map((sym) => (
+                  <span
+                    key={sym}
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-xs font-semibold"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-ring)",
+                      color: "var(--accent-primary)",
+                    }}
+                  >
+                    {sym}
+                    <button
+                      type="button"
+                      onClick={() => togglePortSymbol(sym)}
+                      aria-label={`Remove ${sym}`}
+                      className="rounded px-0.5 opacity-75 hover:opacity-100"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {portSymbols.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPortSymbols([])}
+                    className="tr-btn-secondary px-2 py-1 text-[11px]"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    Clear ({portSymbols.length})
+                  </button>
+                )}
+              </div>
+
+              <div className="grid gap-3 lg:grid-cols-12 lg:items-end">
+                {/* Multi-select Search Dropdown */}
+                <div ref={portSearchRef} className="relative z-30 lg:col-span-5">
+                  <label className="tr-micro-label mb-1 block">
+                    Add Stocks (Multi-Select)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      value={portSearchQuery}
+                      onFocus={() => setPortSearchOpen(true)}
+                      onChange={(e) => {
+                        setPortSearchQuery(e.target.value);
+                        setPortSearchOpen(true);
+                      }}
+                      placeholder="Search company or ticker (e.g. Tata, Nvidia, HDFC)…"
+                      className="tr-input w-full px-3 py-2 text-xs"
+                    />
+                    {portSearchLoading && (
+                      <span
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[10px]"
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        Searching…
+                      </span>
+                    )}
+                  </div>
+
+                  {portSearchOpen && (
+                    <div
+                      onWheel={(e) => e.stopPropagation()}
+                      className="tr-fade-in absolute left-0 right-0 z-[90] mt-1.5 max-h-64 overflow-y-auto overscroll-contain rounded-xl border p-1.5 space-y-0.5"
+                      style={{
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-strong)",
+                        boxShadow: "0 22px 52px rgba(0, 0, 0, 0.50)",
+                      }}
+                    >
+                      {!portSearchQuery.trim() ? (
+                        <div className="p-2 space-y-1.5">
+                          <div className="px-1.5 text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                            Quick Add Popular Picks (click multiple)
+                          </div>
+                          {[
+                            { symbol: "RELIANCE.NS", name: "Reliance Industries", exchange: "NSE" },
+                            { symbol: "TCS.NS", name: "Tata Consultancy Services", exchange: "NSE" },
+                            { symbol: "HDFCBANK.NS", name: "HDFC Bank", exchange: "NSE" },
+                            { symbol: "BEL.NS", name: "Bharat Electronics", exchange: "NSE" },
+                            { symbol: "INFY.NS", name: "Infosys", exchange: "NSE" },
+                            { symbol: "NVDA", name: "NVIDIA Corporation", exchange: "US" },
+                            { symbol: "AAPL", name: "Apple Inc.", exchange: "US" },
+                            { symbol: "MSFT", name: "Microsoft Corporation", exchange: "US" },
+                          ].map((item) => {
+                            const selected = portSymbols.includes(item.symbol);
+                            return (
+                              <button
+                                key={item.symbol}
+                                type="button"
+                                onClick={() => togglePortSymbol(item.symbol)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
+                                style={{
+                                  backgroundColor: selected ? "var(--accent-soft)" : "transparent",
+                                }}
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-mono font-semibold" style={{ color: "var(--accent-primary)" }}>
+                                    {item.symbol}
+                                  </span>
+                                  <span className="ml-2 truncate" style={{ color: "var(--text-secondary)" }}>
+                                    {item.name}
+                                  </span>
+                                </div>
+                                <span
+                                  className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                                  style={{
+                                    backgroundColor: selected ? "var(--positive-soft)" : "var(--glass-tile)",
+                                    color: selected ? "var(--positive-ink)" : "var(--text-muted)",
+                                  }}
+                                >
+                                  {selected ? "✓ Added" : "+ Add"}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : portSearchResults.length === 0 && !portSearchLoading ? (
+                        <div className="px-3 py-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
+                          No stocks found for &ldquo;{portSearchQuery}&rdquo;.
+                        </div>
+                      ) : (
+                        portSearchResults.map((item) => {
+                          const symUp = item.symbol.toUpperCase();
+                          const selected = portSymbols.includes(symUp);
+                          return (
+                            <button
+                              key={`${symUp}-${item.exchange ?? ""}`}
+                              type="button"
+                              onClick={() => togglePortSymbol(symUp)}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors"
+                              style={{
+                                backgroundColor: selected ? "var(--accent-soft)" : "transparent",
+                              }}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono font-semibold" style={{ color: "var(--accent-primary)" }}>
+                                    {symUp}
+                                  </span>
+                                  <span className="truncate font-medium" style={{ color: "var(--text-primary)" }}>
+                                    {item.name}
+                                  </span>
+                                </div>
+                              </div>
+                              <span
+                                className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: selected ? "var(--positive-soft)" : "var(--glass-tile)",
+                                  color: selected ? "var(--positive-ink)" : "var(--text-muted)",
+                                }}
+                              >
+                                {selected ? "✓ Added" : "+ Add"}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Cost Model Selector + Explainer */}
+                <div className="lg:col-span-3">
+                  <div className="mb-1 flex items-center gap-1.5">
+                    <span className="tr-micro-label">Trading Fees Model</span>
+                    <PortalTooltip
+                      title="India NSE (26 bps) vs US (9 bps)"
+                      description="100 bps = 1%. India NSE deducts 0.26% per trade (STT, NSE charges, SEBI fee, stamp duty, GST & slippage). US deducts 0.09% (SEC/FINRA fees & spread)."
+                      trigger={
+                        <span
+                          tabIndex={0}
+                          className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border font-mono text-[10px]"
+                          style={{ borderColor: "var(--border-strong)", color: "var(--text-muted)" }}
+                        >
+                          ?
+                        </span>
+                      }
+                    />
+                  </div>
+                  <div
+                    className="grid grid-cols-2 rounded-xl border p-0.5"
+                    style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--glass-border)" }}
+                  >
+                    {(
+                      [
+                        { id: "IN" as const, label: "India · 26 bps" },
+                        { id: "US" as const, label: "US · 9 bps" },
+                      ]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setPortMarket(opt.id)}
+                        className="tr-press rounded-lg py-1.5 text-xs font-semibold"
+                        style={{
+                          backgroundColor: portMarket === opt.id ? "var(--accent-soft)" : "transparent",
+                          color: portMarket === opt.id ? "var(--accent-primary)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Correlation Cap + Explainer */}
+                <div className="lg:col-span-2">
+                  <div className="mb-1 flex items-center gap-1.5">
+                    <span className="tr-micro-label">Max Correlation</span>
+                    <PortalTooltip
+                      title="60-Day Correlation Cap (0.75)"
+                      description="Prevents holding stocks that move like clones. At 0.75, if a new stock moves >75% in lockstep with your current holdings, it is skipped to protect diversification. Lower (0.55) = stricter; Higher (0.90) = looser."
+                      trigger={
+                        <span
+                          tabIndex={0}
+                          className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border font-mono text-[10px]"
+                          style={{ borderColor: "var(--border-strong)", color: "var(--text-muted)" }}
+                        >
+                          ?
+                        </span>
+                      }
+                    />
+                  </div>
+                  <input
+                    type="number"
+                    step={0.05}
+                    min={0.3}
+                    max={1.0}
+                    value={portMaxCorr}
+                    onChange={(e) => setPortMaxCorr(Number(e.target.value) || 0.75)}
+                    className="tr-input w-full px-3 py-1.5 font-mono text-xs font-semibold tr-tabular"
+                  />
+                </div>
+
+                {/* Run Button */}
+                <div className="lg:col-span-2">
+                  <button
+                    type="button"
+                    disabled={portRunning || portSymbols.length < 2}
+                    onClick={() => void handleRunPortfolio()}
+                    className="tr-btn-primary w-full py-2 text-xs"
+                  >
+                    {portRunning ? "Simulating…" : `Run (${portSymbols.length})`}
+                  </button>
+                </div>
+              </div>
+
+              {/* Always-visible 1-line quick legend explaining fees & correlation */}
+              <div
+                className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-2.5 text-[11.5px]"
+                style={{ borderColor: "var(--glass-border)", color: "var(--text-muted)" }}
               >
-                <option value="IN">India NSE (26 bps)</option>
-                <option value="US">US Equities (9 bps)</option>
-              </select>
-              <input
-                type="number"
-                step={0.05}
-                min={0.3}
-                max={1.0}
-                value={portMaxCorr}
-                onChange={(e) => setPortMaxCorr(Number(e.target.value) || 0.75)}
-                title="Max 60-day correlation cap"
-                className="tr-input px-2.5 py-2 font-mono text-xs md:col-span-1"
-              />
-              <button
-                type="button"
-                disabled={portRunning}
-                onClick={() => void handleRunPortfolio()}
-                className="tr-btn-primary py-2 text-xs md:col-span-2"
-              >
-                {portRunning ? "Simulating…" : "Run Portfolio"}
-              </button>
+                <span>
+                  <strong style={{ color: "var(--text-secondary)" }}>Fees:</strong>{" "}
+                  {portMarket === "IN"
+                    ? "India NSE 26 bps (0.26%/trade: STT, stamp duty, GST & slippage)"
+                    : "US 9 bps (0.09%/trade: SEC/FINRA fees & spread slippage)"}
+                </span>
+                <span>
+                  <strong style={{ color: "var(--text-secondary)" }}>Max Correlation ({portMaxCorr}):</strong>{" "}
+                  Skips entries moving &gt;{Math.round(portMaxCorr * 100)}% in lockstep with existing holdings
+                </span>
+              </div>
             </div>
           </div>
 
           {portResult && (
-            <div className="tr-glass-tile p-4 space-y-4">
-              <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4 lg:grid-cols-6">
+            <div className="tr-glass-tile p-5 space-y-4">
+              <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-3 lg:grid-cols-6">
                 <div>
-                  <div style={{ color: "var(--text-muted)" }}>Total Return</div>
+                  <PortalTooltip
+                    title="Total Return"
+                    description="Cumulative percentage profit or loss over the entire test window after deducting realistic brokerage, tax, and slippage fees."
+                    trigger={
+                      <span className="cursor-help underline decoration-dotted" style={{ color: "var(--text-muted)" }}>
+                        Total Return
+                      </span>
+                    }
+                  />
                   <div
-                    className="mt-0.5 font-mono text-base font-bold tr-tabular"
+                    className="mt-1 font-mono text-base font-bold tr-tabular"
                     style={{ color: portResult.total_return_pct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
                   >
                     {portResult.total_return_pct >= 0 ? "+" : ""}{portResult.total_return_pct}%
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-muted)" }}>CAGR</div>
-                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular">{portResult.cagr_pct}%</div>
+                  <PortalTooltip
+                    title="CAGR (Annualized Return)"
+                    description="Compound Annual Growth Rate: your smoothed yearly return percentage so you can compare directly against NIFTY 50, S&P 500, or fixed deposits."
+                    trigger={
+                      <span className="cursor-help underline decoration-dotted" style={{ color: "var(--text-muted)" }}>
+                        CAGR
+                      </span>
+                    }
+                  />
+                  <div className="mt-1 font-mono text-base font-bold tr-tabular">{portResult.cagr_pct}%</div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-muted)" }}>Sharpe / Sortino</div>
-                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular">
+                  <PortalTooltip
+                    title="Sharpe / Sortino Ratio"
+                    description="Reward earned per unit of risk. Sharpe penalizes all ups and downs (>1.0 is solid). Sortino only penalizes downside drops (>1.5 is strong)."
+                    trigger={
+                      <span className="cursor-help underline decoration-dotted" style={{ color: "var(--text-muted)" }}>
+                        Sharpe / Sortino
+                      </span>
+                    }
+                  />
+                  <div className="mt-1 font-mono text-base font-bold tr-tabular">
                     {portResult.sharpe} / {portResult.sortino}
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-muted)" }}>Max Drawdown</div>
-                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular" style={{ color: "var(--negative-ink)" }}>
+                  <PortalTooltip
+                    title="Max Drawdown"
+                    description="Worst peak-to-trough drop during the test period. Shows the deepest temporary decline your portfolio had to endure."
+                    trigger={
+                      <span className="cursor-help underline decoration-dotted" style={{ color: "var(--text-muted)" }}>
+                        Max Drawdown
+                      </span>
+                    }
+                  />
+                  <div className="mt-1 font-mono text-base font-bold tr-tabular" style={{ color: "var(--negative-ink)" }}>
                     {portResult.max_drawdown_pct}%
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-muted)" }}>Win Rate / PF</div>
-                  <div className="mt-0.5 font-mono text-base font-bold tr-tabular">
+                  <PortalTooltip
+                    title="Win Rate & Profit Factor"
+                    description="Win Rate is % of profitable trades. Profit Factor (PF) = Gross Wins / Gross Losses (>1.5x shows healthy strategy edge)."
+                    trigger={
+                      <span className="cursor-help underline decoration-dotted" style={{ color: "var(--text-muted)" }}>
+                        Win Rate / PF
+                      </span>
+                    }
+                  />
+                  <div className="mt-1 font-mono text-base font-bold tr-tabular">
                     {portResult.win_rate_pct}% · {portResult.profit_factor}x
                   </div>
                 </div>
                 <div>
-                  <div style={{ color: "var(--text-muted)" }}>MC Return (5–95%)</div>
-                  <div className="mt-0.5 font-mono text-sm font-semibold tr-tabular">
+                  <PortalTooltip
+                    title="Monte Carlo Return (5-95%)"
+                    description="Shuffles your trade sequence 1,000 times to show plausible unlucky (5th percentile) to lucky (95th percentile) cumulative returns."
+                    trigger={
+                      <span className="cursor-help underline decoration-dotted" style={{ color: "var(--text-muted)" }}>
+                        MC Return (5-95%)
+                      </span>
+                    }
+                  />
+                  <div className="mt-1 font-mono text-sm font-semibold tr-tabular">
                     {portResult.monte_carlo.return_p05_pct}% to {portResult.monte_carlo.return_p95_pct}%
                   </div>
                 </div>
