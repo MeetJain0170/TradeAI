@@ -60,6 +60,7 @@ const EvidenceNewsTab = dynamic(() => import("@/components/EvidenceNewsTab"), { 
 const OpportunitiesTab = dynamic(() => import("@/components/OpportunitiesTab"), { loading: TabLoadingFallback });
 const CompareTab = dynamic(() => import("@/components/CompareTab"), { loading: TabLoadingFallback });
 const BacktestTab = dynamic(() => import("@/components/BacktestTab"), { loading: TabLoadingFallback });
+const AlgoDeskTab = dynamic(() => import("@/components/AlgoDeskTab"), { loading: TabLoadingFallback });
 const QuantLabTab = dynamic(() => import("@/components/QuantLabTab"), { loading: TabLoadingFallback });
 const PaperTradingTab = dynamic(() => import("@/components/PaperTradingTab"), { loading: TabLoadingFallback });
 const ModelLabTab = dynamic(() => import("@/components/ModelLabTab"), { loading: TabLoadingFallback });
@@ -719,6 +720,15 @@ export default function HomePage() {
                   symbol={selectedSymbol}
                   uiMode={uiMode}
                   agentResult={agentResult}
+                  watchlist={watchlistSymbols}
+                />
+              </PanelErrorBoundary>
+            )}
+
+            {activeTab === "algo" && (
+              <PanelErrorBoundary label="Algo Bots">
+                <AlgoDeskTab
+                  selectedSymbol={selectedSymbol}
                   watchlist={watchlistSymbols}
                 />
               </PanelErrorBoundary>

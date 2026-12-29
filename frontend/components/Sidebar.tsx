@@ -15,6 +15,7 @@ export type WorkspaceTab =
   | "evidence"
   | "compare"
   | "backtest"
+  | "algo"
   | "quant"
   | "chart"
   | "trading"
@@ -34,6 +35,7 @@ const NAV_ITEMS: {
   { key: "compare", label: "Compare Stocks", consumerLabel: "Compare Stocks", group: "Research", icon: "M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" },
   { key: "chart", label: "Price Chart", consumerLabel: "Price Chart", group: "Research", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
   { key: "backtest", label: "Backtester", consumerLabel: "Strategy Tester", group: "Execution", icon: "M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" },
+  { key: "algo", label: "Algo Bots", consumerLabel: "Algo Bots", group: "Execution", icon: "M13 10V3L4 14h7v7l9-11h-7zM4 4h6M4 20h16" },
   { key: "trading", label: "Paper Portfolio", consumerLabel: "Paper Portfolio", group: "Execution", icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" },
   { key: "agents", label: "AI Agents", consumerLabel: "AI Research", group: "Quant & Dev", devOnly: true, icon: "M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" },
   { key: "quant", label: "Quant Lab", consumerLabel: "Quant Lab", group: "Quant & Dev", devOnly: true, icon: "M4 7h4m-2-2v4m8-2h6M4 17l4-4m0 4l-4-4m10 1h6m-6 3h6" },

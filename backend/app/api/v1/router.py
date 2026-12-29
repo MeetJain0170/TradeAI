@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.agents import router as agents_router
+from app.api.v1.algo.router import router as algo_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.backtesting.router import router as backtesting_router
 from app.api.v1.derivatives import router as derivatives_router
@@ -27,6 +28,7 @@ router.include_router(rag_router, prefix="/v1")
 router.include_router(research_router, prefix="/v1")
 router.include_router(agents_router, prefix="/v1")
 router.include_router(trading_router, prefix="/v1")
+router.include_router(algo_router, prefix="/v1")
 router.include_router(intelligence_router, prefix="/v1")
 router.include_router(backtesting_router, prefix="/v1")
 router.include_router(mlops_router, prefix="/v1")

@@ -142,6 +142,14 @@ export default function CommandPalette({
         run: () => onSelectTab("chart"),
       },
       {
+        id: "nav-algo",
+        group: "Navigate",
+        label: "Algo Bots Desk (Visual Blocks, TWAP/VWAP & HITL Brokers)",
+        hint: "Deploy multi-bot loops, inspect child slices & TCA savings",
+        keywords: "algo bots automated twap vwap broker kite upstox dhan openalgo alpaca",
+        run: () => onSelectTab("algo"),
+      },
+      {
         id: "nav-trading",
         group: "Navigate",
         label: "Paper Portfolio",

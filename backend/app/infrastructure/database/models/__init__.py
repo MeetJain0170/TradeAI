@@ -2,6 +2,12 @@
 
 from app.infrastructure.database.base import Base
 from app.infrastructure.database.models.agent_run import AgentRun
+from app.infrastructure.database.models.algo_bot import (
+    AlgoBot,
+    AlgoBrokerApproval,
+    AlgoChildSlice,
+    AlgoParentOrder,
+)
 from app.infrastructure.database.models.audit_log import AuditLog
 from app.infrastructure.database.models.base_model import BaseModel
 from app.infrastructure.database.models.document import DocumentRecord
@@ -25,6 +31,10 @@ from app.infrastructure.database.models.watchlist import UserWatchlist
 
 __all__ = [
     "AgentRun",
+    "AlgoBot",
+    "AlgoBrokerApproval",
+    "AlgoChildSlice",
+    "AlgoParentOrder",
     "AuditLog",
     "Base",
     "BaseModel",

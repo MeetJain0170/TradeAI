@@ -1,0 +1,391 @@
+"""Institutional Algorithmic Trading API Router (Strategy Studio, Multi-Bot Loop, EMS Slicer, TCA & HITL Brokers)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import uuid
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+
+from app.api.dependencies import AutomationOrActiveUserDep, DbSession
+from app.api.envelope import SuccessResponse, success_response
+from app.infrastructure.database.models.algo_bot import AlgoBot, AlgoBrokerApproval
+from app.services.algo.compiler import compile_prompt_to_ast
+from app.services.algo.intraday_feed import fetch_bars_sync, serialize_bars
+from app.services.algo.kernel import run_ast_backtest_sync
+from app.services.algo.live_runner import (
+    _serialize_bot,
+    compute_fleet_tca,
+    dispatch_approval,
+    ensure_algo_tables,
+    load_orders_with_slices,
+    run_fleet_tick,
+)
+from app.services.algo.schema import PREBUILT_BOT_TEMPLATES, AlgoStrategyAST
+from app.services.trading.broker_adapter import list_broker_statuses
+from app.services.trading.paper_broker import SYSTEM_PAPER_USER_ID
+
+router = APIRouter(prefix="/algo", tags=["Algorithmic Trading Desk"])
+
+
+def _resolve_user_id(user: Any) -> uuid.UUID:
+    raw = getattr(user, "id", None)
+    if isinstance(raw, uuid.UUID):
+        return raw
+    if isinstance(raw, str):
+        with contextlib.suppress(ValueError):
+            return uuid.UUID(raw)
+    return SYSTEM_PAPER_USER_ID
+
+
+class CompilePromptRequest(BaseModel):
+    prompt: str = Field(min_length=3, max_length=600)
+    default_symbols: list[str] | None = None
+    default_market: str = "IN"
+
+
+class AlgoBacktestRequest(BaseModel):
+    ast: AlgoStrategyAST
+    initial_capital: float = Field(default=250_000.0, gt=1000.0)
+
+
+class CreateBotRequest(BaseModel):
+    ast: AlgoStrategyAST
+    allocated_budget: float = Field(default=250_000.0, gt=1000.0)
+    broker_target: str = Field(default="paper_desk", max_length=32)
+    auto_start: bool = True
+    backtest_baseline: dict[str, Any] = Field(default_factory=dict)
+
+
+class BotStatusRequest(BaseModel):
+    status: Literal["RUNNING_PAPER", "PAUSED_MANUAL", "STOPPED"]
+    reset_daily_pnl: bool = False
+
+
+class FleetTickRequest(BaseModel):
+    replay_bar: bool = False
+
+
+class ApprovalActionRequest(BaseModel):
+    human_confirmed: bool = False
+
+
+@router.get("/templates", response_model=SuccessResponse[dict[str, Any]])
+async def get_algo_templates() -> SuccessResponse[dict[str, Any]]:
+    """Return prebuilt institutional bot templates & block metadata."""
+    return success_response({"templates": PREBUILT_BOT_TEMPLATES})
+
+
+@router.post("/compile", response_model=SuccessResponse[dict[str, Any]])
+async def compile_strategy_prompt(
+    payload: CompilePromptRequest,
+    _user: AutomationOrActiveUserDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Compile plain-English strategy prompt into editable visual Strategy Block AST."""
+    res = compile_prompt_to_ast(
+        payload.prompt,
+        default_symbols=payload.default_symbols,
+        default_market=payload.default_market,
+    )
+    return success_response(res)
+
+
+@router.post("/backtest", response_model=SuccessResponse[dict[str, Any]])
+async def backtest_algo_ast(
+    payload: AlgoBacktestRequest,
+    _user: AutomationOrActiveUserDep,
+) -> SuccessResponse[dict[str, Any]]:
+    """Run Unified Event-Driven Kernel backtest (1:1 parity with Live Paper Loop)."""
+    res = await asyncio.to_thread(
+        run_ast_backtest_sync,
+        payload.ast,
+        initial_capital=payload.initial_capital,
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=422, detail=res.get("error", "Backtest failed."))
+    return success_response(res)
+
+
+@router.get("/bots", response_model=SuccessResponse[dict[str, Any]])
+async def list_algo_bots(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    stmt = (
+        select(AlgoBot)
+        .where(AlgoBot.user_id == uid, AlgoBot.deleted_at.is_(None))
+        .order_by(desc(AlgoBot.created_at))
+    )
+    rows = list((await session.execute(stmt)).scalars().all())
+    bots = [_serialize_bot(b) for b in rows]
+    total_alloc = sum(b["allocated_budget"] for b in bots)
+    total_equity = sum(b["total_equity"] for b in bots)
+    return success_response(
+        {
+            "bots": bots,
+            "summary": {
+                "total_bots": len(bots),
+                "running_bots": sum(1 for b in bots if b["status"] == "RUNNING_PAPER"),
+                "paused_bots": sum(1 for b in bots if b["status"].startswith("PAUSED")),
+                "total_allocated": round(total_alloc, 2),
+                "total_equity": round(total_equity, 2),
+                "total_pnl": round(total_equity - total_alloc, 2),
+            },
+        }
+    )
+
+
+@router.post("/bots", response_model=SuccessResponse[dict[str, Any]])
+async def create_algo_bot(
+    payload: CreateBotRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    ast = payload.ast
+    bot = AlgoBot(
+        user_id=uid,
+        name=ast.name,
+        description=ast.description,
+        market=ast.universe.market,
+        interval=ast.timeframe.interval,
+        status="RUNNING_PAPER" if payload.auto_start else "PAUSED_MANUAL",
+        broker_target=payload.broker_target,
+        allocated_budget=float(payload.allocated_budget),
+        cash_available=float(payload.allocated_budget),
+        strategy_ast=ast.model_dump(),
+        positions_json={},
+        closed_returns_json=[],
+        backtest_baseline=payload.backtest_baseline or {},
+        last_message="Deployed cleanly to Paper Loop." if payload.auto_start else "Saved as paused draft.",
+    )
+    session.add(bot)
+    await session.flush()
+    return success_response({"bot": _serialize_bot(bot)})
+
+
+@router.post("/bots/{bot_id}/status", response_model=SuccessResponse[dict[str, Any]])
+async def update_bot_status(
+    bot_id: uuid.UUID,
+    payload: BotStatusRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    stmt = select(AlgoBot).where(AlgoBot.id == bot_id, AlgoBot.user_id == uid, AlgoBot.deleted_at.is_(None))
+    bot = (await session.execute(stmt)).scalar_one_or_none()
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Algo bot not found.")
+    bot.status = payload.status
+    if payload.reset_daily_pnl:
+        bot.daily_pnl = 0.0
+        bot.drift_status = "WARMING_UP"
+        bot.cusum_stat = 0.0
+    bot.last_message = f"Status changed to {payload.status}."
+    await session.flush()
+    return success_response({"bot": _serialize_bot(bot)})
+
+
+@router.delete("/bots/{bot_id}", response_model=SuccessResponse[dict[str, Any]])
+async def delete_algo_bot(
+    bot_id: uuid.UUID,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    stmt = select(AlgoBot).where(AlgoBot.id == bot_id, AlgoBot.user_id == uid, AlgoBot.deleted_at.is_(None))
+    bot = (await session.execute(stmt)).scalar_one_or_none()
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Algo bot not found.")
+    bot.deleted_at = datetime.now(UTC)
+    bot.status = "STOPPED"
+    await session.flush()
+    return success_response({"deleted": True, "id": str(bot_id)})
+
+
+@router.post("/bots/tick", response_model=SuccessResponse[dict[str, Any]])
+async def tick_algo_fleet(
+    payload: FleetTickRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    uid = _resolve_user_id(user)
+    res = await run_fleet_tick(session, user_id=uid, replay_bar=payload.replay_bar)
+    return success_response(res)
+
+
+@router.post("/emergency-stop", response_model=SuccessResponse[dict[str, Any]])
+async def emergency_stop_fleet(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    """Instant fleet kill-switch pausing every active bot and rejecting pending HITL orders."""
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    b_stmt = select(AlgoBot).where(AlgoBot.user_id == uid, AlgoBot.deleted_at.is_(None))
+    bots = list((await session.execute(b_stmt)).scalars().all())
+    paused_count = 0
+    for b in bots:
+        if b.status == "RUNNING_PAPER":
+            b.status = "PAUSED_RISK"
+            b.last_message = "Emergency Stop triggered by user."
+            paused_count += 1
+
+    a_stmt = select(AlgoBrokerApproval).where(
+        AlgoBrokerApproval.user_id == uid,
+        AlgoBrokerApproval.status == "PENDING_HITL_CONFIRMATION",
+        AlgoBrokerApproval.deleted_at.is_(None),
+    )
+    approvals = list((await session.execute(a_stmt)).scalars().all())
+    rejected_count = 0
+    for ap in approvals:
+        ap.status = "REJECTED"
+        ap.decided_at = datetime.now(UTC)
+        rejected_count += 1
+
+    await session.flush()
+    return success_response({"paused_bots": paused_count, "rejected_approvals": rejected_count})
+
+
+@router.get("/orders", response_model=SuccessResponse[dict[str, Any]])
+async def list_algo_orders(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+    limit: int = Query(default=40, ge=1, le=200),
+) -> SuccessResponse[dict[str, Any]]:
+    uid = _resolve_user_id(user)
+    orders = await load_orders_with_slices(session, user_id=uid, limit=limit)
+    return success_response({"orders": orders})
+
+
+@router.get("/tca", response_model=SuccessResponse[dict[str, Any]])
+async def get_algo_tca(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    uid = _resolve_user_id(user)
+    tca = await compute_fleet_tca(session, user_id=uid)
+    return success_response(tca)
+
+
+@router.get("/approvals", response_model=SuccessResponse[dict[str, Any]])
+async def list_hitl_approvals(
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    stmt = (
+        select(AlgoBrokerApproval)
+        .where(AlgoBrokerApproval.user_id == uid, AlgoBrokerApproval.deleted_at.is_(None))
+        .order_by(desc(AlgoBrokerApproval.created_at))
+        .limit(50)
+    )
+    rows = list((await session.execute(stmt)).scalars().all())
+    return success_response(
+        {
+            "approvals": [
+                {
+                    "id": str(r.id),
+                    "bot_id": str(r.bot_id),
+                    "bot_name": r.bot_name,
+                    "broker_target": r.broker_target,
+                    "algo_id_tag": r.algo_id_tag,
+                    "symbol": r.symbol,
+                    "side": r.side,
+                    "quantity": r.quantity,
+                    "reference_price": r.reference_price,
+                    "stop_loss": r.stop_loss,
+                    "target_price": r.target_price,
+                    "exec_algo": r.exec_algo,
+                    "slice_count": r.slice_count,
+                    "rationale": r.rationale,
+                    "white_box_checks": r.white_box_checks or [],
+                    "status": r.status,
+                    "dispatch_receipt": r.dispatch_receipt,
+                    "created_at": r.created_at.isoformat(),
+                    "decided_at": r.decided_at.isoformat() if r.decided_at else None,
+                }
+                for r in rows
+            ]
+        }
+    )
+
+
+@router.post("/approvals/{approval_id}/approve", response_model=SuccessResponse[dict[str, Any]])
+async def approve_hitl_order(
+    approval_id: uuid.UUID,
+    payload: ApprovalActionRequest,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    uid = _resolve_user_id(user)
+    try:
+        res = await dispatch_approval(
+            session,
+            user_id=uid,
+            approval_id=approval_id,
+            human_confirmed=payload.human_confirmed,
+        )
+        return success_response(res)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/approvals/{approval_id}/reject", response_model=SuccessResponse[dict[str, Any]])
+async def reject_hitl_order(
+    approval_id: uuid.UUID,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    stmt = select(AlgoBrokerApproval).where(
+        AlgoBrokerApproval.id == approval_id,
+        AlgoBrokerApproval.user_id == uid,
+        AlgoBrokerApproval.deleted_at.is_(None),
+    )
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Approval record not found.")
+    row.status = "REJECTED"
+    row.decided_at = datetime.now(UTC)
+    await session.flush()
+    return success_response({"id": str(row.id), "status": row.status})
+
+
+@router.get("/brokers", response_model=SuccessResponse[dict[str, Any]])
+async def get_broker_connectors(
+    _user: AutomationOrActiveUserDep,
+) -> SuccessResponse[dict[str, Any]]:
+    return success_response({"brokers": list_broker_statuses()})
+
+
+@router.get("/intraday/{symbol}", response_model=SuccessResponse[dict[str, Any]])
+async def get_intraday_bars(
+    symbol: str,
+    _user: AutomationOrActiveUserDep,
+    interval: str = Query(default="15m"),
+    limit: int = Query(default=120, ge=10, le=500),
+) -> SuccessResponse[dict[str, Any]]:
+    df = await asyncio.to_thread(fetch_bars_sync, symbol, interval)
+    return success_response(
+        {
+            "symbol": symbol.strip().upper(),
+            "interval": interval,
+            "count": int(len(df)),
+            "bars": serialize_bars(df, limit=limit),
+        }
+    )
