@@ -2,7 +2,7 @@
 
 Call ``configure_logging()`` once during application startup (from
 ``lifespan.py``) before any log message is emitted.  Calling it more
-than once is safe — it replaces handlers idempotently.
+than once is safe - it replaces handlers idempotently.
 
 Design decisions
 ----------------
@@ -14,7 +14,7 @@ Design decisions
   This avoids the trap of silencing access logs globally, which makes
   local debugging painful.
 * Third-party library loggers that emit excessive noise at DEBUG/INFO
-  are suppressed to ``WARNING`` only — they are never fully silenced so
+  are suppressed to ``WARNING`` only - they are never fully silenced so
   that genuine warnings still surface.
 """
 

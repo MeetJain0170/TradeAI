@@ -2,7 +2,7 @@
 
 All BUY / SELL / HOLD / AVOID actions, entry zones, ATR-based stop-losses,
 targets, risk/reward checks, validity windows, and calibrated confidence bands
-are computed here by deterministic rules—never by the LLM.
+are computed here by deterministic rules-never by the LLM.
 """
 
 from __future__ import annotations
@@ -470,10 +470,10 @@ def build_trade_plan(
                     f"stop-loss {stop_s}, target {t1_s}."
                 )
             else:
-                if_you_own = "SELL / EXIT: Trend is bearish across momentum & structure — exit or tighten stop to protect capital."
-                if_you_dont = "NOT BUY: Downtrend is active — do not buy until price reclaims key moving averages."
+                if_you_own = "SELL / EXIT: Trend is bearish across momentum & structure - exit or tighten stop to protect capital."
+                if_you_dont = "NOT BUY: Downtrend is active - do not buy until price reclaims key moving averages."
         elif final_action == "AVOID":
-            if_you_own = f"SELL / REDUCE RISK: Weak setup — consider exiting or tightening your stop near {stop_s}."
+            if_you_own = f"SELL / REDUCE RISK: Weak setup - consider exiting or tightening your stop near {stop_s}."
             if_you_dont = "NOT BUY: Stay away for now until price action and verified evidence improve."
         else:  # HOLD
             if_you_own = (
@@ -522,7 +522,7 @@ def build_trade_plan(
         if stop_loss is not None:
             changes.append(f"A close below {stop_s} breaks the setup and turns the view cautious.")
         if target_1 is not None:
-            changes.append(f"Reaching {t1_s} achieves the first profit target—review or trail your stop-loss.")
+            changes.append(f"Reaching {t1_s} achieves the first profit target-review or trail your stop-loss.")
         if ev_quality == "WEAK":
             changes.append("Fresh quarterly results or exchange filings would upgrade evidence quality.")
 

@@ -1,8 +1,8 @@
 """Institutional Multi-Regime Quantitative Brain:
 1. Observable 3x3 Markov Chain (Classic +-5% AND Volatility-Normalized Z-States)
 2. Chapman-Kolmogorov Multi-Step Forecasting (P^1, P^5, P^10, P^20), Half-Life & Stationary Equilibrium pi
-3. Strictly Causal Forward-Only Multivariate Gaussian HMM (alpha_t recursion — ZERO look-ahead!)
-4. Nystrup-Bemporad Statistical Jump Model (L1 Jump Penalty lambda — crushes whipsaw!)
+3. Strictly Causal Forward-Only Multivariate Gaussian HMM (alpha_t recursion - ZERO look-ahead!)
+4. Nystrup-Bemporad Statistical Jump Model (L1 Jump Penalty lambda - crushes whipsaw!)
 5. 3-Way Confirmation Consensus Gate & Zero-Leakage Expanding Walk-Forward Backtest
 6. Exportable TradingView Pine Script v5 Indicator
 """
@@ -478,30 +478,30 @@ def analyze_markov_regime(
     if votes_bull == 3:
         consensus_label = "CONSENSUS_BULL"
         plain_english = (
-            f"All 3 regime models confirm an active uptrend — {next_1d['BULL']:.0f}% chance "
+            f"All 3 regime models confirm an active uptrend - {next_1d['BULL']:.0f}% chance "
             f"of staying bullish tomorrow ({next_1d['SIDEWAYS']:.0f}% sideways, {next_1d['BEAR']:.0f}% pullback)."
         )
     elif votes_bear == 3:
         consensus_label = "CONSENSUS_BEAR"
         plain_english = (
-            f"All 3 regime models signal defensive/downtrend conditions — {next_1d['BEAR']:.0f}% chance "
+            f"All 3 regime models signal defensive/downtrend conditions - {next_1d['BEAR']:.0f}% chance "
             f"of continued weakness tomorrow; capital preservation favored."
         )
     elif votes_bull >= 2:
         consensus_label = "LEAN_BULL"
         plain_english = (
-            f"2 of 3 regime models lean bullish — {next_1d['BULL']:.0f}% uptrend odds tomorrow "
+            f"2 of 3 regime models lean bullish - {next_1d['BULL']:.0f}% uptrend odds tomorrow "
             f"({next_1d['SIDEWAYS']:.0f}% sideways, {next_1d['BEAR']:.0f}% pullback)."
         )
     elif votes_bear >= 2:
         consensus_label = "LEAN_BEAR"
         plain_english = (
-            f"2 of 3 regime models lean cautious — {next_1d['BEAR']:.0f}% downside persistence odds tomorrow."
+            f"2 of 3 regime models lean cautious - {next_1d['BEAR']:.0f}% downside persistence odds tomorrow."
         )
     else:
         consensus_label = "SIDEWAYS_OR_TRANSITION"
         plain_english = (
-            f"Sideways or transitioning market — {next_1d['BULL']:.0f}% bull, "
+            f"Sideways or transitioning market - {next_1d['BULL']:.0f}% bull, "
             f"{next_1d['SIDEWAYS']:.0f}% sideways, {next_1d['BEAR']:.0f}% bear odds tomorrow."
         )
 

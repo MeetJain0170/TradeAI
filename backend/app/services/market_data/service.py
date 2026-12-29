@@ -70,7 +70,7 @@ class MarketDataService:
         if cached_str:
             return QuoteResponse.model_validate_json(cached_str)
 
-        # 2. Cache miss — query provider
+        # 2. Cache miss - query provider
         raw_quote = await self.provider.get_quote(symbol_clean)
 
         # 3. Normalize

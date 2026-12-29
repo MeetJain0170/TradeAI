@@ -474,7 +474,7 @@ async def upload_rag_document(
 
     identity = resolve_company(symbol)
     rag_doc = RAGDocument(
-        title=f"{identity.canonical_name} ({symbol}) — {title}"[:500],
+        title=f"{identity.canonical_name} ({symbol}) - {title}"[:500],
         content=extracted_text[:120_000],
         source="Uploaded Report",
         symbol=symbol,

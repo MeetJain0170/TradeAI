@@ -4,7 +4,7 @@ All environment variables are declared here as typed fields.
 No other module may call ``os.getenv`` directly; they must read
 from the ``Settings`` instance returned by ``get_settings()``.
 
-``pydantic-settings`` handles ``.env`` file loading natively — no
+``pydantic-settings`` handles ``.env`` file loading natively - no
 ``python-dotenv`` import is required or used.
 """
 
@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------ #
 
     HOST: str = Field(
-        default="0.0.0.0",  # noqa: S104 — intentional for container binding
+        default="0.0.0.0",  # noqa: S104 - intentional for container binding
         description="Host address the Uvicorn server binds to.",
     )
     PORT: int = Field(
@@ -346,7 +346,7 @@ class Settings(BaseSettings):
     RESEARCH_NEWS_LIMIT: int = Field(default=12, gt=1, le=50)
 
     # ------------------------------------------------------------------ #
-    # Brokers (optional — required only from Phase 14 onwards)            #
+    # Brokers (optional - required only from Phase 14 onwards)            #
     # ------------------------------------------------------------------ #
 
     UPSTOX_API_KEY: SecretStr | None = Field(

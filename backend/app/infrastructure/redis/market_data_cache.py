@@ -31,7 +31,7 @@ async def get_market_data_cache(key: str) -> str | None:
                 f"Redis cache read error for key {key}: {exc}"
             ) from exc
         logger.warning(
-            "Redis unavailable — market data cache read bypassed for key %s: %s",
+            "Redis unavailable - market data cache read bypassed for key %s: %s",
             key,
             exc,
         )
@@ -49,7 +49,7 @@ async def set_market_data_cache(key: str, json_value: str, ttl_seconds: int) -> 
                 f"Redis cache write error for key {key}: {exc}"
             ) from exc
         logger.warning(
-            "Redis unavailable — market data cache write skipped for key %s: %s",
+            "Redis unavailable - market data cache write skipped for key %s: %s",
             key,
             exc,
         )

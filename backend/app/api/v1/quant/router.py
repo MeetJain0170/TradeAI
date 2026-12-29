@@ -187,7 +187,7 @@ _QUANT_COMPUTE_LIMIT = Depends(RateLimiter(requests_per_window=20, window_second
 async def get_institutional_quant_tearsheet(
     symbol: str,
     _user: AutomationOrActiveUserDep,
-    period: str = Query(default="2y", description="Any period (1y, 2y, 5y, 10y, max) — zero enum ceiling."),
+    period: str = Query(default="2y", description="Any period (1y, 2y, 5y, 10y, max) - zero enum ceiling."),
     order_notional: float = Query(default=250_000.0, gt=0),
 ) -> SuccessResponse[dict[str, Any]]:
     """Generate a complete 360-degree Quant, Factor, Volatility, Microstructure, Forensics & Knowledge-Graph Tearsheet."""

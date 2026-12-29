@@ -121,7 +121,7 @@ class TechnicalAnalysisAgent(BaseAgent):
             if rsi >= 70:
                 votes -= 0.15
                 signals.append(f"RSI overbought ({rsi:.1f})")
-                risks.append(f"Overbought RSI ({rsi:.1f}) — pullback risk")
+                risks.append(f"Overbought RSI ({rsi:.1f}) - pullback risk")
             elif rsi <= 30:
                 votes += 0.15
                 signals.append(f"RSI oversold ({rsi:.1f})")
@@ -630,7 +630,7 @@ class NewsAnalysisAgent(BaseAgent):
                     signals.append(f"Upcoming Earnings: {next_earnings} ({days_to_earnings}d)")
                     if days_to_earnings <= 10:
                         risks.append(
-                            f"Earnings scheduled in {days_to_earnings} day(s) ({next_earnings}) — elevated event gap risk."
+                            f"Earnings scheduled in {days_to_earnings} day(s) ({next_earnings}) - elevated event gap risk."
                         )
                 else:
                     signals.append(f"Next Earnings: {next_earnings}")
@@ -744,7 +744,7 @@ class ChartPatternAgent(BaseAgent):
         signals: list[str] = []
         risks: list[str] = []
 
-        # 1. Expanded Candlestick Pattern Recognition (1-, 2-, and 3-bar patterns — Nison)
+        # 1. Expanded Candlestick Pattern Recognition (1-, 2-, and 3-bar patterns - Nison)
         if len(bars) >= 2:
             curr = bars[-1]
             prev = bars[-2]
@@ -963,7 +963,7 @@ class ChartPatternAgent(BaseAgent):
                 signals.append(f"Strong trend ADX {float(adx):.1f}")
             elif float(adx) < 18:
                 playbook_tags.append("adx_weak")
-                risks.append(f"Low ADX ({float(adx):.1f}) — range-bound regime")
+                risks.append(f"Low ADX ({float(adx):.1f}) - range-bound regime")
 
         # 3. Retrieve matching TA Playbook RAG Rules (Murphy, Bollinger, Wilder, Nison, Minervini, etc.)
         playbook_hits = retrieve_ta_playbook_rules(playbook_tags, top_k=3)
@@ -1068,7 +1068,7 @@ class MacroAnalysisAgent(BaseAgent):
                 score -= 0.10
                 macro_risks.append(f"High US 10Y yield ({float(us_10y):.2f}%) pressures {sector} multiples")
         if isinstance(vix_val, (int, float)) and float(vix_val) >= 22.0:
-            macro_risks.append(f"Elevated volatility (VIX {float(vix_val):.1f}) — tighter risk sizing")
+            macro_risks.append(f"Elevated volatility (VIX {float(vix_val):.1f}) - tighter risk sizing")
         if ctx.region == "IN" and isinstance(fx_rates.get("USD/INR"), (int, float)):
             if any(k in sec_low for k in ("tech", "software", "health", "pharma")) and float(fx_rates["USD/INR"]) >= 83.5:
                 score += 0.08
@@ -1681,7 +1681,7 @@ class QuantHedgeFundAgent(BaseAgent):
         if consensus in ("CONSENSUS_BEAR", "LEAN_BEAR"):
             risks.append(f"Regime models warn of bear persistence ({bear_pct:.0f}% next-day bear odds).")
         elif agree < 0.6:
-            risks.append("Regime transition detected — Observable Markov, HMM, and Jump Model are split.")
+            risks.append("Regime transition detected - Observable Markov, HMM, and Jump Model are split.")
 
         pod_phrase = (
             f" Across our 5-Pod Hedge Fund Stack, {bull_pods}/{tot_pods} pods are bullish "

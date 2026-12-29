@@ -96,7 +96,11 @@ export default function ResearchDrawer({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+        <div
+          data-lenis-prevent
+          onWheel={(e) => e.stopPropagation()}
+          className="flex-1 overflow-y-auto overscroll-contain px-6 py-5 space-y-4"
+        >
           {children}
         </div>
 

@@ -28,7 +28,7 @@ import type { UIMode } from "@/lib/uiMode";
 import Glass3DCard from "@/components/Glass3DCard";
 
 function fmtNum(val: number | null | undefined, symbol = "₹"): string {
-  if (val == null || Number.isNaN(val)) return "—";
+  if (val == null || Number.isNaN(val)) return "-";
   const sign = val < 0 ? "-" : "";
   return `${sign}${symbol}${Math.abs(val).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
@@ -229,7 +229,7 @@ export default function PaperTradingTab({
             Total Equity
           </div>
           <div className="mt-1.5 tr-type-metric">
-            {acct ? fmtNum(acct.total_equity, "₹") : "—"}
+            {acct ? fmtNum(acct.total_equity, "₹") : "-"}
           </div>
           <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             {uiMode === "dev" ? "Persisted in PostgreSQL" : "Simulated paper balance"}
@@ -240,10 +240,10 @@ export default function PaperTradingTab({
             Available Cash
           </div>
           <div className="mt-1.5 tr-type-metric">
-            {acct ? fmtNum(acct.cash_balance, "₹") : "—"}
+            {acct ? fmtNum(acct.cash_balance, "₹") : "-"}
           </div>
           <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-            Invested {acct ? fmtNum(acct.invested_value, "₹") : "—"}
+            Invested {acct ? fmtNum(acct.invested_value, "₹") : "-"}
           </div>
         </div>
         <div className="pr-4">
@@ -256,7 +256,7 @@ export default function PaperTradingTab({
               color: (acct?.unrealized_pnl ?? 0) >= 0 ? "var(--positive-ink)" : "var(--negative-ink)",
             }}
           >
-            {acct ? `${acct.unrealized_pnl >= 0 ? "+" : ""}${fmtNum(acct.unrealized_pnl, "₹")}` : "—"}
+            {acct ? `${acct.unrealized_pnl >= 0 ? "+" : ""}${fmtNum(acct.unrealized_pnl, "₹")}` : "-"}
           </div>
           <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             Marked to live price
@@ -272,10 +272,10 @@ export default function PaperTradingTab({
               color: (acct?.realized_pnl ?? 0) >= 0 ? "var(--positive-ink)" : "var(--negative-ink)",
             }}
           >
-            {acct ? `${acct.realized_pnl >= 0 ? "+" : ""}${fmtNum(acct.realized_pnl, "₹")}` : "—"}
+            {acct ? `${acct.realized_pnl >= 0 ? "+" : ""}${fmtNum(acct.realized_pnl, "₹")}` : "-"}
           </div>
           <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-            Return {acct ? `${acct.total_pnl_pct >= 0 ? "+" : ""}${acct.total_pnl_pct}%` : "—"}
+            Return {acct ? `${acct.total_pnl_pct >= 0 ? "+" : ""}${acct.total_pnl_pct}%` : "-"}
           </div>
         </div>
       </Glass3DCard>
@@ -392,7 +392,7 @@ export default function PaperTradingTab({
 
           {xray.positions_count === 0 ? (
             <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-              No open paper positions yet — execute a paper trade to inspect sector concentration, currency exposure, and stop-loss alerts.
+              No open paper positions yet - execute a paper trade to inspect sector concentration, currency exposure, and stop-loss alerts.
             </p>
           ) : (
             <div className="grid gap-4 lg:grid-cols-2">
@@ -456,7 +456,7 @@ export default function PaperTradingTab({
                 <span className="tr-micro-label">Live Concentration &amp; Stop/Target Alerts</span>
                 {xray.alerts.length === 0 ? (
                   <p className="text-xs" style={{ color: "var(--positive-ink)" }}>
-                    Portfolio risk looks well balanced — no concentration breaches or imminent stop-loss alerts.
+                    Portfolio risk looks well balanced - no concentration breaches or imminent stop-loss alerts.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -622,7 +622,7 @@ export default function PaperTradingTab({
             />
             <span>
               I confirm <strong style={{ color: "var(--text-primary)" }}>{side} {qty || 0} {ticketSymbol}</strong> at{" "}
-              <strong style={{ color: "var(--text-primary)" }}>{price ? fmtNum(Number(price), curSym) : "—"}</strong>
+              <strong style={{ color: "var(--text-primary)" }}>{price ? fmtNum(Number(price), curSym) : "-"}</strong>
             </span>
           </label>
 
@@ -969,7 +969,7 @@ export default function PaperTradingTab({
                         }}
                       >
                         {ord.realized_pnl == null
-                          ? "—"
+                          ? "-"
                           : `${ord.realized_pnl >= 0 ? "+" : ""}${fmtNum(ord.realized_pnl, sym)}`}
                       </td>
                     </tr>

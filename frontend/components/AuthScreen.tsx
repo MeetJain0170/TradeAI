@@ -211,7 +211,7 @@ export default function AuthScreen({
 
       {/* Principle 2: 12-Column Responsive Architectural Hero Grid */}
       <div className="relative z-10 mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-10 px-5 pt-4 pb-16 sm:px-8 lg:min-h-[calc(100vh-100px)] lg:grid-cols-12 lg:gap-12">
-        {/* Left 7 Columns — Editorial Value Hierarchy */}
+        {/* Left 7 Columns - Editorial Value Hierarchy */}
         <section className="space-y-8 lg:col-span-7">
           <div className="space-y-5">
             <div
@@ -267,7 +267,7 @@ export default function AuthScreen({
           </div>
         </section>
 
-        {/* Right 5 Columns — Real 3D Glassmorphism Auth Surface */}
+        {/* Right 5 Columns - Real 3D Glassmorphism Auth Surface */}
         <div className="lg:col-span-5">
           <Glass3DCard as="section" className="mx-auto w-full max-w-[440px] p-7 sm:p-8" maxTiltDeg={1.2}>
             <div className="space-y-1.5">

@@ -22,7 +22,7 @@ def run_conditional_debate(
     if not borderline:
         return {
             "triggered": False,
-            "reason": "High consensus — debate skipped to preserve low latency.",
+            "reason": "High consensus - debate skipped to preserve low latency.",
             "disagreement_ratio": round(disagreement_ratio, 2),
             "bull_thesis": None,
             "bear_thesis": None,
@@ -49,7 +49,7 @@ def run_conditional_debate(
         adj = "Bearish risk flags outweigh bullish catalysts; prefer standing aside or tightening protective stops."
     else:
         verdict = "HOLD_WAIT"
-        adj = "Bull and Bear theses are deadlocked — Risk Manager recommends HOLD until price confirms direction."
+        adj = "Bull and Bear theses are deadlocked - Risk Manager recommends HOLD until price confirms direction."
 
     return {
         "triggered": True,

@@ -455,15 +455,15 @@ class PaperTradingService:
         lessons: list[str] = []
         if win_rate >= 55 and pf >= 1.5:
             lessons.append(
-                f"Strong edge ({win_rate}% win rate, {pf}x profit factor) — keep scaling Grade A setups consistently."
+                f"Strong edge ({win_rate}% win rate, {pf}x profit factor) - keep scaling Grade A setups consistently."
             )
         elif win_rate < 45:
             lessons.append(
-                f"Win rate is {win_rate}% — restrict new entries to Grade A/A+ setups aligned with the 50-DMA."
+                f"Win rate is {win_rate}% - restrict new entries to Grade A/A+ setups aligned with the 50-DMA."
             )
         if avg_loss < 0 and avg_win > 0 and abs(avg_loss) > avg_win:
             lessons.append(
-                f"Average loss ({avg_loss:,.0f}) exceeds average win ({avg_win:,.0f}) — tighten stop-losses and let winners reach Target 1."
+                f"Average loss ({avg_loss:,.0f}) exceeds average win ({avg_win:,.0f}) - tighten stop-losses and let winners reach Target 1."
             )
         lessons.append(
             f"Top performer: {best_sym[0]} ({best_sym[1]:+,.2f}). Weakest: {worst_sym[0]} ({worst_sym[1]:+,.2f})."
@@ -515,7 +515,7 @@ class PaperTradingService:
 
         alerts: list[str] = []
         if breaker_tripped:
-            alerts.append("Daily max-loss circuit breaker (-3%) tripped — pause new entries.")
+            alerts.append("Daily max-loss circuit breaker (-3%) tripped - pause new entries.")
         if max_pos_pct > 25.0:
             alerts.append(f"Single-stock concentration high ({max_pos_pct}% of equity).")
         if exposure_pct > 85.0:

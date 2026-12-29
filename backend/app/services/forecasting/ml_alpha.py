@@ -1,7 +1,7 @@
 """Walk-forward Gradient-Boosted Decision Stump ML Alpha Forecaster (Stage 3).
 
 Pure NumPy boosted-tree ensemble trained causally on multi-horizon momentum,
-RSI, realized volatility, and moving-average distance — runs in <40ms on CPU
+RSI, realized volatility, and moving-average distance - runs in <40ms on CPU
 with zero external C++ build dependencies.
 """
 

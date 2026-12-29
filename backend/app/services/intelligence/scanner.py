@@ -257,15 +257,15 @@ def _compute_regime_sync() -> dict[str, Any]:
     if vix_ref >= 28 or bull_indices == 0:
         regime = "RISK_OFF"
         risk_mult = 0.5
-        guidance = "Elevated volatility or broad downtrend — cut position sizes by 50% and prefer defensive setups."
+        guidance = "Elevated volatility or broad downtrend - cut position sizes by 50% and prefer defensive setups."
     elif vix_ref >= 20 or bull_indices == 1:
         regime = "CAUTIOUS"
         risk_mult = 0.75
-        guidance = "Mixed market breadth — focus strictly on Grade A relative-strength leaders."
+        guidance = "Mixed market breadth - focus strictly on Grade A relative-strength leaders."
     else:
         regime = "RISK_ON"
         risk_mult = 1.0
-        guidance = "Constructive trend & calm volatility — full ATR-based position sizing permitted."
+        guidance = "Constructive trend & calm volatility - full ATR-based position sizing permitted."
 
     return {
         "regime": regime,
@@ -846,7 +846,7 @@ async def check_watchlist_alerts(symbols: list[str]) -> dict[str, Any]:
                     "severity": "MEDIUM",
                     "direction": "BULLISH",
                     "title": f"Oversold RSI ({rsi:.1f})",
-                    "detail": f"{sym} ({cur}{price:,.2f}) reached oversold territory — watch for mean-reversion bounce.",
+                    "detail": f"{sym} ({cur}{price:,.2f}) reached oversold territory - watch for mean-reversion bounce.",
                 })
             elif rsi >= 72.0:
                 out.append({
@@ -855,7 +855,7 @@ async def check_watchlist_alerts(symbols: list[str]) -> dict[str, Any]:
                     "severity": "MEDIUM",
                     "direction": "CAUTION",
                     "title": f"Overbought RSI ({rsi:.1f})",
-                    "detail": f"{sym} ({cur}{price:,.2f}) is stretched short term — consider trailing stops.",
+                    "detail": f"{sym} ({cur}{price:,.2f}) is stretched short term - consider trailing stops.",
                 })
 
             if high_52 > 0 and price >= high_52 * 0.98 and vol_ratio >= 1.3:
@@ -874,7 +874,7 @@ async def check_watchlist_alerts(symbols: list[str]) -> dict[str, Any]:
                     "severity": "HIGH",
                     "direction": "BEARISH",
                     "title": "Crossed Below 200-DMA",
-                    "detail": f"{sym} ({cur}{price:,.2f}) just closed below its 200-DMA ({cur}{sma200:,.2f}) — structural breakdown.",
+                    "detail": f"{sym} ({cur}{price:,.2f}) just closed below its 200-DMA ({cur}{sma200:,.2f}) - structural breakdown.",
                 })
             elif vol_ratio >= 2.2:
                 out.append({
@@ -883,7 +883,7 @@ async def check_watchlist_alerts(symbols: list[str]) -> dict[str, Any]:
                     "severity": "MEDIUM",
                     "direction": "INFO",
                     "title": f"Unusual Volume ({vol_ratio:.1f}x)",
-                    "detail": f"{sym} traded {vol_ratio:.1f}x its 20-day average volume — institutional activity detected.",
+                    "detail": f"{sym} traded {vol_ratio:.1f}x its 20-day average volume - institutional activity detected.",
                 })
 
             try:
@@ -901,7 +901,7 @@ async def check_watchlist_alerts(symbols: list[str]) -> dict[str, Any]:
                                 "severity": "HIGH",
                                 "direction": "CAUTION",
                                 "title": f"Earnings in {days}d ({ed_date.isoformat()})",
-                                "detail": f"{sym} reports earnings in {days} day(s) — expect heightened gap volatility.",
+                                "detail": f"{sym} reports earnings in {days} day(s) - expect heightened gap volatility.",
                             })
             except Exception:
                 pass

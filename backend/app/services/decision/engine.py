@@ -99,21 +99,21 @@ def _detect_weighting_regime(
     if (isinstance(vix, (int, float)) and float(vix) >= 24.0) or (q_data and agree < 0.5):
         return (
             "HIGH_VOL_CHOP",
-            "High volatility or regime shift detected — higher weight given to Quant Risk, Fundamentals & Macro; lower weight to noisy chart patterns and short-term forecasts.",
+            "High volatility or regime shift detected - higher weight given to Quant Risk, Fundamentals & Macro; lower weight to noisy chart patterns and short-term forecasts.",
         )
     if consensus in ("CONSENSUS_BULL", "CONSENSUS_BEAR") or (adx_val is not None and adx_val >= 25.0):
         return (
             "TRENDING",
-            "Confirmed trend regime — higher weight given to Hedge Fund Quant, Technical Trend, Backtest Edge & Peer Strength; lower weight to short-term reversal noise.",
+            "Confirmed trend regime - higher weight given to Hedge Fund Quant, Technical Trend, Backtest Edge & Peer Strength; lower weight to short-term reversal noise.",
         )
     if consensus == "SIDEWAYS_OR_TRANSITION" or (adx_val is not None and adx_val < 18.0):
         return (
             "RANGE",
-            "Range-bound market detected — higher weight given to Fundamentals, Chart Support/Resistance, News Catalysts & Mean-Reversion Backtest; lower weight to trend-chasing indicators.",
+            "Range-bound market detected - higher weight given to Fundamentals, Chart Support/Resistance, News Catalysts & Mean-Reversion Backtest; lower weight to trend-chasing indicators.",
         )
     return (
         "BALANCED",
-        "Balanced market conditions — weights evenly distributed across all 9 fundamental, technical, news, peer, backtest, and quant channels.",
+        "Balanced market conditions - weights evenly distributed across all 9 fundamental, technical, news, peer, backtest, and quant channels.",
     )
 
 

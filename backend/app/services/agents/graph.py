@@ -529,7 +529,7 @@ class MultiAgentGraphRunner:
                 qdrant_detail = f"Retrieved {len(qdrant_evidence)} candidate chunks"
             else:
                 qdrant_evidence = []
-                qdrant_detail = "Cold symbol (0 indexed) — skipped straight to live feeds"
+                qdrant_detail = "Cold symbol (0 indexed) - skipped straight to live feeds"
 
             trace_stages.append(
                 RAGPipelineStage(
@@ -1199,7 +1199,7 @@ class MultiAgentGraphRunner:
         else:
             grade = "NO-TRADE"
         headline = (
-            f"{aligned_count}/5 pillars aligned ({grade}) — "
+            f"{aligned_count}/5 pillars aligned ({grade}) - "
             f"{target_dir.title()} bias ({score}/100)"
         )
         return ConvictionSummary(

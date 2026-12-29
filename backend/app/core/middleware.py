@@ -15,13 +15,13 @@ Two middleware classes are provided:
 
     Fields logged
     ~~~~~~~~~~~~~
-    ``request_id``    — unique identifier for this request
-    ``method``        — HTTP verb (``GET``, ``POST``, …)
-    ``path``          — URL path (query string excluded from the log)
-    ``status_code``   — HTTP response status code
-    ``duration_ms``   — round-trip duration in milliseconds (2 d.p.)
-    ``client_ip``     — remote address as reported by Starlette
-    ``user_agent``    — ``User-Agent`` header value (truncated to 200
+    ``request_id``    - unique identifier for this request
+    ``method``        - HTTP verb (``GET``, ``POST``, …)
+    ``path``          - URL path (query string excluded from the log)
+    ``status_code``   - HTTP response status code
+    ``duration_ms``   - round-trip duration in milliseconds (2 d.p.)
+    ``client_ip``     - remote address as reported by Starlette
+    ``user_agent``    - ``User-Agent`` header value (truncated to 200
                         characters to prevent log bloat from
                         excessively long UA strings)
 

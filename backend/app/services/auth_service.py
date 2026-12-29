@@ -110,7 +110,7 @@ class AuthService:
             await self.user_repo.update(user)
             raise AuthenticationError("Invalid email or password.")
 
-        # Login successful — reset failed attempts & update last_login_at
+        # Login successful - reset failed attempts & update last_login_at
         user.failed_login_attempts = 0
         user.locked_until = None
         user.last_login_at = now

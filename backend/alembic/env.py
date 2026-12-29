@@ -24,7 +24,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from logging.config import fileConfig
 
-import app.infrastructure.database.models  # noqa: F401 — registers all ORM models
+import app.infrastructure.database.models  # noqa: F401 - registers all ORM models
 from alembic import context
 
 # Import the declarative Base so Alembic can inspect all registered models.

@@ -1,4 +1,4 @@
-"""Phase U4: Multiple-Testing & Overfitting Firewall — CPCV, PBO/CSCV, Hansen's SPA & Wasserstein Drift.
+"""Phase U4: Multiple-Testing & Overfitting Firewall - CPCV, PBO/CSCV, Hansen's SPA & Wasserstein Drift.
 
 Implements:
 1. López de Prado (2018) Combinatorial Purged Cross-Validation (CPCV)

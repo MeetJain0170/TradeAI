@@ -139,7 +139,9 @@ export default function StockSearch({
 
       {open && results.length > 0 && (
         <div
-          className="tr-fade-in absolute left-0 z-[80] mt-2 max-h-[min(28rem,calc(100vh-6rem))] w-full overflow-y-auto overflow-x-hidden rounded-xl border p-1.5"
+          data-lenis-prevent
+          onWheel={(e) => e.stopPropagation()}
+          className="tr-fade-in absolute left-0 z-[80] mt-2 max-h-[min(28rem,calc(100vh-6rem))] w-full overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border p-1.5"
           style={{
             backgroundColor: "var(--bg-canvas)",
             borderColor: "var(--border-strong)",

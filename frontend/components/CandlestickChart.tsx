@@ -48,7 +48,7 @@ function toChartTime(ts: string, intraday: boolean): Time {
 }
 
 function formatPrice(val: number | null | undefined): string {
-  if (val == null || !Number.isFinite(val)) return "—";
+  if (val == null || !Number.isFinite(val)) return "-";
   return val.toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -56,7 +56,7 @@ function formatPrice(val: number | null | undefined): string {
 }
 
 function formatVolume(val: number | null | undefined): string {
-  if (val == null || !Number.isFinite(val)) return "—";
+  if (val == null || !Number.isFinite(val)) return "-";
   if (val >= 1e9) return `${(val / 1e9).toFixed(2)}B`;
   if (val >= 1e6) return `${(val / 1e6).toFixed(2)}M`;
   if (val >= 1e3) return `${(val / 1e3).toFixed(1)}K`;
@@ -547,7 +547,11 @@ export default function CandlestickChart({
                     Clear all
                   </button>
                 </div>
-                <div className="max-h-80 overflow-y-auto p-2">
+                <div
+                  data-lenis-prevent
+                  onWheel={(e) => e.stopPropagation()}
+                  className="max-h-80 overflow-y-auto overscroll-contain p-2"
+                >
                   {INDICATOR_CATEGORIES.map((category) => (
                     <div key={category} className="mb-3 last:mb-0">
                       <div

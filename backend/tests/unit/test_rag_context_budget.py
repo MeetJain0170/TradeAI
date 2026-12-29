@@ -128,5 +128,5 @@ def test_ollama_context_window_respects_configured_ceiling() -> None:
         max_num_ctx=16_384,
     )
     # The requested 8192 window is below the 8500-token requirement, so the
-    # provider widens it — the server must never run out of context.
+    # provider widens it - the server must never run out of context.
     assert provider.effective_context_length == 8_500

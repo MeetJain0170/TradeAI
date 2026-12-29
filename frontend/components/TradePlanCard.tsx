@@ -93,8 +93,45 @@ const HORIZON_TABS: { key: TradeHorizon; label: string }[] = [
   { key: "long_term", label: "6–12+ Months" },
 ];
 
+function stripEmDashes(text: string | null | undefined): string {
+  if (!text) return "";
+  return text.replace(/\s*\u2014\s*/g, " - ").replace(/\u2014/g, "-").trim();
+}
+
+function formatReadableAgentSummary(
+  agentName: string,
+  rawSummary: string,
+  uiMode: UIMode,
+): { lead: string; detail: string } {
+  let text = stripEmDashes(rawSummary);
+
+  if (uiMode === "consumer") {
+    // Strip robotic bracket tags & internal score suffixes for clean investor reading
+    text = text
+      .replace(/\s*\((?:neutral|bullish|bearish)\s+fundamental\s+score[^)]*\)/gi, "")
+      .replace(/\s*\[LOW agreement\]/gi, " (models show mixed agreement, so size cautiously)")
+      .replace(/\s*\[MODERATE agreement\]/gi, " (moderate agreement across forecast models)")
+      .replace(/\s*\[HIGH agreement\]/gi, " (strong agreement across forecast models)")
+      .replace(/\s*Playbook\s*\([^)]+\(?[^)]*\)?\):\s*/gi, " Setup pattern: ")
+      .replace(/\bADX\(14\)\s+at\s+([\d.]+)/gi, "Trend strength (ADX $1)")
+      .replace(/\bOOS Sharpe\b/g, "out-of-sample Sharpe")
+      .replace(/\bMax DD\b/g, "max drawdown")
+      .replace(/\bCarver forecast\s+[+-]?[\d.]+\/20,\s*/gi, "")
+      .replace(/\s*\(\s*\)/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+
+  // Split into a crisp boldable lead sentence + readable supporting detail
+  const match = text.match(/^(.+?[.!?])(?:\s+(.*))?$/);
+  if (match && match[2] && match[2].trim().length > 0) {
+    return { lead: match[1].trim(), detail: match[2].trim() };
+  }
+  return { lead: text, detail: "" };
+}
+
 function fmtMoney(value: number | null | undefined, currency: string): string {
-  if (value == null || Number.isNaN(value)) return "—";
+  if (value == null || Number.isNaN(value)) return "-";
   return `${currency}${value.toLocaleString("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -440,12 +477,12 @@ export default function TradePlanCard({
 
   return (
     <div className="space-y-4 tr-fade-in">
-      {/* Row 1: Actionable Trade Plan (8 cols) paired evenly with Quick Paper Ticket (4 cols) — zero empty void */}
-      <div className={quickPaperSlot ? "grid items-start gap-5 xl:grid-cols-12" : ""}>
+      {/* Row 1: Full-Width Actionable Trade Command Plan (clean 12-column rhythm, zero right-side void) */}
+      <div>
         <Glass3DCard
           as="section"
           tilt={false}
-          className={`p-6 space-y-5 ${quickPaperSlot ? "xl:col-span-8" : ""}`}
+          className="p-6 sm:p-7 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -454,24 +491,37 @@ export default function TradePlanCard({
                 Rule-based action, ATR risk levels, and multi-agent conviction
               </p>
             </div>
-            <div
-              className="inline-flex rounded-xl border p-0.5"
-              style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
-            >
-              {HORIZON_TABS.map((tab) => (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div
+                className="inline-flex rounded-xl border p-0.5"
+                style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
+              >
+                {HORIZON_TABS.map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveHorizon(tab.key)}
+                    className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
+                    style={{
+                      backgroundColor: activeHorizon === tab.key ? "var(--accent-soft)" : "transparent",
+                      color: activeHorizon === tab.key ? "var(--accent-primary)" : "var(--text-secondary)",
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {onOpenPaperTrade && (
                 <button
-                  key={tab.key}
                   type="button"
-                  onClick={() => setActiveHorizon(tab.key)}
-                  className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
-                  style={{
-                    backgroundColor: activeHorizon === tab.key ? "var(--accent-soft)" : "transparent",
-                    color: activeHorizon === tab.key ? "var(--accent-primary)" : "var(--text-secondary)",
-                  }}
+                  onClick={onOpenPaperTrade}
+                  className="tr-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                  style={{ borderColor: "var(--accent-ring)", color: "var(--accent-primary)" }}
                 >
-                  {tab.label}
+                  <span>Paper Portfolio</span>
+                  <span aria-hidden="true">→</span>
                 </button>
-              ))}
+              )}
             </div>
           </div>
 
@@ -579,10 +629,10 @@ export default function TradePlanCard({
                 const neuCnt = activeReps.length - bullCnt - bearCnt;
                 const verdictTitle =
                   rec.action === "BUY"
-                    ? `Worth Trading Into — ${symbol}`
+                    ? `Worth Trading Into: ${symbol}`
                     : rec.action === "SELL" || rec.action === "AVOID"
-                      ? `Not Worth Trading Right Now — ${symbol}`
-                      : `Wait for a Clearer Setup — ${symbol}`;
+                      ? `Not Worth Trading Right Now: ${symbol}`
+                      : `Wait for a Clearer Setup: ${symbol}`;
                 const verdictAccent =
                   rec.action === "BUY"
                     ? "var(--bullish)"
@@ -594,7 +644,7 @@ export default function TradePlanCard({
                     ? `${bullCnt} of ${activeReps.length} unified AI, Backtest & Hedge Fund Quant channels agree on upside momentum with defined downside risk.`
                     : rec.action === "SELL" || rec.action === "AVOID"
                       ? `Risk outweighs reward right now (${bearCnt} bearish vs ${bullCnt} bullish across AI, Backtest & Quant models). Protect capital.`
-                      : `Signals are mixed (${bullCnt} bullish, ${neuCnt} neutral, ${bearCnt} bearish) — hold existing positions with stops, or wait for breakout confirmation.`;
+                      : `Signals are mixed (${bullCnt} bullish, ${neuCnt} neutral, ${bearCnt} bearish) - hold existing positions with stops, or wait for breakout confirmation.`;
                 return (
                   <div
                     className="tr-glass-tile border-l-4 p-4 space-y-2.5"
@@ -637,7 +687,7 @@ export default function TradePlanCard({
                         >
                           {agentResult.decision.regime_weighting_mode || "ADAPTIVE"} WEIGHTS
                         </span>
-                        <span>{agentResult.decision.regime_weighting_note}</span>
+                        <span>{stripEmDashes(agentResult.decision.regime_weighting_note)}</span>
                       </div>
                     )}
                   </div>
@@ -668,7 +718,7 @@ export default function TradePlanCard({
                     val:
                       rec.entry_zone.length >= 2
                         ? `${fmtMoney(rec.entry_zone[0], cur)}–${fmtMoney(rec.entry_zone[1], cur)}`
-                        : "—",
+                        : "-",
                     color: "var(--text-primary)",
                     consumer: true,
                   },
@@ -677,7 +727,7 @@ export default function TradePlanCard({
                   { label: "Target 2", val: fmtMoney(rec.target_2, cur), color: "var(--accent-primary)", consumer: false },
                   {
                     label: "Risk / Reward",
-                    val: rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—",
+                    val: rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "-",
                     color: "var(--text-primary)",
                     consumer: false,
                   },
@@ -782,7 +832,7 @@ export default function TradePlanCard({
                   <h3 className="tr-micro-label" style={{ color: "var(--positive-ink)" }}>
                     If you already own {symbol}
                   </h3>
-                  <p className="mt-1.5 text-[14px] leading-relaxed">{rec.if_you_own}</p>
+                  <p className="mt-1.5 text-[14px] leading-relaxed">{stripEmDashes(rec.if_you_own)}</p>
                 </div>
                 <div
                   className="tr-glass-tile border-l-2 p-4"
@@ -791,11 +841,11 @@ export default function TradePlanCard({
                   <h3 className="tr-micro-label" style={{ color: "var(--caution-ink)" }}>
                     If you don&apos;t own it yet
                   </h3>
-                  <p className="mt-1.5 text-[14px] leading-relaxed">{rec.if_you_dont_own}</p>
+                  <p className="mt-1.5 text-[14px] leading-relaxed">{stripEmDashes(rec.if_you_dont_own)}</p>
                 </div>
               </div>
 
-              {/* Executive Investment Thesis — immediately visible, zero extra click */}
+              {/* Executive Investment Thesis - immediately visible, zero extra click */}
               {(() => {
                 const thesis = buildExecutiveThesis(symbol, rec.action, agentResult, rec);
                 return (
@@ -808,7 +858,7 @@ export default function TradePlanCard({
                         {thesis.bullPoints.map((pt, i) => (
                           <li key={i} className="flex items-start gap-2.5">
                             <span className="mt-0.5 shrink-0 font-bold" style={{ color: "var(--positive-ink)" }}>✓</span>
-                            <span>{pt}</span>
+                            <span>{stripEmDashes(pt)}</span>
                           </li>
                         ))}
                       </ul>
@@ -821,7 +871,7 @@ export default function TradePlanCard({
                         {thesis.watchPoints.map((w, i) => (
                           <li key={i} className="flex items-start gap-2.5">
                             <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: "var(--cautious)" }} />
-                            <span>{w}</span>
+                            <span>{stripEmDashes(w)}</span>
                           </li>
                         ))}
                       </ul>
@@ -832,11 +882,9 @@ export default function TradePlanCard({
             </div>
           )}
         </Glass3DCard>
-
-        {quickPaperSlot && <div className="xl:col-span-4">{quickPaperSlot}</div>}
       </div>
 
-      {/* Row 2: Full-Width Company Context, Regime & 360° Health (spans all 12 cols — zero empty right div) */}
+      {/* Row 2: Full-Width Company Context, Regime & 360° Health (spans all 12 cols - zero empty right div) */}
       {plan && rec && (
         <div className="grid gap-4 lg:grid-cols-12">
           {(agentResult?.company_overview || quickBrief?.overview) && (
@@ -877,7 +925,7 @@ export default function TradePlanCard({
                     >
                       {regime.regime.replace(/_/g, " ")}
                     </span>
-                    <span style={{ color: "var(--text-secondary)" }}>{regime.explanation}</span>
+                    <span style={{ color: "var(--text-secondary)" }}>{stripEmDashes(regime.explanation)}</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <span className="font-mono text-xs tr-tabular" style={{ color: "var(--text-muted)" }}>
@@ -912,7 +960,7 @@ export default function TradePlanCard({
                     <div style={{ width: `${markovOdds.next_day_odds_pct.BEAR}%`, backgroundColor: "var(--bearish)" }} />
                   </div>
                   <p className="text-[13px] leading-snug" style={{ color: "var(--text-secondary)" }}>
-                    {markovOdds.plain_english_summary}
+                    {stripEmDashes(markovOdds.plain_english_summary)}
                   </p>
                 </div>
               )}
@@ -1031,9 +1079,9 @@ export default function TradePlanCard({
               </div>
             </div>
 
-            {/* Compact Interactive Spoke Pills (Layer 2) OR Expanded Cards */}
+            {/* Symmetrical 3x3 Analyst Grid (Compact Pill View OR Full Readable Cards) */}
             {!expandAllChannels ? (
-              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {visibleReports.map((rep) => {
                   const dir = rep.direction.toUpperCase();
                   const wVal = appliedW[rep.agent];
@@ -1044,31 +1092,43 @@ export default function TradePlanCard({
                       : dir === "BEARISH"
                         ? "var(--bearish)"
                         : "var(--text-muted)";
+                  const parsed = formatReadableAgentSummary(rep.agent, rep.summary, uiMode);
                   return (
                     <button
                       key={rep.agent}
                       type="button"
                       onClick={() => setDrawerAgentName(rep.agent)}
-                      className="tr-glass-tile tr-glass-tile-interactive tr-press flex flex-col justify-between p-3.5 text-left"
+                      className="tr-glass-tile tr-glass-tile-interactive tr-press flex flex-col justify-between p-4 text-left"
                     >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span className="flex items-center gap-2 text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} />
-                          <span className="truncate">{channelLabel(rep.agent)}</span>
-                        </span>
-                        <span className="shrink-0 font-mono text-[10.5px] font-semibold" style={{ color: "var(--accent-primary)" }}>
-                          {wPct != null ? `${wPct}% wt` : dir}
-                        </span>
+                      <div>
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="flex items-center gap-2 text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: dotColor }} />
+                            <span className="truncate">{channelLabel(rep.agent)}</span>
+                          </span>
+                          <span className="shrink-0 font-mono text-[10.5px] font-semibold" style={{ color: "var(--accent-primary)" }}>
+                            {wPct != null ? `${wPct}% wt` : dir}
+                          </span>
+                        </div>
+                        <p className="mt-2 line-clamp-2 text-[13.5px] font-medium leading-[1.55]" style={{ color: "var(--text-primary)" }}>
+                          {parsed.lead}
+                        </p>
+                        {parsed.detail && (
+                          <p className="mt-1 line-clamp-2 text-[12.5px] leading-[1.55]" style={{ color: "var(--text-secondary)" }}>
+                            {parsed.detail}
+                          </p>
+                        )}
                       </div>
-                      <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                        {rep.summary}
-                      </p>
+                      <div className="mt-3 flex items-center justify-between border-t pt-2 text-[11px]" style={{ borderColor: "var(--glass-border)", color: "var(--text-muted)" }}>
+                        <span className="font-mono font-semibold" style={{ color: dotColor }}>{dir}</span>
+                        <span>Inspect evidence →</span>
+                      </div>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
                 {visibleReports.map((rep) => {
                   const dir = rep.direction.toUpperCase();
                   const wVal = appliedW[rep.agent];
@@ -1085,37 +1145,48 @@ export default function TradePlanCard({
                       : dir === "BEARISH"
                         ? "var(--negative-ink)"
                         : "var(--text-secondary)";
+                  const parsed = formatReadableAgentSummary(rep.agent, rep.summary, uiMode);
                   return (
                     <div
                       key={rep.agent}
                       onClick={() => setDrawerAgentName(rep.agent)}
-                      className="tr-glass-tile tr-glass-tile-interactive cursor-pointer px-4 py-3.5 space-y-1.5"
+                      className="tr-glass-tile tr-glass-tile-interactive flex cursor-pointer flex-col justify-between p-4.5 space-y-2.5"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <strong className="text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                          {channelLabel(rep.agent)}
-                        </strong>
-                        <div className="flex items-center gap-1.5">
-                          {wPct != null && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                            {channelLabel(rep.agent)}
+                          </strong>
+                          <div className="flex items-center gap-1.5">
+                            {wPct != null && (
+                              <span
+                                className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                                style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-muted)" }}
+                                title="Regime-adaptive weight given to this channel in the final decision"
+                              >
+                                {wPct}% wt
+                              </span>
+                            )}
                             <span
-                              className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
-                              style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-muted)" }}
-                              title="Regime-adaptive weight given to this channel in the final decision"
+                              className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                              style={{ backgroundColor: pillBg, color: pillFg }}
                             >
-                              {wPct}% wt
+                              {dir}
                             </span>
-                          )}
-                          <span
-                            className="shrink-0 rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
-                            style={{ backgroundColor: pillBg, color: pillFg }}
-                          >
-                            {dir}
-                          </span>
+                          </div>
                         </div>
+                        <p className="text-[14px] font-medium leading-[1.6]" style={{ color: "var(--text-primary)" }}>
+                          {parsed.lead}
+                        </p>
+                        {parsed.detail && (
+                          <p className="text-[13.5px] leading-[1.65]" style={{ color: "var(--text-secondary)" }}>
+                            {parsed.detail}
+                          </p>
+                        )}
                       </div>
-                      <p className="text-[14px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                        {rep.summary}
-                      </p>
+                      <div className="border-t pt-2 text-right text-[11px] font-medium" style={{ borderColor: "var(--glass-border)", color: "var(--accent-primary)" }}>
+                        View detailed metrics →
+                      </div>
                     </div>
                   );
                 })}
@@ -1171,7 +1242,7 @@ export default function TradePlanCard({
                       Executive Analyst Conclusion
                     </div>
                     <p className="text-[14.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
-                      {selectedRep.summary}
+                      {stripEmDashes(selectedRep.summary)}
                     </p>
                   </div>
 

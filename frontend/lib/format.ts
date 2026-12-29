@@ -9,7 +9,7 @@
 export function formatNumber(
   value: string | number | null | undefined,
 ): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "-";
   const number = Number(value);
   if (Number.isNaN(number)) return String(value);
   return new Intl.NumberFormat("en-IN", {
@@ -21,7 +21,7 @@ export function formatNumber(
 export function formatPercent(
   value: string | number | null | undefined,
 ): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "-";
   const number = Number(value);
   if (Number.isNaN(number)) return `${value}`;
   return `${number >= 0 ? "+" : ""}${number.toFixed(2)}%`;

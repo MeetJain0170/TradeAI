@@ -1,4 +1,4 @@
-"""Phase U4: Institutional Portfolio Optimization — Black-Litterman + AI Views, NCO, HERC, CVaR & EVT Tail Risk.
+"""Phase U4: Institutional Portfolio Optimization - Black-Litterman + AI Views, NCO, HERC, CVaR & EVT Tail Risk.
 
 Implements:
 1. Black & Litterman (1992) + He & Litterman (1999) + Idzorek (2005) Posterior Expected Returns
@@ -171,7 +171,7 @@ def compute_nco_and_herc_weights(
     max_clusters: int = 4,
     annualization: int = 252,
 ) -> dict[str, dict[str, float]]:
-    """Compute Nested Clustered Optimization (NCO — López de Prado 2019) & HERC (Raffinot 2018) weights."""
+    """Compute Nested Clustered Optimization (NCO - López de Prado 2019) & HERC (Raffinot 2018) weights."""
     rets = return_panel.fillna(0.0).astype(float)
     cols = list(rets.columns)
     n = len(cols)

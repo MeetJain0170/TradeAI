@@ -15,7 +15,7 @@ Fields emitted
 ``message``
     The formatted log message (after %-interpolation).
 ``service``
-    Always ``"tradeai-api"`` — useful for log aggregation when multiple
+    Always ``"tradeai-api"`` - useful for log aggregation when multiple
     services emit to the same sink.
 ``environment``
     Current ``APP_ENV`` value (``development`` / ``staging`` /
@@ -42,7 +42,7 @@ objects to a logger**.  Specifically:
 
 * Do not log ``settings`` objects or any field containing a
   ``SecretStr``.
-* Do not log ``request.headers`` — extract only the fields you need.
+* Do not log ``request.headers`` - extract only the fields you need.
 * Do not log ``Authorization`` header values.
 
 As a secondary, defence-in-depth measure the formatter applies a

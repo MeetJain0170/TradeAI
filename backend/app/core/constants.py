@@ -1,6 +1,6 @@
 """Application-wide constants.
 
-This module holds values that are truly constant — they do not change
+This module holds values that are truly constant - they do not change
 between environments and are not user-configurable.
 
 Separation from configuration

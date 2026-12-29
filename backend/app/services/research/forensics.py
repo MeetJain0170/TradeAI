@@ -1,12 +1,12 @@
 """Phase U2: 20-Year XBRL / Multi-Cycle Financial Extractor & Deterministic Accounting Forensics.
 
 Implements peer-reviewed forensic & fundamental quant scores:
-1. Piotroski F-Score (0-9) — Piotroski (2000)
-2. Beneish M-Score (8-variable earnings manipulation detector) — Beneish (1999)
-3. Altman Z / Z''-Score (bankruptcy & credit distress) — Altman (1968, 2000)
-4. Sloan Operating Accrual Ratio — Sloan (1996)
-5. ROIC vs. WACC Economic Value Added (EVA) & 5-Way DuPont — Damodaran (2007)
-6. Lazy Prices YoY Filing Text Diff & Loughran-McDonald Risk Lexicon — Cohen, Malloy & Nguyen (2020)
+1. Piotroski F-Score (0-9) - Piotroski (2000)
+2. Beneish M-Score (8-variable earnings manipulation detector) - Beneish (1999)
+3. Altman Z / Z''-Score (bankruptcy & credit distress) - Altman (1968, 2000)
+4. Sloan Operating Accrual Ratio - Sloan (1996)
+5. ROIC vs. WACC Economic Value Added (EVA) & 5-Way DuPont - Damodaran (2007)
+6. Lazy Prices YoY Filing Text Diff & Loughran-McDonald Risk Lexicon - Cohen, Malloy & Nguyen (2020)
 """
 
 from __future__ import annotations

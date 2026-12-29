@@ -51,7 +51,7 @@ function Metric({
 }
 
 function format(value: number | null | undefined, digits = 2) {
-  return value == null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
+  return value == null || !Number.isFinite(value) ? "-" : value.toFixed(digits);
 }
 
 function toneForOscillator(value: number | null | undefined, low: number, high: number) {
@@ -179,8 +179,8 @@ export default function TechnicalAnalysis({
         </div>
         {indicatorsData && (
           <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
-            <span>Schema {indicatorsData.feature_schema_version ?? "—"}</span>
-            <span>Warm-up {indicatorsData.warmup_period ?? "—"}</span>
+            <span>Schema {indicatorsData.feature_schema_version ?? "-"}</span>
+            <span>Warm-up {indicatorsData.warmup_period ?? "-"}</span>
             <span>{indicatorsData.count} bars</span>
           </div>
         )}
@@ -251,7 +251,7 @@ export default function TechnicalAnalysis({
 }
 
 function formatCompact(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
+  if (value == null || !Number.isFinite(value)) return "-";
   if (Math.abs(value) >= 1e9) return `${(value / 1e9).toFixed(2)}B`;
   if (Math.abs(value) >= 1e6) return `${(value / 1e6).toFixed(2)}M`;
   if (Math.abs(value) >= 1e3) return `${(value / 1e3).toFixed(2)}K`;

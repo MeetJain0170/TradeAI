@@ -50,7 +50,7 @@ def parse_log_line(buf: StringIO) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ #
-# JSONFormatter — structure                                           #
+# JSONFormatter - structure                                           #
 # ------------------------------------------------------------------ #
 
 
@@ -180,7 +180,7 @@ class TestSecretScrubber:
         """market_api_key_count=5 should NOT be redacted (compound word)."""
         # The scrubber pattern requires the key to appear as a standalone word.
         # 'market_api_key_count' does not match because 'api_key' is not
-        # bounded — it's embedded in a longer word.
+        # bounded - it's embedded in a longer word.
         result = _scrub_secrets("market_api_key_count=5")
         # This should pass through unchanged (no false positive).
         assert result == "market_api_key_count=5"

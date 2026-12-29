@@ -333,19 +333,49 @@ export default function WebGLMarketField({
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
 
+    let isLight = document.documentElement.getAttribute("data-theme") === "light";
+    const themeObserver = new MutationObserver(() => {
+      isLight = document.documentElement.getAttribute("data-theme") === "light";
+      if (reduced) renderFrame(performance.now());
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+
+    let scrollProg = 0;
+    const onScroll = () => {
+      scrollProg = Math.min(1, Math.max(0, window.scrollY / 900));
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+
+    let inView = true;
+    const io = new IntersectionObserver(
+      (entries) => {
+        inView = entries[0]?.isIntersecting ?? true;
+      },
+      { threshold: 0.01 },
+    );
+    io.observe(canvas);
+
     let rafId = 0;
+    let lastDraw = 0;
     let startTime = performance.now();
     let hidden = document.hidden;
+    const minFrameMs = variant === "hero" ? 16 : 33;
 
     const renderFrame = (now: number) => {
+      if (!reduced && !hidden) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+      if (!inView && !reduced) return;
+      if (!reduced && now - lastDraw < minFrameMs) return;
+      lastDraw = now;
+
       const t = reduced ? 1.8 : (now - startTime) * 0.001;
       mouseCurrent.x += (mouseTarget.x - mouseCurrent.x) * 0.045;
       mouseCurrent.y += (mouseTarget.y - mouseCurrent.y) * 0.045;
-
-      const isLight = document.documentElement.getAttribute("data-theme") === "light";
-      const scrollProg = parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue("--scroll-progress") || "0",
-      ) || 0;
 
       const baseRgb: [number, number, number] = isLight ? [0.42, 0.40, 0.36] : [0.64, 0.62, 0.58];
       const accentRgb: [number, number, number] = isLight ? [0.604, 0.420, 0.086] : [0.831, 0.686, 0.216];
@@ -396,10 +426,6 @@ export default function WebGLMarketField({
       gl.uniform3f(ptLoc.colorAccent, accentRgb[0], accentRgb[1], accentRgb[2]);
       gl.uniform1f(ptLoc.isLight, isLight ? 1.0 : 0.0);
       gl.drawArrays(gl.POINTS, 0, ptCount);
-
-      if (!reduced && !hidden) {
-        rafId = window.requestAnimationFrame(renderFrame);
-      }
     };
 
     const onVisibility = () => {
@@ -419,6 +445,9 @@ export default function WebGLMarketField({
       window.cancelAnimationFrame(rafId);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("scroll", onScroll);
+      themeObserver.disconnect();
+      io.disconnect();
       ro.disconnect();
       gl.deleteBuffer(ptPosBuf);
       gl.deleteBuffer(ptSizeBuf);

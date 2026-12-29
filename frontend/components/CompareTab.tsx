@@ -142,7 +142,7 @@ function buildComparisonNarrative(data: CompareStocksResponse): ComparisonNarrat
     }
     if (it.pe != null && it.pe > 0) {
       if (it.pe < 2.0) {
-        weaknesses.push(`Unusually low ${it.pe.toFixed(1)}x P/E — verify for one-off earnings distortion`);
+        weaknesses.push(`Unusually low ${it.pe.toFixed(1)}x P/E - verify for one-off earnings distortion`);
       } else if (avgPe != null && it.pe <= avgPe - 2.5) {
         strengths.push(`More attractive valuation (${it.pe.toFixed(1)}x P/E vs ${avgPe.toFixed(1)}x group avg)`);
       } else if (avgPe != null && it.pe >= avgPe + 6) {
@@ -163,7 +163,7 @@ function buildComparisonNarrative(data: CompareStocksResponse): ComparisonNarrat
     if (weaknesses.length === 0) {
       weaknesses.push(
         idx === 0
-          ? `Leads the group overall — monitor valuation (${it.pe != null ? `${it.pe.toFixed(1)}x P/E` : "multiple"}) and near-term pullbacks`
+          ? `Leads the group overall - monitor valuation (${it.pe != null ? `${it.pe.toFixed(1)}x P/E` : "multiple"}) and near-term pullbacks`
           : `Trails #1 ${top.symbol} on overall composite balance (${it.composite_score} vs ${top.composite_score})`,
       );
     }
@@ -190,7 +190,7 @@ const PRESETS: { label: string; symbols: string[] }[] = [
 ];
 
 function fmtCompactMcap(val: number | null, cur: string): string {
-  if (val == null || !Number.isFinite(val)) return "—";
+  if (val == null || !Number.isFinite(val)) return "-";
   const abs = Math.abs(val);
   if (abs >= 1e12) return `${cur}${(val / 1e12).toFixed(2)}T`;
   if (abs >= 1e9) return `${cur}${(val / 1e9).toFixed(2)}B`;
@@ -199,7 +199,7 @@ function fmtCompactMcap(val: number | null, cur: string): string {
 }
 
 function fmtPct(val: number | null): string {
-  if (val == null || !Number.isFinite(val)) return "—";
+  if (val == null || !Number.isFinite(val)) return "-";
   return `${val >= 0 ? "+" : ""}${val.toFixed(1)}%`;
 }
 
@@ -365,7 +365,7 @@ export default function CompareTab({
     {
       label: "Last Price",
       render: (it) => ({
-        text: it.price != null ? `${it.currency}${it.price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—",
+        text: it.price != null ? `${it.currency}${it.price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "-",
       }),
     },
     {
@@ -387,7 +387,7 @@ export default function CompareTab({
       label: "Trend & RSI-14",
       devOnly: true,
       render: (it) => ({
-        text: `${it.trend} · RSI ${it.rsi14 != null ? it.rsi14.toFixed(1) : "—"}`,
+        text: `${it.trend} · RSI ${it.rsi14 != null ? it.rsi14.toFixed(1) : "-"}`,
         tone: it.trend === "BULLISH" ? "pos" : it.trend === "BEARISH" ? "neg" : "muted",
       }),
     },
@@ -405,14 +405,14 @@ export default function CompareTab({
             ? it.pe > 0 && it.pe < 2.0
               ? `${it.pe.toFixed(1)}x*`
               : `${it.pe.toFixed(1)}x`
-            : "—",
+            : "-",
         tone: it.pe != null && it.pe > 0 && it.pe < 2.0 ? "muted" : undefined,
       }),
     },
     {
       label: "Price / Book",
       devOnly: true,
-      render: (it) => ({ text: it.pb != null ? `${it.pb.toFixed(2)}x` : "—" }),
+      render: (it) => ({ text: it.pb != null ? `${it.pb.toFixed(2)}x` : "-" }),
     },
     {
       label: "Revenue Growth",
@@ -426,7 +426,7 @@ export default function CompareTab({
       label: "ROE",
       winnerKey: "profitability",
       render: (it) => ({
-        text: it.roe_pct != null ? `${it.roe_pct.toFixed(1)}%` : "—",
+        text: it.roe_pct != null ? `${it.roe_pct.toFixed(1)}%` : "-",
         tone: it.roe_pct != null && it.roe_pct >= 15 ? "pos" : undefined,
       }),
     },
@@ -434,14 +434,14 @@ export default function CompareTab({
       label: "Operating Margin",
       devOnly: true,
       render: (it) => ({
-        text: it.operating_margin_pct != null ? `${it.operating_margin_pct.toFixed(1)}%` : "—",
+        text: it.operating_margin_pct != null ? `${it.operating_margin_pct.toFixed(1)}%` : "-",
       }),
     },
     {
       label: "Debt / Equity",
       devOnly: true,
       render: (it) => ({
-        text: it.debt_to_equity != null ? it.debt_to_equity.toFixed(2) : "—",
+        text: it.debt_to_equity != null ? it.debt_to_equity.toFixed(2) : "-",
         tone: it.debt_to_equity != null && it.debt_to_equity > 1.5 ? "neg" : undefined,
       }),
     },
@@ -603,7 +603,7 @@ export default function CompareTab({
           </div>
         ) : data && data.items.length > 0 ? (
           <>
-            {/* Symmetrical Ranked Leaderboard — strict CSS grid locks every score bar identically vertically */}
+            {/* Symmetrical Ranked Leaderboard - strict CSS grid locks every score bar identically vertically */}
             <div className="mt-5 space-y-2">
               {[...data.items]
                 .sort((a, b) => b.composite_score - a.composite_score)
@@ -723,7 +723,7 @@ export default function CompareTab({
                             key={item.symbol}
                             className="whitespace-nowrap px-4 py-2.5 font-mono tr-tabular"
                             style={{ color }}
-                            title={isAnomalousPe ? "Unusually low P/E (<2x) — check for one-off earnings distortion" : undefined}
+                            title={isAnomalousPe ? "Unusually low P/E (<2x) - check for one-off earnings distortion" : undefined}
                           >
                             <span className="inline-flex items-center gap-1.5">
                               <span>{cell.text}</span>

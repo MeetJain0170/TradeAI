@@ -1,4 +1,4 @@
-"""MarketData ORM model — OHLCV candles for all tracked instruments."""
+"""MarketData ORM model - OHLCV candles for all tracked instruments."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from app.infrastructure.database.models.base_model import BaseModel
 class MarketData(BaseModel):
     """OHLCV candle entity mapping to the ``market_data`` table.
 
-    The ``(stock_id, timestamp, interval)`` triple is unique — duplicate
+    The ``(stock_id, timestamp, interval)`` triple is unique - duplicate
     candles are silently ignored by ``bulk_upsert`` via ON CONFLICT DO NOTHING.
 
     Notes
@@ -67,7 +67,7 @@ class MarketData(BaseModel):
         comment="Candle interval: 1m | 5m | 15m | 30m | 1h | 4h | 1d | 1wk",
     )
 
-    # OHLCV — DECIMAL(20, 8) supports crypto/forex/futures precision
+    # OHLCV - DECIMAL(20, 8) supports crypto/forex/futures precision
     open: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     high: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     low: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)

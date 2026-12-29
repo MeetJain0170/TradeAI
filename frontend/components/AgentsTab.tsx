@@ -482,7 +482,7 @@ export default function AgentsTab({
                   Bull vs. Bear Debate Active ({bulls.length} Bullish vs {bears.length} Bearish · Split {Math.round(split * 100)}%):
                 </span>{" "}
                 <span style={{ color: "var(--text-secondary)" }}>
-                  Borderline conviction detected — inspect individual agent cards below for full evidence citations &amp; fallback reasons.
+                  Borderline conviction detected - inspect individual agent cards below for full evidence citations &amp; fallback reasons.
                 </span>
               </div>
             );
@@ -513,7 +513,7 @@ export default function AgentsTab({
             )}
           </div>
           <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
-            Champion {result.ml_prediction.model_version ?? "v1"} · Brier {result.ml_prediction.oos_brier_score ?? "—"}
+            Champion {result.ml_prediction.model_version ?? "v1"} · Brier {result.ml_prediction.oos_brier_score ?? "-"}
           </span>
         </div>
       )}
@@ -762,7 +762,7 @@ export default function AgentsTab({
                   )}
                 </div>
                 <h3 className="mt-1 text-base font-semibold">
-                  {activeRep.agent} — {activeRep.role}
+                  {activeRep.agent} - {activeRep.role}
                 </h3>
               </div>
               <button

@@ -177,7 +177,7 @@ async def get_portfolio_xray(
                         "severity": "HIGH",
                         "symbol": sym,
                         "title": "Stop-Loss Breached",
-                        "detail": f"{sym} ({cur}{px:,.2f}) is at/below your stop-loss ({cur}{sl:,.2f}) — review exit immediately.",
+                        "detail": f"{sym} ({cur}{px:,.2f}) is at/below your stop-loss ({cur}{sl:,.2f}) - review exit immediately.",
                     })
                 elif dist_sl <= 3.5:
                     alerts.append({
@@ -193,7 +193,7 @@ async def get_portfolio_xray(
                         "severity": "MEDIUM",
                         "symbol": sym,
                         "title": "Profit Target Reached",
-                        "detail": f"{sym} ({cur}{px:,.2f}) reached target ({cur}{tp:,.2f}) — consider booking partial profits or trailing stop.",
+                        "detail": f"{sym} ({cur}{px:,.2f}) reached target ({cur}{tp:,.2f}) - consider booking partial profits or trailing stop.",
                     })
                 elif dist_tp <= 3.5:
                     alerts.append({
@@ -247,7 +247,7 @@ async def get_portfolio_xray(
                 "severity": "HIGH",
                 "symbol": sec_row["sector"],
                 "title": f"Sector Concentration: {sec_row['sector']} ({sec_row['weight_pct']}%)",
-                "detail": f"{sec_row['weight_pct']}% of invested capital is in {sec_row['sector']} — diversify across uncorrelated sectors.",
+                "detail": f"{sec_row['weight_pct']}% of invested capital is in {sec_row['sector']} - diversify across uncorrelated sectors.",
             })
 
     cash_pct = round((cash / equity) * 100.0, 1) if equity > 0 else 100.0

@@ -22,19 +22,19 @@ const HORIZONS: {
     key: "short",
     label: "Short",
     shortHint: "~2 weeks",
-    tooltip: "Short · ~2 weeks (10 trading days) — Swing trades, momentum & near-term catalysts",
+    tooltip: "Short · ~2 weeks (10 trading days) - Swing trades, momentum & near-term catalysts",
   },
   {
     key: "medium",
     label: "Medium",
     shortHint: "~1.5 months",
-    tooltip: "Medium · ~1.5 months (30 trading days) — Positional trades balancing trend & news",
+    tooltip: "Medium · ~1.5 months (30 trading days) - Positional trades balancing trend & news",
   },
   {
     key: "long",
     label: "Long",
     shortHint: "~4.5 months",
-    tooltip: "Long · ~4.5 months (90 trading days) — Multi-month investing, fundamentals & filings",
+    tooltip: "Long · ~4.5 months (90 trading days) - Multi-month investing, fundamentals & filings",
   },
 ];
 
@@ -60,6 +60,7 @@ export default function CommandHeader({
   canExportTearsheet = false,
   onExportMarkdown,
   onPrintTearsheet,
+  hideProgressBar = false,
   uiMode = "consumer",
 }: {
   symbol: string;
@@ -83,6 +84,7 @@ export default function CommandHeader({
   canExportTearsheet?: boolean;
   onExportMarkdown?: () => void;
   onPrintTearsheet?: () => void;
+  hideProgressBar?: boolean;
   uiMode?: UIMode;
 }) {
   const price = quote ? Number(quote.price) : null;
@@ -113,7 +115,7 @@ export default function CommandHeader({
       </div>
 
       <div className="relative z-10 grid grid-cols-1 items-center gap-4 xl:grid-cols-12">
-        {/* Left 7 cols — Level 1 Display Stock Identity + Dominant Price Metric */}
+        {/* Left 7 cols - Level 1 Display Stock Identity + Dominant Price Metric */}
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 xl:col-span-7 xl:justify-start">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -173,7 +175,7 @@ export default function CommandHeader({
                 ? `${cur}${price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                 : quoteLoading
                   ? "Loading"
-                  : "—"}
+                  : "-"}
             </span>
             {change != null && changePct != null && (
               <span
@@ -209,7 +211,7 @@ export default function CommandHeader({
           </div>
         </div>
 
-        {/* Right 5 cols — Horizon Selector + Actions + Single Dominant Accent CTA */}
+        {/* Right 5 cols - Horizon Selector + Actions + Single Dominant Accent CTA */}
         <div className="flex flex-wrap items-center gap-2 xl:col-span-5 xl:justify-end">
           <div
             className="inline-flex rounded-xl border p-0.5"
@@ -219,7 +221,7 @@ export default function CommandHeader({
               <PortalTooltip
                 key={h.key}
                 title={`${h.label} (${h.shortHint})`}
-                description={h.tooltip.split(" — ")[1]}
+                description={h.tooltip.split(" - ")[1]}
                 trigger={
                   <button
                     type="button"
@@ -312,7 +314,7 @@ export default function CommandHeader({
         </div>
       </div>
 
-      {analyzing && (
+      {analyzing && !hideProgressBar && (
         <div
           className="relative z-10 mt-4 space-y-1.5 border-t pt-3.5"
           style={{ borderColor: "var(--glass-border)" }}

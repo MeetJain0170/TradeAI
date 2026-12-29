@@ -35,7 +35,7 @@ def _resolve_redis_url(raw_url: str) -> str:
     """Translate Docker-internal hostname to localhost when running outside a container.
 
     ``/.dockerenv`` is a zero-byte file created by Docker inside every
-    container — its presence is a reliable indicator that the process is
+    container - its presence is a reliable indicator that the process is
     running inside Docker.  When absent we assume a local developer machine
     and substitute the container service hostname ``redis`` with
     ``localhost`` so the port-forwarded Redis is reachable.
@@ -123,7 +123,7 @@ async def store_refresh_jti(jti: str, user_id: str, expire_seconds: int) -> None
     except (RedisError, Exception) as exc:
         if _is_production():
             raise InfrastructureError(f"Failed to store refresh JTI: {exc}") from exc
-        logger.warning("Redis unavailable — refresh JTI not persisted: %s", exc)
+        logger.warning("Redis unavailable - refresh JTI not persisted: %s", exc)
 
 
 async def is_jti_revoked(jti: str) -> bool:
@@ -143,7 +143,7 @@ async def is_jti_revoked(jti: str) -> bool:
             raise InfrastructureError(
                 f"Failed to verify JTI revocation: {exc}"
             ) from exc
-        logger.warning("Redis unavailable — JTI revocation check skipped: %s", exc)
+        logger.warning("Redis unavailable - JTI revocation check skipped: %s", exc)
         return False  # fail-open in dev/staging
 
 
@@ -160,7 +160,7 @@ async def revoke_jti(jti: str) -> None:
     except (RedisError, Exception) as exc:
         if _is_production():
             raise InfrastructureError(f"Failed to revoke JTI: {exc}") from exc
-        logger.warning("Redis unavailable — JTI revocation skipped: %s", exc)
+        logger.warning("Redis unavailable - JTI revocation skipped: %s", exc)
 
 
 # --------------------------------------------------------------------------- #
@@ -200,6 +200,6 @@ async def check_rate_limit(
         if _is_production():
             raise InfrastructureError(f"Rate limiter Redis failure: {exc}") from exc
         logger.warning(
-            "Redis unavailable — rate limiting disabled for this request: %s", exc
+            "Redis unavailable - rate limiting disabled for this request: %s", exc
         )
         return True, limit

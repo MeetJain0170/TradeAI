@@ -123,9 +123,9 @@ def _positioning(options: list[OptionItem], side: str) -> str | None:
 
     if abs(weighted_price_change) <= PRICE_CHANGE_THRESHOLD_PCT / 100:
         return (
-            "OI buildup — Premium direction unclear"
+            "OI buildup - Premium direction unclear"
             if oi_change > 0
-            else "OI unwinding — Premium direction unclear"
+            else "OI unwinding - Premium direction unclear"
             if oi_change < 0
             else "No material change"
         )
@@ -162,9 +162,9 @@ def _future_positioning(futures: list[FutureItem]) -> str | None:
     oi_change = cast(int, f.open_interest) - cast(int, f.previous_open_interest)
     if abs(price_change_pct) <= PRICE_CHANGE_THRESHOLD_PCT:
         if oi_change > 0:
-            return "OI buildup — Direction unclear"
+            return "OI buildup - Direction unclear"
         if oi_change < 0:
-            return "OI unwinding — Direction unclear"
+            return "OI unwinding - Direction unclear"
         return "No material change"
     if price_change_pct > 0 and oi_change > 0:
         return "Long buildup"

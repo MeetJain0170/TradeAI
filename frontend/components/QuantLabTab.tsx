@@ -180,7 +180,7 @@ export default function QuantLabTab({
               INSTITUTIONAL QUANTITATIVE WORKSTATION · UNBOUNDED v4 ENGINE
             </div>
             <h2 className="mt-1 text-lg font-bold tracking-tight">
-              Quant Lab — {symbol}
+              Quant Lab - {symbol}
             </h2>
           </div>
 
@@ -732,13 +732,13 @@ export default function QuantLabTab({
           {tearsheet && tearsheet.supply_chain_knowledge_graph.edges.length > 0 && (
             <div className="tr-surface p-5 space-y-3">
               <h3 className="text-sm font-bold">
-                Bi-Temporal Supply-Chain &amp; Macro Contagion Graph — {symbol}
+                Bi-Temporal Supply-Chain &amp; Macro Contagion Graph - {symbol}
               </h3>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 text-xs font-mono">
                 {tearsheet.supply_chain_knowledge_graph.edges.map((e, i) => (
                   <div key={i} className="tr-glass-tile p-2.5">
                     <span className="font-bold">{e.source}</span>{" "}
-                    <span style={{ color: "var(--accent-primary)" }}>—[{e.relation}]→</span>{" "}
+                    <span style={{ color: "var(--accent-primary)" }}>-[{e.relation}]→</span>{" "}
                     <span className="font-bold">{e.target}</span>{" "}
                     <span style={{ color: "var(--text-muted)" }}>(w={e.weight})</span>
                   </div>

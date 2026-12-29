@@ -9,7 +9,7 @@ const MARKET_FACTS: { tag: string; text: string }[] = [
   },
   {
     tag: "Compounding",
-    text: "Warren Buffett earned over 99% of his net worth after his 50th birthday — time in the market beats timing the market.",
+    text: "Warren Buffett earned over 99% of his net worth after his 50th birthday - time in the market beats timing the market.",
   },
   {
     tag: "Risk Math",
@@ -29,7 +29,7 @@ const MARKET_FACTS: { tag: string; text: string }[] = [
   },
   {
     tag: "Earnings Season",
-    text: "Stocks within 5 days of quarterly results frequently experience 2x to 3x their normal overnight gap volatility — even for mega-cap leaders.",
+    text: "Stocks within 5 days of quarterly results frequently experience 2x to 3x their normal overnight gap volatility - even for mega-cap leaders.",
   },
   {
     tag: "Quality Investing",
@@ -73,7 +73,7 @@ const MARKET_FACTS: { tag: string; text: string }[] = [
   },
   {
     tag: "Position Sizing",
-    text: "Professional fund managers rarely risk more than 1% to 2% of total portfolio capital on a single stop-loss — survival comes before home runs.",
+    text: "Professional fund managers rarely risk more than 1% to 2% of total portfolio capital on a single stop-loss - survival comes before home runs.",
   },
   {
     tag: "Insider Activity",
@@ -81,7 +81,7 @@ const MARKET_FACTS: { tag: string; text: string }[] = [
   },
   {
     tag: "Moving Averages",
-    text: "The 200-day moving average is one of the most widely watched institutional trendlines in global finance — acting as a dividing line between bull and bear regimes.",
+    text: "The 200-day moving average is one of the most widely watched institutional trendlines in global finance - acting as a dividing line between bull and bear regimes.",
   },
   {
     tag: "Mean Reversion",
@@ -89,7 +89,7 @@ const MARKET_FACTS: { tag: string; text: string }[] = [
   },
   {
     tag: "Concentration",
-    text: "Roughly 4% of listed stocks account for nearly all net wealth creation above Treasury bills over multi-decade periods — cutting losers early matters.",
+    text: "Roughly 4% of listed stocks account for nearly all net wealth creation above Treasury bills over multi-decade periods - cutting losers early matters.",
   },
   {
     tag: "Global Markets",
@@ -97,7 +97,7 @@ const MARKET_FACTS: { tag: string; text: string }[] = [
   },
   {
     tag: "Patience",
-    text: "Jesse Livermore noted that big money is not made by constant buying and selling — it is made by sitting tight on the right trend.",
+    text: "Jesse Livermore noted that big money is not made by constant buying and selling - it is made by sitting tight on the right trend.",
   },
 ];
 
@@ -584,7 +584,7 @@ export default function AnalysisWaitTheater({
           </div>
         </div>
 
-        {/* Right: Quick Interactive Mini-Game — Bull or Bear? */}
+        {/* Right: Quick Interactive Mini-Game - Bull or Bear? */}
         <div
           className="flex flex-col justify-between rounded-xl border p-4"
           style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--glass-border)" }}
@@ -647,7 +647,7 @@ export default function AnalysisWaitTheater({
               }}
             >
               <span className="leading-snug">
-                <strong>{guess === scenario.answer ? "Nice call! " : "Not quite — "}</strong>
+                <strong>{guess === scenario.answer ? "Nice call! " : "Not quite - "}</strong>
                 {scenario.explanation}
               </span>
               <button

@@ -9,7 +9,7 @@ function buildTearsheetMarkdown(
   const priceStr = quote?.price ? `${cur}${Number(quote.price).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "N/A";
   const generated = new Date(result.generated_at || Date.now()).toLocaleString();
   const lines: string[] = [
-    `# TradeAI Institutional Research Tearsheet — ${result.canonical_name} (${result.symbol})`,
+    `# TradeAI Institutional Research Tearsheet - ${result.canonical_name} (${result.symbol})`,
     "",
     `- **Exchange:** ${exchangeLabelFor(result.symbol)} | **Spot Price:** ${priceStr} | **Horizon:** ${result.horizon.toUpperCase()}`,
     `- **Decision Engine:** \`${result.decision.action}\` (Score: \`${result.decision.score >= 0 ? "+" : ""}${result.decision.score.toFixed(2)}\`, Confidence: \`${Math.round(result.decision.confidence * 100)}%\`)`,
@@ -44,11 +44,11 @@ function buildTearsheetMarkdown(
     for (const hz of ["intraday", "swing", "positional", "long_term"] as const) {
       const rec = result.trade_plan.horizons[hz];
       if (!rec) continue;
-      const ez = rec.entry_zone.length >= 2 ? `${cur}${rec.entry_zone[0].toFixed(2)}–${cur}${rec.entry_zone[1].toFixed(2)}` : "—";
-      const sl = rec.stop_loss != null ? `${cur}${rec.stop_loss.toFixed(2)}` : "—";
-      const t1 = rec.target_1 != null ? `${cur}${rec.target_1.toFixed(2)}` : "—";
-      const t2 = rec.target_2 != null ? `${cur}${rec.target_2.toFixed(2)}` : "—";
-      const rr = rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—";
+      const ez = rec.entry_zone.length >= 2 ? `${cur}${rec.entry_zone[0].toFixed(2)}–${cur}${rec.entry_zone[1].toFixed(2)}` : "-";
+      const sl = rec.stop_loss != null ? `${cur}${rec.stop_loss.toFixed(2)}` : "-";
+      const t1 = rec.target_1 != null ? `${cur}${rec.target_1.toFixed(2)}` : "-";
+      const t2 = rec.target_2 != null ? `${cur}${rec.target_2.toFixed(2)}` : "-";
+      const rr = rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "-";
       const mp = `${(rec.max_position_pct * 100).toFixed(1)}%`;
       lines.push(`| ${rec.label} | **${rec.action}** | ${ez} | ${sl} | ${t1} | ${t2} | ${rr} | ${mp} |`);
     }
@@ -58,7 +58,7 @@ function buildTearsheetMarkdown(
   lines.push("## Specialist Agent Committee", "");
   for (const rep of result.agent_reports) {
     lines.push(
-      `### ${rep.agent.replace("Agent", "")} — ${rep.direction} (${Math.round(rep.confidence * 100)}%)`,
+      `### ${rep.agent.replace("Agent", "")} - ${rep.direction} (${Math.round(rep.confidence * 100)}%)`,
       rep.summary,
       ...(rep.signals.length > 0 ? ["", `Key signals: ${rep.signals.join(" · ")}`] : []),
       "",
@@ -80,7 +80,7 @@ function buildTearsheetMarkdown(
   if (result.citations && result.citations.length > 0) {
     lines.push("## Cited Primary Filings & Verified Sources", "");
     for (const c of result.citations.slice(0, 10)) {
-      const urlPart = c.canonical_url ? ` — ${c.canonical_url}` : "";
+      const urlPart = c.canonical_url ? ` - ${c.canonical_url}` : "";
       lines.push(`- **[${c.citation_id}] ${c.canonical_source}:** ${c.title}${urlPart}`);
     }
     lines.push("");
@@ -122,14 +122,14 @@ export function printInstitutionalTearsheet(
     .map((hz) => {
       const rec = result.trade_plan?.horizons?.[hz];
       if (!rec) return "";
-      const ez = rec.entry_zone.length >= 2 ? `${cur}${rec.entry_zone[0].toFixed(2)}–${cur}${rec.entry_zone[1].toFixed(2)}` : "—";
+      const ez = rec.entry_zone.length >= 2 ? `${cur}${rec.entry_zone[0].toFixed(2)}–${cur}${rec.entry_zone[1].toFixed(2)}` : "-";
       return `<tr>
         <td><strong>${esc(rec.label)}</strong></td>
         <td><strong>${esc(rec.action)}</strong></td>
         <td>${esc(ez)}</td>
-        <td>${rec.stop_loss != null ? esc(`${cur}${rec.stop_loss.toFixed(2)}`) : "—"}</td>
-        <td>${rec.target_1 != null ? esc(`${cur}${rec.target_1.toFixed(2)}`) : "—"}</td>
-        <td>${rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "—"}</td>
+        <td>${rec.stop_loss != null ? esc(`${cur}${rec.stop_loss.toFixed(2)}`) : "-"}</td>
+        <td>${rec.target_1 != null ? esc(`${cur}${rec.target_1.toFixed(2)}`) : "-"}</td>
+        <td>${rec.risk_reward_ratio != null ? `${rec.risk_reward_ratio.toFixed(2)}x` : "-"}</td>
         <td>${(rec.max_position_pct * 100).toFixed(1)}%</td>
       </tr>`;
     })
@@ -157,7 +157,7 @@ export function printInstitutionalTearsheet(
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${esc(result.canonical_name)} (${esc(result.symbol)}) — TradeAI Tearsheet</title>
+  <title>${esc(result.canonical_name)} (${esc(result.symbol)}) - TradeAI Tearsheet</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 20px 28px; line-height: 1.42; font-size: 11.5px; }
     h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }

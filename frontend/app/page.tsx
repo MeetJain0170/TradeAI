@@ -41,7 +41,6 @@ import CommandHeader from "@/components/CommandHeader";
 import CommandPalette from "@/components/CommandPalette";
 import { useToast } from "@/components/ToastProvider";
 import TradePlanCard from "@/components/TradePlanCard";
-import QuickPaperWidget from "@/components/QuickPaperWidget";
 import PanelErrorBoundary from "@/components/PanelErrorBoundary";
 import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
 import {
@@ -615,6 +614,7 @@ export default function HomePage() {
               onPrintTearsheet={
                 agentResult ? () => printInstitutionalTearsheet(agentResult, quote) : undefined
               }
+              hideProgressBar={activeTab === "decision" && uiMode === "consumer"}
             />
 
             <div key={activeTab} className="tr-tab-transition">
@@ -652,16 +652,6 @@ export default function HomePage() {
                     conviction={agentResult?.conviction ?? null}
                     agentResult={agentResult}
                     quickBrief={quickBrief}
-                    quickPaperSlot={
-                      <PanelErrorBoundary label="Quick Paper Ticket">
-                        <QuickPaperWidget
-                          symbol={selectedSymbol}
-                          currentPrice={currentPrice}
-                          agentResult={agentResult}
-                          onOrderExecuted={refreshSidebarPortfolio}
-                        />
-                      </PanelErrorBoundary>
-                    }
                     onOpenBacktester={() => setActiveTab("backtest")}
                     onOpenNews={() => setActiveTab("evidence")}
                     onOpenChart={() => setActiveTab("chart")}

@@ -1,4 +1,4 @@
-"""Application core — cross-cutting infrastructure.
+"""Application core - cross-cutting infrastructure.
 
 Exports the public API surface of ``app.core`` so that importers can
 use short import paths::

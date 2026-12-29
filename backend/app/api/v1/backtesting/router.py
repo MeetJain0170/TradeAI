@@ -24,7 +24,7 @@ class BacktestRequest(BaseModel):
     strategy: StrategyName = "trend_momentum"
     period: str = Field(
         default="3y",
-        description="Any historical duration (e.g. 6mo, 1y, 2y, 3y, 5y, 10y, 20y, max) — zero enum cap.",
+        description="Any historical duration (e.g. 6mo, 1y, 2y, 3y, 5y, 10y, 20y, max) - zero enum cap.",
     )
     initial_capital: float = Field(default=100_000.0, gt=0)
     brokerage_bps: float = Field(default=15.0, ge=0, le=300)

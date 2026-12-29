@@ -58,10 +58,10 @@ function timeHorizonTag(raw?: string | null): string {
 }
 
 function shortSnippet(content: string, title: string): string {
-  let clean = content.replace(/\s+/g, " ").trim();
+  let clean = content.replace(/\s*\u2014\s*/g, " - ").replace(/\u2014/g, "-").replace(/\s+/g, " ").trim();
   const stripLeadingTitle = (text: string) => {
     if (text.toLowerCase().startsWith(title.toLowerCase())) {
-      return text.slice(title.length).replace(/^[\s.:—-]+/, "").trim();
+      return text.slice(title.length).replace(/^[\s.:\u2014-]+/, "").trim();
     }
     return text;
   };
@@ -624,7 +624,7 @@ export default function EvidenceNewsTab({
                     <div className="mt-0.5 font-mono">
                       {agentResult.timings_ms?.total
                         ? `${(agentResult.timings_ms.total / 1000).toFixed(1)}s`
-                        : "—"}
+                        : "-"}
                     </div>
                   </div>
                   <div>

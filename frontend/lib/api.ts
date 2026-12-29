@@ -1164,7 +1164,7 @@ export async function fetchDerivativesAnalytics(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 6 — RAG
+// Phase 6 - RAG
 // ---------------------------------------------------------------------------
 
 export type RAGEvidence = {
@@ -1264,7 +1264,7 @@ export async function searchRAG(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 6 — Research Intelligence
+// Phase 6 - Research Intelligence
 // ---------------------------------------------------------------------------
 
 export type ForecastHorizon = "short" | "medium" | "long";

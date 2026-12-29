@@ -334,7 +334,11 @@ export default function CommandPalette({
           </kbd>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        <div
+          data-lenis-prevent
+          onWheel={(e) => e.stopPropagation()}
+          className="flex-1 overflow-y-auto overscroll-contain p-2 space-y-1"
+        >
           {entries.length === 0 ? (
             <div className="py-10 text-center text-xs" style={{ color: "var(--text-muted)" }}>
               No matching stocks or commands for &ldquo;{query}&rdquo;.

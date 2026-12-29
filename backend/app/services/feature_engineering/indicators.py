@@ -289,7 +289,7 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
     df["ROLLING_VOLATILITY_20"] = returns.rolling(20).std(ddof=1) * np.sqrt(252)
     df["Z_SCORE_20"] = (close - rolling_mean) / rolling_std.replace(0, np.nan)
 
-    # SuperTrend (ATR 10, mult 3.0) — staple trend-following overlay on Upstox/TradingView
+    # SuperTrend (ATR 10, mult 3.0) - staple trend-following overlay on Upstox/TradingView
     if n >= 15:
         st_atr = AverageTrueRange(high=high, low=low, close=close, window=10).average_true_range()
         hl2 = (high + low) / 2.0
@@ -340,7 +340,7 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         df["SUPERTREND"] = _nan_series(df)
         df["SUPERTREND_DIR"] = _nan_series(df)
 
-    # Donchian Channel (20) — classic Turtle breakout & support/resistance channel
+    # Donchian Channel (20) - classic Turtle breakout & support/resistance channel
     if n >= 20:
         dc_u = high.rolling(20).max()
         dc_l = low.rolling(20).min()
@@ -352,7 +352,7 @@ def calculate_indicators(df: pd.DataFrame) -> pd.DataFrame:
         df["DONCHIAN_LOWER"] = _nan_series(df)
         df["DONCHIAN_MID"] = _nan_series(df)
 
-    # Keltner Channel (EMA20 ± 2.0 * ATR14) — paired with Bollinger Bands to detect TTM Volatility Squeeze
+    # Keltner Channel (EMA20 ± 2.0 * ATR14) - paired with Bollinger Bands to detect TTM Volatility Squeeze
     if n >= 20 and "EMA20" in df and "ATR14" in df:
         df["KELTNER_UPPER"] = df["EMA20"] + 2.0 * df["ATR14"]
         df["KELTNER_LOWER"] = df["EMA20"] - 2.0 * df["ATR14"]

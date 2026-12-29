@@ -62,7 +62,7 @@ def attribute_closed_trades(closed_trades: list[dict[str, Any]]) -> dict[str, An
     insights: list[str] = []
     if avg_win > 0 and avg_loss > 0 and avg_win < avg_loss * 0.9:
         insights.append(
-            f"Average winner (+{avg_win:.1f}%) is smaller than average loser (-{avg_loss:.1f}%) — consider letting winners run toward Target 1."
+            f"Average winner (+{avg_win:.1f}%) is smaller than average loser (-{avg_loss:.1f}%) - consider letting winners run toward Target 1."
         )
     elif avg_win > avg_loss * 1.4 and avg_loss > 0:
         insights.append(

@@ -31,7 +31,7 @@ class Permission(StrEnum):
 
 
 # Explicit permission grant per role.  Each entry lists only permissions
-# granted at that specific role — it is NOT cumulative (use
+# granted at that specific role - it is NOT cumulative (use
 # ``role_has_permission`` for queries, which looks up the mapping directly).
 ROLE_PERMISSIONS: dict[Role, set[Permission]] = {
     Role.ADMIN: {

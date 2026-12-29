@@ -41,7 +41,7 @@ class StrategyDSL(BaseModel):
     name: str = Field(default="Custom AI Strategy", max_length=160)
     universe: str = Field(
         default="ALL",
-        description="Market universe code (IN, US, UK, EU, JP, HK, GLOBAL, ALL, SINGLE) — zero 2-market restriction.",
+        description="Market universe code (IN, US, UK, EU, JP, HK, GLOBAL, ALL, SINGLE) - zero 2-market restriction.",
     )
     symbol: str | None = None
     lookback_years: int = Field(default=3, ge=1, le=35)

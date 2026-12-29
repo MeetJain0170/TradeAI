@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ============================================================================
-   TRADEAI DESIGN SYSTEM — FEY OBSIDIAN & CHAMPAGNE GOLD (DARK)
+   TRADEAI DESIGN SYSTEM - FEY OBSIDIAN & CHAMPAGNE GOLD (DARK)
                            PRIVATE WEALTH ALABASTER (LIGHT)
    Eight Institutional Principles:
    1. Strong Visual Hierarchy     2. 12-Column Responsive Grid
@@ -10,7 +10,7 @@
    7. Staggered & Scroll Motion   8. Portal-Safe Tactile Micro-Interactions
    ============================================================================ */
 
-/* Fey Obsidian & Champagne Gold — Warm Architectural Dark Mode (Default) */
+/* Fey Obsidian & Champagne Gold - Warm Architectural Dark Mode (Default) */
 :root,
 [data-theme="dark"],
 .dark {
@@ -61,7 +61,7 @@
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
 
-  /* Single Dominant Signature Accent — Brushed Champagne Gold */
+  /* Single Dominant Signature Accent - Brushed Champagne Gold */
   --accent: #d4af37;
   --accent-primary: #d4af37;
   --accent-hover: #e5c76b;
@@ -103,7 +103,7 @@
   color-scheme: dark;
 }
 
-/* Private Wealth Alabaster — Editorial Warm Paper Light Mode */
+/* Private Wealth Alabaster - Editorial Warm Paper Light Mode */
 [data-theme="light"],
 .light {
   --bg-canvas: #f6f4ef;
@@ -146,7 +146,7 @@
   --text-secondary: #46464e;
   --text-muted: #71717a;
 
-  /* Single Dominant Signature Accent — Burnished Heritage Gold */
+  /* Single Dominant Signature Accent - Burnished Heritage Gold */
   --accent: #9a6b16;
   --accent-primary: #9a6b16;
   --accent-hover: #7d5510;
@@ -336,23 +336,18 @@
 .tr-glass {
   position: relative;
   background: var(--glass-bg);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
   border: 1px solid var(--glass-border);
   border-top-color: var(--glass-highlight);
   border-radius: 16px;
   box-shadow: var(--glass-shadow);
   transition:
     border-color 220ms var(--ease-tactile),
-    box-shadow 260ms var(--ease-tactile),
-    transform 260ms var(--ease-tactile);
+    box-shadow 260ms var(--ease-tactile);
 }
 
 .tr-glass-3d {
   position: relative;
   background: var(--glass-bg);
-  backdrop-filter: blur(26px) saturate(160%);
-  -webkit-backdrop-filter: blur(26px) saturate(160%);
   border: 1px solid var(--glass-border);
   border-top-color: var(--glass-highlight);
   border-radius: 18px;
@@ -628,12 +623,9 @@
   animation: trWordReveal 580ms var(--ease-out-expo) both;
 }
 
-/* Scroll-linked atmospheric parallax backdrop */
+/* Static ambient depth layer (zero per-scroll root invalidations) */
 .tr-scroll-atmosphere {
-  transform: translate3d(0, calc(var(--scroll-y, 0) * -0.06px), 0);
-  opacity: calc(1 - min(var(--scroll-progress, 0) * 0.55, 0.55));
-  transition: opacity 120ms linear;
-  will-change: transform, opacity;
+  pointer-events: none;
 }
 
 /* Subtle active nav accent rail */

@@ -2,7 +2,7 @@
 
 Stores the current request's unique identifier in a ``ContextVar`` so
 that it is accessible from any code running within the same async task
-chain — including logging formatters — without being threaded through
+chain - including logging formatters - without being threaded through
 every function signature.
 
 Usage

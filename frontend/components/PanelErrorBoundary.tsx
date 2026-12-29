@@ -41,7 +41,7 @@ export default class PanelErrorBoundary extends Component<Props, State> {
         <div className="tr-surface w-full overflow-hidden p-5 tr-fade-in">
           <p className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
             {this.state.isChunkError
-              ? `${this.props.label} updated in the background — reload to load the latest bundle.`
+              ? `${this.props.label} updated in the background - reload to load the latest bundle.`
               : `${this.props.label} failed to render.`}
           </p>
           <div className="mt-3 flex gap-2">

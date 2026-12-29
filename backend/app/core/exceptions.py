@@ -8,11 +8,11 @@ to build the standardised API error response.
 Hierarchy
 ---------
 TradeAIError
-├── ConfigurationError   (500 — startup/config issues)
-├── ValidationError      (422 — bad input from callers)
-├── InfrastructureError  (503 — downstream service failure)
-├── AuthenticationError  (401 — missing/invalid credentials)
-└── AuthorizationError   (403 — insufficient permissions)
+├── ConfigurationError   (500 - startup/config issues)
+├── ValidationError      (422 - bad input from callers)
+├── InfrastructureError  (503 - downstream service failure)
+├── AuthenticationError  (401 - missing/invalid credentials)
+└── AuthorizationError   (403 - insufficient permissions)
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ class ValidationError(TradeAIError):
     service and domain layers where the input has already passed schema
     validation but violates a business rule.
 
-    HTTP 422 — unprocessable entity; the request was well-formed but
+    HTTP 422 - unprocessable entity; the request was well-formed but
     semantically invalid.
     """
 

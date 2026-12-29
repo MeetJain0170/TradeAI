@@ -67,7 +67,7 @@ TA_PLAYBOOK_RULES: tuple[TAPlaybookRule, ...] = (
         topic="Walking the Band vs Mean Reversion",
         tags=("bb_upper_touch", "bb_lower_touch", "adx_strong", "adx_weak"),
         rule=(
-            "A tag of the upper Bollinger Band (%B > 0.95) is NOT an automatic sell when ADX > 25 — strong trends "
+            "A tag of the upper Bollinger Band (%B > 0.95) is NOT an automatic sell when ADX > 25 - strong trends "
             "'walk the band'. Mean-reversion fades at outer bands only work reliably when ADX < 20 (range-bound)."
         ),
         action_bias="CONTEXTUAL",
@@ -348,7 +348,7 @@ async def ensure_ta_playbook_indexed_in_qdrant(rag_service: Any) -> int:
             req = RAGIngestRequest(
                 document=RAGDocument(
                     id=r.id,
-                    title=f"{r.topic} — {r.author} ({r.book})",
+                    title=f"{r.topic} - {r.author} ({r.book})",
                     content=f"{r.topic} ({r.author}, {r.book}): {r.rule}",
                     source=f"TA Playbook: {r.author}",
                     source_url=f"playbook://{r.id}",

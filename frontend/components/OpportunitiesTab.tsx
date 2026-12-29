@@ -252,7 +252,7 @@ export default function OpportunitiesTab({
         </Glass3DCard>
       )}
 
-      {/* AI Alert Sentinel Agent — Red / Orange / Yellow Severity Monitor */}
+      {/* AI Alert Sentinel Agent - Red / Orange / Yellow Severity Monitor */}
       {allWatchedSymbols.length > 0 && (() => {
         const resolveTier = (al: WatchlistAlertItem): "RED" | "ORANGE" | "YELLOW" => {
           if (al.severity_tier === "RED" || al.severity_tier === "ORANGE" || al.severity_tier === "YELLOW") {
@@ -312,7 +312,7 @@ export default function OpportunitiesTab({
                   )}
                 </div>
                 <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-                  Monitors your {allWatchedSymbols.length} watched stock{allWatchedSymbols.length === 1 ? "" : "s"} across volatility shifts, price action, news catalysts, ML win probabilities &amp; earnings — graded Red, Orange &amp; Yellow.
+                  Monitors your {allWatchedSymbols.length} watched stock{allWatchedSymbols.length === 1 ? "" : "s"} across volatility shifts, price action, news catalysts, ML win probabilities &amp; earnings - graded Red, Orange &amp; Yellow.
                 </p>
               </div>
               <button

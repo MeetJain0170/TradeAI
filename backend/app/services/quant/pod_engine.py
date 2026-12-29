@@ -394,7 +394,7 @@ def evaluate_institutional_pods(
     for idx, pr in enumerate(pod_results):
         pr["risk_parity_weight_pct"] = round(float(weights[idx]) * 100.0, 1)
 
-    # Instrument Diversification Multiplier (IDM — Carver) from empirical pod correlation matrix
+    # Instrument Diversification Multiplier (IDM - Carver) from empirical pod correlation matrix
     ret_mat = np.vstack(pod_returns_matrix)
     corr = np.corrcoef(ret_mat)
     corr = np.nan_to_num(corr, nan=0.0)

@@ -1,4 +1,4 @@
-"""Stock ORM model — metadata row per tracked equity or instrument."""
+"""Stock ORM model - metadata row per tracked equity or instrument."""
 
 from __future__ import annotations
 

@@ -172,7 +172,7 @@ class TestSettingsValidation:
 
 class TestSettingsCaching:
     def test_get_settings_returns_same_object(self) -> None:
-        """``get_settings`` must be cached — same object on repeated calls."""
+        """``get_settings`` must be cached - same object on repeated calls."""
         get_settings.cache_clear()
         s1 = get_settings()
         s2 = get_settings()

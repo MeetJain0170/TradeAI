@@ -20,7 +20,7 @@ const STRATEGIES = [
     id: "trend_momentum" as const,
     label: "Trend Momentum (SMA20/50 + RSI)",
     summary:
-      "Follows stocks that are already moving higher — buys when short-term momentum beats the medium-term trend, and rides the wave until it weakens.",
+      "Follows stocks that are already moving higher - buys when short-term momentum beats the medium-term trend, and rides the wave until it weakens.",
     entryRule: "Buys when the 20-day average price climbs above the 50-day average and buying strength (RSI 50–70) is healthy, not overheated.",
     exitRule: "Sells automatically if the price hits your profit target, drops to your stop-loss, or closes back below the 50-day average.",
     bestFor: "Bullish trending markets & market leaders.",
@@ -29,7 +29,7 @@ const STRATEGIES = [
     id: "breakout" as const,
     label: "20-Day Volume Breakout",
     summary:
-      "Catches fresh breakouts — buys the moment a stock pushes above its highest price of the last 20 days with heavy trading volume behind it.",
+      "Catches fresh breakouts - buys the moment a stock pushes above its highest price of the last 20 days with heavy trading volume behind it.",
     entryRule: "Buys when price closes above its 20-day high AND trading volume is at least 1.3x higher than normal.",
     exitRule: "Sells when the profit target is hit, stop-loss triggers, or momentum fades.",
     bestFor: "Stocks breaking out of sideways consolidation or after strong earnings.",
@@ -38,7 +38,7 @@ const STRATEGIES = [
     id: "rsi_swing" as const,
     label: "RSI Pullback Swing (>200-DMA)",
     summary:
-      "Buys temporary dips inside a healthy long-term uptrend — ideal for catching rebounds on strong companies after a short sell-off.",
+      "Buys temporary dips inside a healthy long-term uptrend - ideal for catching rebounds on strong companies after a short sell-off.",
     entryRule: "Buys when the stock is still above its 200-day long-term average, but short-term RSI dips below 38 (temporarily oversold).",
     exitRule: "Sells once the stock rebounds to your profit target or if it drops past your stop-loss.",
     bestFor: "Buying quality stocks on temporary pullbacks.",
@@ -56,7 +56,7 @@ const STRATEGIES = [
     id: "supertrend_adx" as const,
     label: "SuperTrend (10,3) + ADX Trend Filter",
     summary:
-      "Popular Upstox/NSE institutional momentum system — uses ATR-trailing SuperTrend filtered by Wilder's ADX (>22) to ride real trends and ignore choppy sideways noise.",
+      "Popular Upstox/NSE institutional momentum system - uses ATR-trailing SuperTrend filtered by Wilder's ADX (>22) to ride real trends and ignore choppy sideways noise.",
     entryRule: "Buys when SuperTrend is bullish, price is above 50-DMA, and ADX-14 >= 22 confirms genuine trend strength.",
     exitRule: "Exits automatically if SuperTrend flips bearish, stop-loss triggers, or target is hit.",
     bestFor: "Strong trending NSE & US stocks with clean directional momentum.",
@@ -65,7 +65,7 @@ const STRATEGIES = [
     id: "bollinger_squeeze" as const,
     label: "Bollinger / TTM Volatility Squeeze",
     summary:
-      "Based on John Bollinger's Squeeze principle — detects tight volatility compression followed by an explosive upper-band breakout on volume.",
+      "Based on John Bollinger's Squeeze principle - detects tight volatility compression followed by an explosive upper-band breakout on volume.",
     entryRule: "Buys when 20-day Bollinger Bandwidth compresses into its bottom 35% range and price breaks out above the upper band on >=1.1x volume.",
     exitRule: "Exits on ATR profit target or protective stop-loss.",
     bestFor: "Coiled bases & consolidation breakouts before major trend legs.",
@@ -74,7 +74,7 @@ const STRATEGIES = [
     id: "donchian_turtle" as const,
     label: "Turtle Trading (20/10 Donchian Channel)",
     summary:
-      "Classic Richard Dennis & William Eckhardt Turtle trend-following system — buys 20-day channel breakouts and trails stops using 10-day lows.",
+      "Classic Richard Dennis & William Eckhardt Turtle trend-following system - buys 20-day channel breakouts and trails stops using 10-day lows.",
     entryRule: "Buys when price breaks above its 20-day Donchian high while trending above 50-DMA.",
     exitRule: "Trails out when price breaks below its 10-day Donchian low, hits ATR stop-loss, or reaches profit target.",
     bestFor: "Multi-week trend runs and breakout leaders.",
@@ -92,7 +92,7 @@ const STRATEGIES = [
     id: "vwap_pullback" as const,
     label: "Institutional Rolling-VWAP Pullback",
     summary:
-      "Based on Brian Shannon's Anchored VWAP methodology — enters when an uptrending stock pulls back to institutional average cost (rising 20-day VWAP) and holds.",
+      "Based on Brian Shannon's Anchored VWAP methodology - enters when an uptrending stock pulls back to institutional average cost (rising 20-day VWAP) and holds.",
     entryRule: "Buys when price pulls back to a rising 20-day VWAP inside an uptrend (>50-DMA) with calm RSI (40–62).",
     exitRule: "Exits at ATR profit target or protective stop-loss.",
     bestFor: "High-reward pullbacks in institutional growth leaders.",
@@ -928,12 +928,12 @@ export default function BacktestTab({
             <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
               {uiMode === "dev"
                 ? "Custom Natural-Language Strategy Compiler · 1,004-Stock Lakehouse"
-                : "Design Your Own Idea — No Jargon Needed"}
+                : "Design Your Own Idea - No Jargon Needed"}
             </span>
             <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
               {uiMode === "dev"
                 ? "Describe any trading thesis in plain English, inspect/tweak the compiled JSON rules, then simulate across 1,004 global equities."
-                : "Pick a goal below or describe what you look for in plain English — we'll translate and test it across 1,000+ stocks automatically."}
+                : "Pick a goal below or describe what you look for in plain English - we'll translate and test it across 1,000+ stocks automatically."}
             </p>
           </div>
           {uiMode === "dev" && compilerTag && (
@@ -1189,7 +1189,7 @@ export default function BacktestTab({
                     {stratEnd.toLocaleString("en-IN")} ({result.total_return_pct >= 0 ? "+" : ""}
                     {result.total_return_pct}%)
                   </strong>{" "}
-                  after fees — compared to{" "}
+                  after fees - compared to{" "}
                   <strong className="font-mono">
                     {result.currency}
                     {bhEnd.toLocaleString("en-IN")} ({result.benchmark_return_pct >= 0 ? "+" : ""}

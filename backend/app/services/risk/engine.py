@@ -76,7 +76,7 @@ class RiskEngine:
         if isinstance(days_to_earnings, int) and 0 <= days_to_earnings <= 10:
             risk_score += 0.10
             warnings.append(
-                f"UPCOMING_EARNINGS_EVENT: Earnings scheduled in {days_to_earnings} day(s) — elevated gap risk."
+                f"UPCOMING_EARNINGS_EVENT: Earnings scheduled in {days_to_earnings} day(s) - elevated gap risk."
             )
 
         risk_score = round(max(0.0, min(1.0, risk_score)), 4)

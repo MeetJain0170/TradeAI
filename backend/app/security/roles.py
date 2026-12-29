@@ -11,7 +11,7 @@ class Role(StrEnum):
     Hierarchy (highest → lowest):
         ADMIN > TRADER > RESEARCHER > USER > READ_ONLY
 
-    ADMIN:      Full system access — manages users, audit logs, all features.
+    ADMIN:      Full system access - manages users, audit logs, all features.
     TRADER:     Executes trades, manages own portfolio, runs forecasts.
     RESEARCHER: Analyses market data and forecasts; no trade execution.
     USER:       Default role after registration; can read own profile and data.

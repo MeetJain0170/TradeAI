@@ -189,7 +189,7 @@ def _build_symbol_dossier_sync(
                 "category": "Heavy Selling Pressure",
                 "title": f"Sharp Sell-Off ({day_chg:+.1f}% on {vol_ratio:.1f}x Vol)",
                 "detail": (
-                    f"{sym} dropped {day_chg:.1f}% on {vol_ratio:.1f}x average volume — "
+                    f"{sym} dropped {day_chg:.1f}% on {vol_ratio:.1f}x average volume - "
                     f"signals institutional distribution rather than routine noise."
                 ),
                 "recommended_action": "Protect capital; wait for selling volume to exhaust",
@@ -205,7 +205,7 @@ def _build_symbol_dossier_sync(
                 "category": "Earnings Gap Risk",
                 "title": f"Earnings in {days_to_earnings}d ({earnings_date_str})",
                 "detail": (
-                    f"{sym} reports in {days_to_earnings} day(s) with {vol10:.0f}% annualized volatility — "
+                    f"{sym} reports in {days_to_earnings} day(s) with {vol10:.0f}% annualized volatility - "
                     f"elevated overnight gap risk."
                 ),
                 "recommended_action": "Trim oversized exposure or hedge ahead of results",
@@ -221,7 +221,7 @@ def _build_symbol_dossier_sync(
                 "category": "Overextended Move",
                 "title": f"Stretched Surge ({day_chg:+.1f}% 1d · {dist_sma20:+.1f}% vs 20-DMA)",
                 "detail": (
-                    f"{sym} ({cur}{price:,.2f}) is trading {dist_sma20:+.1f}% above its 20-DMA with RSI {rsi:.0f} — "
+                    f"{sym} ({cur}{price:,.2f}) is trading {dist_sma20:+.1f}% above its 20-DMA with RSI {rsi:.0f} - "
                     f"high risk of sharp mean-reversion pullback."
                 ),
                 "recommended_action": "Avoid chasing at highs; trail stops tighter",
@@ -278,7 +278,7 @@ def _build_symbol_dossier_sync(
                 "type": "OVERSOLD_WATCH",
                 "category": "Oversold Watch",
                 "title": f"Oversold RSI ({rsi:.1f})",
-                "detail": f"{sym} ({cur}{price:,.2f}) entered oversold territory ({ret_20d:+.1f}% 20d) — watch for stabilization.",
+                "detail": f"{sym} ({cur}{price:,.2f}) entered oversold territory ({ret_20d:+.1f}% 20d) - watch for stabilization.",
                 "recommended_action": "Wait for a green reversal candle before entry",
                 "source": "Sentinel Telemetry",
             })
@@ -396,14 +396,14 @@ async def run_alert_sentinel_agent(
 
             llm = get_llm_provider()
             system_prompt = (
-                "You are TradeAI's Live Alert Sentinel Agent — an institutional risk & opportunity monitor. "
+                "You are TradeAI's Live Alert Sentinel Agent - an institutional risk & opportunity monitor. "
                 "Analyze the provided live quantitative telemetry, ML win probabilities, volatility shifts, "
                 "earnings dates, and fresh news headlines for the user's watched stocks. "
                 "Generate concise, valid, NON-HARDCODED contextual alerts (do NOT invent prices or symbols not in the input). "
                 "Assign every alert an exact severity_tier:\n"
-                "- RED: Urgent risk — structural breakdown, heavy institutional sell-off, severe drawdown/catalyst danger, or imminent high-vol earnings risk.\n"
-                "- ORANGE: Elevated warning — overextended parabolic spike, volatility expansion, losing streak, low ML win probability divergence, or upcoming earnings caution.\n"
-                "- YELLOW: Early watch — notable breakout attempt, oversold bounce setup, moderate RSI stretch, or early news/volume shift to monitor.\n"
+                "- RED: Urgent risk - structural breakdown, heavy institutional sell-off, severe drawdown/catalyst danger, or imminent high-vol earnings risk.\n"
+                "- ORANGE: Elevated warning - overextended parabolic spike, volatility expansion, losing streak, low ML win probability divergence, or upcoming earnings caution.\n"
+                "- YELLOW: Early watch - notable breakout attempt, oversold bounce setup, moderate RSI stretch, or early news/volume shift to monitor.\n"
                 "Return ONLY valid JSON with schema:\n"
                 '{"watchlist_summary": "1-sentence portfolio risk takeaway", '
                 '"alerts": [{"symbol": "TICKER", "severity_tier": "RED|ORANGE|YELLOW", '

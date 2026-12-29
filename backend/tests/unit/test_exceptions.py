@@ -168,7 +168,7 @@ class TestErrorResponseModel:
 
 
 # ------------------------------------------------------------------ #
-# Global exception handler — API integration                         #
+# Global exception handler - API integration                         #
 # ------------------------------------------------------------------ #
 
 # We add temporary test routes to the app.  Each route raises a specific

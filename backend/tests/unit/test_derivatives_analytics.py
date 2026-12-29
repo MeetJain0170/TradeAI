@@ -85,7 +85,7 @@ def test_flat_futures_price_does_not_become_short_buildup() -> None:
         "2026-09-29",
         1302.5,
     )
-    assert result.positioning == "OI buildup — Direction unclear"
+    assert result.positioning == "OI buildup - Direction unclear"
     assert result.market_bias is None
 
 
@@ -144,4 +144,4 @@ def test_derivatives_analytics_exposes_data_quality_and_signed_oi_change() -> No
 def test_flat_option_premium_does_not_force_positioning_direction() -> None:
     options = [_option("call", 1300, 1200, 1000, 10, 10)]
     result = build_derivatives_analytics("RELIANCE.NS", options, [], [], None, None)
-    assert result.call_positioning == "OI buildup — Premium direction unclear"
+    assert result.call_positioning == "OI buildup - Premium direction unclear"

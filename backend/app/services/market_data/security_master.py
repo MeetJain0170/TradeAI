@@ -1,8 +1,8 @@
 """Phase U1: Universal Point-in-Time Global Security Master & Multi-Currency FX Normalizer.
 
 Eliminates static 1,004-stock universe limits by dynamically federating:
-1. NSE India Official Scrip Master (`EQUITY_L.csv` — ~2,400+ active equities with ISINs)
-2. SEC EDGAR Official Ticker-CIK-Exchange Master (`company_tickers_exchange.json` — ~8,000+ US equities)
+1. NSE India Official Scrip Master (`EQUITY_L.csv` - ~2,400+ active equities with ISINs)
+2. SEC EDGAR Official Ticker-CIK-Exchange Master (`company_tickers_exchange.json` - ~8,000+ US equities)
 3. OpenFIGI V3 Identifier Mapping (`ISIN` / `CUSIP` / `SEDOL` / `Ticker` -> `FIGI`)
 4. Global Exchange Suffix & ISO-10383 MIC Profiles (`XNSE`, `XBOM`, `XNYS`, `XNAS`, `XLON`, `XETR`,
    `XPAR`, `XTKS`, `XHKG`, `XSES`, `XTSE`, `XASX`) with realistic statutory transaction cost models

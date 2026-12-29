@@ -26,11 +26,11 @@ REGIME_STRATEGY_MAP: dict[RegimeLabel, tuple[str, ...]] = {
 }
 
 REGIME_EXPLANATIONS: dict[RegimeLabel, str] = {
-    "TRENDING_UP": "Confirmed uptrend — trend-following & channel breakouts work best here.",
-    "TRENDING_DOWN": "Downtrending market — staying in cash or tightening stops protects capital.",
-    "RANGE": "Range-bound market — dip-buying and mean reversion outperform trend rules here.",
-    "BREAKOUT_COIL": "Tight volatility squeeze — coiled for a volume-confirmed breakout.",
-    "HIGH_VOL_CHOP": "High-volatility chop — high whipsaw risk; best to wait in cash.",
+    "TRENDING_UP": "Confirmed uptrend - trend-following & channel breakouts work best here.",
+    "TRENDING_DOWN": "Downtrending market - staying in cash or tightening stops protects capital.",
+    "RANGE": "Range-bound market - dip-buying and mean reversion outperform trend rules here.",
+    "BREAKOUT_COIL": "Tight volatility squeeze - coiled for a volume-confirmed breakout.",
+    "HIGH_VOL_CHOP": "High-volatility chop - high whipsaw risk; best to wait in cash.",
 }
 
 

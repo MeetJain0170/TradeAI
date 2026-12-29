@@ -1,6 +1,6 @@
 """Deterministic LLM context budgeting for evidence-grounded synthesis.
 
-The application — never the model server — owns the context limit. Prompt
+The application - never the model server - owns the context limit. Prompt
 sections are assembled in priority order and shrunk deterministically until
 the prompt fits the configured budget:
 

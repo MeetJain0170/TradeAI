@@ -60,7 +60,7 @@ def bounded_rerank_text(document: str, max_chars: int) -> str:
 
     CrossEncoder cost is dominated by pair length. Full article bodies make
     CPU reranking pathologically slow while adding little ranking signal, so
-    every pair is bounded here — the single enforcement point shared by all
+    every pair is bounded here - the single enforcement point shared by all
     call sites.
     """
 

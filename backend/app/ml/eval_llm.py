@@ -2,7 +2,7 @@
 
 Evaluates held-out financial synthesis prompts from `tradeai_eval.jsonl` on:
 1. Valid JSON Schema Adherence (%)
-2. Citation Faithfulness (% citing ONLY allowed evidence IDs — zero hallucinated IDs)
+2. Citation Faithfulness (% citing ONLY allowed evidence IDs - zero hallucinated IDs)
 3. Average Inference Latency (sec)
 Writes results to `backend/data/lora/eval_report.json` for Model Lab UI display.
 """

@@ -235,7 +235,7 @@ export default function ModelLabTab() {
                 className="mt-1 font-mono text-lg font-semibold tr-tabular"
                 style={{ color: (champ?.alpha_ranker.oos_rank_ic ?? 0) > 0 ? "var(--positive-ink)" : "var(--text-primary)" }}
               >
-                {champ ? `${champ.alpha_ranker.oos_rank_ic >= 0 ? "+" : ""}${champ.alpha_ranker.oos_rank_ic.toFixed(4)}` : "—"}
+                {champ ? `${champ.alpha_ranker.oos_rank_ic >= 0 ? "+" : ""}${champ.alpha_ranker.oos_rank_ic.toFixed(4)}` : "-"}
               </div>
               <div className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {champ ? `Top-Bot Decile Spread ${champ.alpha_ranker.oos_top_bottom_decile_spread_pct >= 0 ? "+" : ""}${champ.alpha_ranker.oos_top_bottom_decile_spread_pct}% / 20d` : "No active model"}
@@ -247,7 +247,7 @@ export default function ModelLabTab() {
               <div className="mt-1 font-mono text-lg font-semibold tr-tabular">
                 {champ?.meta_labeler.oos_brier_calibrated != null
                   ? `${champ.meta_labeler.oos_brier_calibrated.toFixed(4)} · ECE ${(champ.meta_labeler.oos_ece ?? 0).toFixed(3)}`
-                  : "—"}
+                  : "-"}
               </div>
               <div className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {champ ? `AUC ${champ.meta_labeler.oos_roc_auc.toFixed(3)} · ${champ.rows_test.toLocaleString()} OOS rows` : "Unmeasured"}
@@ -267,7 +267,7 @@ export default function ModelLabTab() {
                         : "var(--positive-ink)",
                 }}
               >
-                {drift ? `${drift.max_psi.toFixed(3)} (${drift.status})` : "—"}
+                {drift ? `${drift.max_psi.toFixed(3)} (${drift.status})` : "-"}
               </div>
               <div className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {ledger ? `${ledger.total_logged} logged · ${ledger.graded_count} graded` : "0 logged"}
@@ -316,7 +316,7 @@ export default function ModelLabTab() {
                       </div>
                       <div className="flex justify-between">
                         <span style={{ color: "var(--text-secondary)" }}>Calibrated Brier</span>
-                        <span className="font-mono font-semibold">{slot.model.meta_labeler.oos_brier_calibrated?.toFixed(4) ?? "—"}</span>
+                        <span className="font-mono font-semibold">{slot.model.meta_labeler.oos_brier_calibrated?.toFixed(4) ?? "-"}</span>
                       </div>
                       <div className="flex justify-between">
                         <span style={{ color: "var(--text-secondary)" }}>OOS Holdout Window</span>
@@ -476,7 +476,7 @@ export default function ModelLabTab() {
                 <div className="mt-2 flex items-baseline justify-between font-mono text-xs">
                   <span>Signals: <strong>{b.stats.signals_count}</strong> ({b.stats.graded_count} graded)</span>
                   <span style={{ color: "var(--positive-ink)" }}>
-                    Win: {b.stats.win_rate_pct != null ? `${b.stats.win_rate_pct}%` : "—"} · Avg: {b.stats.avg_return_pct != null ? `${b.stats.avg_return_pct >= 0 ? "+" : ""}${b.stats.avg_return_pct}%` : "—"}
+                    Win: {b.stats.win_rate_pct != null ? `${b.stats.win_rate_pct}%` : "-"} · Avg: {b.stats.avg_return_pct != null ? `${b.stats.avg_return_pct >= 0 ? "+" : ""}${b.stats.avg_return_pct}%` : "-"}
                   </span>
                 </div>
               </div>
@@ -499,14 +499,14 @@ export default function ModelLabTab() {
               className="rounded-lg px-3 py-1 font-mono text-xs font-bold"
               style={{ backgroundColor: "var(--positive-soft)", color: "var(--positive-ink)" }}
             >
-              Live Hit Rate: {ledger.live_hit_rate_pct}% · Brier: {ledger.live_brier_score ?? "—"}
+              Live Hit Rate: {ledger.live_hit_rate_pct}% · Brier: {ledger.live_brier_score ?? "-"}
             </span>
           )}
         </div>
 
         {!ledger || ledger.recent_predictions.length === 0 ? (
           <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
-            No live predictions recorded yet — run &ldquo;Analyze with AI&rdquo; on any ticker and it will automatically appear here for ongoing outcome tracking and PSI drift monitoring.
+            No live predictions recorded yet - run &ldquo;Analyze with AI&rdquo; on any ticker and it will automatically appear here for ongoing outcome tracking and PSI drift monitoring.
           </p>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-xl border" style={{ borderColor: "var(--glass-border)" }}>
@@ -529,14 +529,14 @@ export default function ModelLabTab() {
                     <td className="px-3 py-2 font-mono font-bold">{row.symbol}</td>
                     <td className="px-3 py-2 font-mono">{row.predicted_action}</td>
                     <td className="px-3 py-2 font-mono">
-                      {row.predicted_win_prob != null ? `${(row.predicted_win_prob * 100).toFixed(1)}%` : "—"}
+                      {row.predicted_win_prob != null ? `${(row.predicted_win_prob * 100).toFixed(1)}%` : "-"}
                     </td>
                     <td className="px-3 py-2 font-mono" style={{ color: "var(--text-secondary)" }}>
-                      {row.challenger_win_prob != null ? `${(row.challenger_win_prob * 100).toFixed(1)}%` : "—"}
+                      {row.challenger_win_prob != null ? `${(row.challenger_win_prob * 100).toFixed(1)}%` : "-"}
                     </td>
-                    <td className="px-3 py-2 font-mono">{row.alpha_score != null ? row.alpha_score.toFixed(1) : "—"}</td>
+                    <td className="px-3 py-2 font-mono">{row.alpha_score != null ? row.alpha_score.toFixed(1) : "-"}</td>
                     <td className="px-3 py-2 font-mono text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                      {row.entry_price.toFixed(2)} / {row.stop_loss?.toFixed(2) ?? "—"} / {row.target_1?.toFixed(2) ?? "—"}
+                      {row.entry_price.toFixed(2)} / {row.stop_loss?.toFixed(2) ?? "-"} / {row.target_1?.toFixed(2) ?? "-"}
                     </td>
                     <td className="px-3 py-2 font-mono">
                       <span
@@ -560,7 +560,7 @@ export default function ModelLabTab() {
                       </span>
                     </td>
                     <td className="px-3 py-2 font-mono">
-                      {row.realized_return_pct != null ? `${row.realized_return_pct >= 0 ? "+" : ""}${row.realized_return_pct}%` : "—"}
+                      {row.realized_return_pct != null ? `${row.realized_return_pct >= 0 ? "+" : ""}${row.realized_return_pct}%` : "-"}
                     </td>
                   </tr>
                 ))}

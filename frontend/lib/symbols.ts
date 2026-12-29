@@ -7,7 +7,7 @@ export type CatalogSymbol = {
 
 export const SYMBOL_CATALOG: CatalogSymbol[] = [
   // =========================
-  // INDIA — NSE
+  // INDIA - NSE
   // =========================
   {
     symbol: "RELIANCE.NS",
@@ -101,7 +101,7 @@ export const SYMBOL_CATALOG: CatalogSymbol[] = [
   },
 
   // =========================
-  // UNITED STATES — NASDAQ
+  // UNITED STATES - NASDAQ
   // =========================
   {
     symbol: "AAPL",
@@ -159,7 +159,7 @@ export const SYMBOL_CATALOG: CatalogSymbol[] = [
   },
 
   // =========================
-  // UNITED STATES — NYSE
+  // UNITED STATES - NYSE
   // =========================
   {
     symbol: "BRK-B",
@@ -199,7 +199,7 @@ export const SYMBOL_CATALOG: CatalogSymbol[] = [
   },
 
   // =========================
-  // UNITED KINGDOM — LSE
+  // UNITED KINGDOM - LSE
   // Yahoo Finance generally uses .L
   // =========================
   {
@@ -222,7 +222,7 @@ export const SYMBOL_CATALOG: CatalogSymbol[] = [
   },
 
   // =========================
-  // JAPAN — TSE
+  // JAPAN - TSE
   // Yahoo Finance uses .T
   // =========================
   {
@@ -239,7 +239,7 @@ export const SYMBOL_CATALOG: CatalogSymbol[] = [
   },
 
   // =========================
-  // HONG KONG — HKEX
+  // HONG KONG - HKEX
   // =========================
   {
     symbol: "0700.HK",
