@@ -2,7 +2,7 @@
 
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { searchMarketSymbols, type SymbolSearchResult } from "@/lib/api";
+import { ApiError, searchMarketSymbols, type SymbolSearchResult } from "@/lib/api";
 import {
   approveBrokerOrder,
   compileAlgoPrompt,
@@ -190,6 +190,7 @@ export default function AlgoDeskTab({
   const [tickEvents, setTickEvents] = useState<string[]>([]);
   const [editingBot, setEditingBot] = useState<AlgoBotItem | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{
     name: string;
     allocated_budget: number;
@@ -270,6 +271,7 @@ export default function AlgoDeskTab({
   }, [symQuery]);
 
   const switchSubTab = useCallback((next: "studio" | "bots" | "tca" | "brokers") => {
+    setError(null);
     startTransition(() => setSubTab(next));
   }, []);
 
@@ -448,6 +450,7 @@ export default function AlgoDeskTab({
   };
 
   const openBotSettings = (bot: AlgoBotItem) => {
+    setEditError(null);
     setEditingBot(bot);
     setEditDraft({
       name: bot.name,
@@ -469,6 +472,7 @@ export default function AlgoDeskTab({
   const handleSaveBotSettings = async () => {
     if (!editingBot || !editDraft) return;
     setEditSaving(true);
+    setEditError(null);
     setError(null);
     try {
       await updateAlgoBotSettings(editingBot.id, editDraft);
@@ -480,7 +484,17 @@ export default function AlgoDeskTab({
       setEditingBot(null);
       setEditDraft(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update bot settings.");
+      const isMethodMissing =
+        (err instanceof ApiError && err.status === 405) ||
+        (err instanceof Error && /method not allowed|method not found|405/i.test(err.message));
+      const msg = isMethodMissing
+        ? "Backend API container is missing PATCH /api/v1/algo/bots/{id} (HTTP 405). Rebuild and restart the API container: docker compose up -d --build api"
+        : err instanceof Error
+          ? err.message
+          : "Could not update bot settings.";
+      setEditError(msg);
+      setError(msg);
+      pushToast("Could not save settings", { detail: msg, tone: "error" });
     } finally {
       setEditSaving(false);
     }
@@ -608,10 +622,18 @@ export default function AlgoDeskTab({
 
       {error && (
         <div
-          className="rounded-xl border px-4 py-3 text-xs font-medium"
+          className="flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium"
           style={{ borderColor: "var(--bearish)", backgroundColor: "var(--negative-soft)", color: "var(--negative-ink)" }}
         >
-          {error}
+          <span className="min-w-0 break-words leading-relaxed">{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label="Dismiss error"
+            className="shrink-0 rounded px-1.5 py-0.5 text-sm leading-none opacity-80 hover:opacity-100"
+          >
+            ×
+          </button>
         </div>
       )}
 
@@ -624,8 +646,8 @@ export default function AlgoDeskTab({
 
       {/* SUB-TAB 1: VISUAL BLOCK + AI PROMPT STRATEGY STUDIO */}
       {subTab === "studio" && (
-        <div className="grid gap-5 xl:grid-cols-12">
-          <section className="tr-surface p-5 sm:p-6 space-y-5 xl:col-span-8">
+        <div className="grid items-start gap-5 xl:grid-cols-12">
+          <section className="tr-surface min-w-0 p-5 sm:p-6 space-y-5 xl:col-span-8">
             {/* Prompt-to-Blocks + Opportunities -> 9-Agent AI Pipeline Bar */}
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -665,7 +687,7 @@ export default function AlgoDeskTab({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") void handleCompile();
                   }}
-                  placeholder="e.g. On NSE defense stocks, if RSI below 42 and uptrend, buy with 4-slice VWAP and 3% stop loss"
+                  placeholder="e.g. NSE defense stocks, RSI < 42, 4-slice VWAP, 3% SL"
                   className="tr-input flex-1 px-3.5 py-2.5 text-xs"
                 />
                 <button
@@ -1087,7 +1109,7 @@ export default function AlgoDeskTab({
                 )}
               </div>
 
-              <div className="tr-glass-tile p-4 space-y-2.5">
+              <div className="tr-glass-tile flex flex-col justify-between p-4 space-y-2.5">
                 <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
                   Block 4 · Risk Stops &amp; Auto-Pause
                 </span>
@@ -1099,7 +1121,7 @@ export default function AlgoDeskTab({
                       step={0.5}
                       value={ast.exit_risk.stop_loss_pct}
                       onChange={(e) => setAst((p) => ({ ...p, exit_risk: { ...p.exit_risk, stop_loss_pct: Number(e.target.value) || 2 } }))}
-                      className="tr-input w-full px-2 py-1 font-mono text-xs"
+                      className="tr-input w-full px-2 py-1.5 font-mono text-xs"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1109,7 +1131,7 @@ export default function AlgoDeskTab({
                       step={0.5}
                       value={ast.exit_risk.take_profit_pct}
                       onChange={(e) => setAst((p) => ({ ...p, exit_risk: { ...p.exit_risk, take_profit_pct: Number(e.target.value) || 5 } }))}
-                      className="tr-input w-full px-2 py-1 font-mono text-xs"
+                      className="tr-input w-full px-2 py-1.5 font-mono text-xs"
                     />
                   </label>
                   <label className="space-y-1">
@@ -1119,16 +1141,19 @@ export default function AlgoDeskTab({
                       step={0.5}
                       value={ast.exit_risk.daily_max_loss_pct}
                       onChange={(e) => setAst((p) => ({ ...p, exit_risk: { ...p.exit_risk, daily_max_loss_pct: Number(e.target.value) || 3 } }))}
-                      className="tr-input w-full px-2 py-1 font-mono text-xs"
+                      className="tr-input w-full px-2 py-1.5 font-mono text-xs"
                     />
                   </label>
                 </div>
+                <p className="text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                  Auto-pauses bot for the day if daily drawdown hits the cap.
+                </p>
               </div>
             </div>
           </section>
 
           {/* Right 4 Columns: 1:1 Backtest Scorecard + Deploy Bot */}
-          <aside className="tr-surface p-5 space-y-4 xl:col-span-4">
+          <aside className="tr-surface min-w-0 self-start p-5 space-y-4 xl:col-span-4 xl:sticky xl:top-5">
             <div>
               <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
                 1:1 Parity Launchpad
@@ -1250,19 +1275,35 @@ export default function AlgoDeskTab({
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
-              {bots.map((bot) => (
-                <div key={bot.id} className="tr-surface p-5 space-y-3.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-[15px] font-semibold">{bot.name}</h3>
-                        <StatusPill status={bot.status} />
-                      </div>
-                      <p className="mt-0.5 font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
+              {bots.map((bot) => {
+                const universeSymbols = (bot.strategy_ast?.universe?.symbols ?? []).map((s) => s.toUpperCase());
+                const holdingEntries = Object.entries(bot.positions ?? {})
+                  .map(([sym, pos]) => {
+                    const qty = Number(pos?.qty ?? 0);
+                    const entry = Number(pos?.entry_price ?? 0);
+                    const last = Number(pos?.last_price ?? entry);
+                    const value = qty * last;
+                    const pnlAmt = qty * (last - entry);
+                    const pnlPct = entry > 0 ? ((last - entry) / entry) * 100 : 0;
+                    return { symbol: sym.toUpperCase(), qty, entry, last, value, pnlAmt, pnlPct, barsHeld: Number(pos?.bars_held ?? 0) };
+                  })
+                  .filter((h) => h.qty > 0)
+                  .sort((a, b) => b.value - a.value);
+                const heldSet = new Set(holdingEntries.map((h) => h.symbol));
+
+                return (
+                <div key={bot.id} className="tr-surface flex min-w-0 flex-col p-5 gap-3.5">
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <StatusPill status={bot.status} />
+                      <StatusPill status={bot.drift_status} />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="truncate text-[15px] font-semibold" title={bot.name}>{bot.name}</h3>
+                      <p className="mt-0.5 truncate font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
                         {bot.interval} · {bot.strategy_ast.execution.algo} ({bot.strategy_ast.execution.slices} slices) · {bot.broker_target}
                       </p>
                     </div>
-                    <StatusPill status={bot.drift_status} />
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 font-mono text-xs tr-tabular">
@@ -1282,13 +1323,98 @@ export default function AlgoDeskTab({
                     </div>
                   </div>
 
+                  {/* Open Holdings & Tracked Universe */}
+                  <div className="rounded-xl border p-3 space-y-2.5" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                        Open Holdings ({holdingEntries.length})
+                      </span>
+                      <span className="font-mono text-[10.5px] tr-tabular" style={{ color: "var(--text-muted)" }}>
+                        Invested {fmtMoney(bot.invested_value, bot.market)} · Cash {fmtMoney(bot.cash_available, bot.market)}
+                      </span>
+                    </div>
+
+                    {holdingEntries.length > 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left font-mono text-[11px] tr-tabular">
+                          <thead>
+                            <tr style={{ color: "var(--text-muted)" }}>
+                              <th className="py-1 pr-2 font-medium">Stock</th>
+                              <th className="py-1 pr-2 font-medium text-right">Qty</th>
+                              <th className="py-1 pr-2 font-medium text-right">Entry</th>
+                              <th className="py-1 pr-2 font-medium text-right">Mark</th>
+                              <th className="py-1 font-medium text-right">P&amp;L</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y" style={{ borderColor: "var(--glass-border)" }}>
+                            {holdingEntries.map((h) => (
+                              <tr key={h.symbol}>
+                                <td className="py-1.5 pr-2 font-semibold" style={{ color: "var(--text-primary)" }}>{h.symbol}</td>
+                                <td className="py-1.5 pr-2 text-right">{h.qty}</td>
+                                <td className="py-1.5 pr-2 text-right" style={{ color: "var(--text-secondary)" }}>{h.entry.toFixed(2)}</td>
+                                <td className="py-1.5 pr-2 text-right">{h.last.toFixed(2)}</td>
+                                <td
+                                  className="py-1.5 text-right font-semibold"
+                                  style={{ color: h.pnlPct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
+                                >
+                                  {h.pnlPct >= 0 ? "+" : ""}{h.pnlPct.toFixed(2)}%
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                        No open positions yet. Watching {universeSymbols.length} {universeSymbols.length === 1 ? "stock" : "stocks"} below.
+                      </p>
+                    )}
+
+                    <div className="border-t pt-2 space-y-1.5" style={{ borderColor: "var(--glass-border)" }}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10.5px] font-medium" style={{ color: "var(--text-muted)" }}>
+                          Tracked Universe ({universeSymbols.length})
+                        </span>
+                        {holdingEntries.length > 0 && (
+                          <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+                            Highlighted = held
+                          </span>
+                        )}
+                      </div>
+                      {universeSymbols.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {universeSymbols.map((sym) => {
+                            const isHeld = heldSet.has(sym);
+                            return (
+                              <span
+                                key={sym}
+                                className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-semibold"
+                                style={{
+                                  borderColor: isHeld ? "var(--accent-primary)" : "var(--glass-border)",
+                                  backgroundColor: isHeld ? "var(--accent-soft)" : "var(--glass-tile)",
+                                  color: isHeld ? "var(--accent-primary)" : "var(--text-secondary)",
+                                }}
+                                title={isHeld ? `${sym} (currently held in open positions)` : `${sym} (monitored by this bot)`}
+                              >
+                                {isHeld && <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--accent-primary)" }} />}
+                                {sym}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>No tickers configured</span>
+                      )}
+                    </div>
+                  </div>
+
                   {bot.last_message && (
                     <div className="rounded-lg px-3 py-2 text-xs" style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-secondary)" }}>
                       {bot.last_message}
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--glass-border)" }}>
                     <span className="font-mono text-[11px]" style={{ color: "var(--text-muted)" }}>
                       {bot.bars_processed} bars · {bot.total_trades} orders
                     </span>
@@ -1315,7 +1441,8 @@ export default function AlgoDeskTab({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -1536,6 +1663,14 @@ export default function AlgoDeskTab({
               </div>
 
               <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-4 text-xs">
+                {editError && (
+                  <div
+                    className="rounded-xl border px-3.5 py-2.5 text-xs font-medium leading-relaxed"
+                    style={{ borderColor: "var(--bearish)", backgroundColor: "var(--negative-soft)", color: "var(--negative-ink)" }}
+                  >
+                    {editError}
+                  </div>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1 sm:col-span-2">
                     <span className="tr-micro-label">Bot Name</span>
