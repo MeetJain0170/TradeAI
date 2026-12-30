@@ -15,6 +15,9 @@ services:
       dockerfile: ../docker/Dockerfile.api
     container_name: tradeai-api
     restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     env_file:
       - .env.prod
     environment:
@@ -55,6 +58,9 @@ services:
     image: ${TRADEAI_API_IMAGE:-ghcr.io/meetjain0170/tradeai-api:latest}
     container_name: tradeai-algo-worker
     restart: unless-stopped
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     env_file:
       - .env.prod
     environment:
