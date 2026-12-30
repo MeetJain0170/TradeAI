@@ -22,7 +22,6 @@ from app.services.research.evidence_gate import EvidenceGatePolicy
 
 if TYPE_CHECKING:
     from app.services.forecasting.service import ForecastingService
-    from app.services.llm.ollama import OllamaQwenProvider
     from app.services.market_data.service import MarketDataService
     from app.services.research.orchestrator import ResearchOrchestrator
 
