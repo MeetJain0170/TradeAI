@@ -117,6 +117,34 @@ jobs:
           tests/unit/test_forecast_evaluation.py
           tests/unit/test_langchain_rag_regression.py
           tests/unit/test_phase7_validation.py
+          tests/unit/test_algo_platform.py
+
+  frontend-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript type-check
+        run: npx tsc --noEmit
+
+      - name: Production Next.js build check
+        env:
+          NEXT_PUBLIC_API_URL: https://api.tradeai.example
+        run: npm run build
 
       - name: Run database integration tests
         run: uv run pytest -q tests/integration/test_repositories.py

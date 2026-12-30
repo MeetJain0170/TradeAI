@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 _lock = Lock()
 _rag_service: RAGService | None = None
-_llm_provider: OllamaQwenProvider | None = None
+_llm_provider: Any = None
 _forecasting_service: ForecastingService | None = None
 _news_providers: list[Any] | None = None
 
@@ -68,18 +68,22 @@ def get_rag_service() -> RAGService:
         return _rag_service
 
 
-def get_llm_provider() -> OllamaQwenProvider:
-    """Return the shared local Qwen provider."""
+def get_llm_provider() -> Any:
+    """Return the shared LLM provider (Groq->OpenRouter->Gemini cloud failover or local Ollama)."""
 
     global _llm_provider
     if _llm_provider is not None:
         return _llm_provider
     with _lock:
         if _llm_provider is None:
+            from app.services.llm.cloud_router import (
+                CloudFailoverLLMProvider,
+                CloudProviderTarget,
+            )
             from app.services.llm.ollama import OllamaQwenProvider
 
             settings = get_settings()
-            _llm_provider = OllamaQwenProvider(
+            ollama_provider = OllamaQwenProvider(
                 settings.OLLAMA_BASE_URL,
                 settings.OLLAMA_MODEL,
                 settings.OLLAMA_TIMEOUT_SECONDS,
@@ -89,6 +93,54 @@ def get_llm_provider() -> OllamaQwenProvider:
                 output_reserve_tokens=settings.RAG_LLM_OUTPUT_RESERVE_TOKENS,
                 max_num_ctx=settings.RAG_LLM_MAX_NUM_CTX,
             )
+
+            targets: list[CloudProviderTarget] = []
+            if settings.GROQ_API_KEY and settings.GROQ_API_KEY.get_secret_value().strip():
+                targets.append(
+                    CloudProviderTarget(
+                        name="groq",
+                        base_url="https://api.groq.com/openai/v1",
+                        api_key=settings.GROQ_API_KEY.get_secret_value().strip(),
+                        model=settings.GROQ_MODEL,
+                    )
+                )
+            if settings.OPENROUTER_API_KEY and settings.OPENROUTER_API_KEY.get_secret_value().strip():
+                targets.append(
+                    CloudProviderTarget(
+                        name="openrouter",
+                        base_url="https://openrouter.ai/api/v1",
+                        api_key=settings.OPENROUTER_API_KEY.get_secret_value().strip(),
+                        model=settings.OPENROUTER_MODEL,
+                        extra_headers={
+                            "HTTP-Referer": "https://tradeai.app",
+                            "X-Title": "TradeAI Production Desk",
+                        },
+                    )
+                )
+            if settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.get_secret_value().strip():
+                targets.append(
+                    CloudProviderTarget(
+                        name="gemini",
+                        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+                        api_key=settings.GEMINI_API_KEY.get_secret_value().strip(),
+                        model=settings.GEMINI_MODEL,
+                    )
+                )
+
+            use_cloud = settings.LLM_PROVIDER == "cloud" or (
+                settings.LLM_PROVIDER == "auto" and len(targets) > 0
+            )
+            if use_cloud and targets:
+                _llm_provider = CloudFailoverLLMProvider(
+                    targets=targets,
+                    timeout=min(45.0, float(settings.OLLAMA_TIMEOUT_SECONDS)),
+                    temperature=settings.OLLAMA_TEMPERATURE,
+                    output_reserve_tokens=max(1_024, settings.RAG_LLM_OUTPUT_RESERVE_TOKENS),
+                    prompt_budget_tokens=settings.RAG_LLM_CONTEXT_BUDGET_TOKENS,
+                    ollama_fallback=ollama_provider if settings.LLM_PROVIDER == "auto" else None,
+                )
+            else:
+                _llm_provider = ollama_provider
         return _llm_provider
 
 

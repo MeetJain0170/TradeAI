@@ -1,0 +1,21 @@
+// Grafana Alloy configuration for TradeAI Production -> Grafana Cloud Free Forever
+// Scrapes FastAPI Prometheus /metrics every 30s and ships via Remote Write.
+
+prometheus.scrape "tradeai_api" {
+  targets = [
+    {"__address__" = "api:8000", "service" = "tradeai-api", "env" = "production"},
+  ]
+  metrics_path    = "/metrics"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_API_TOKEN")
+    }
+  }
+}

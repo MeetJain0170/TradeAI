@@ -1,0 +1,58 @@
+name: Weekly MLOps Outcome Grading, Drift Check & Shadow Retrain
+
+on:
+  schedule:
+    # Every Sunday at 02:00 UTC (07:30 IST)
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+
+jobs:
+  mlops-cycle:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.TRADEAI_API_BASE_URL != '' && secrets.TRADEAI_AUTOMATION_KEY != '' }}
+    steps:
+      - name: Grade matured predictions against realized OHLCV outcomes
+        run: |
+          curl -fsS -X POST "${{ secrets.TRADEAI_API_BASE_URL }}/api/v1/mlops/grade-outcomes" \
+            -H "X-Automation-Key: ${{ secrets.TRADEAI_AUTOMATION_KEY }}" \
+            -H "Content-Type: application/json" > grade.json
+          cat grade.json
+
+      - name: Train Shadow Challenger (never blind-promotes Champion)
+        run: |
+          curl -fsS -X POST "${{ secrets.TRADEAI_API_BASE_URL }}/api/v1/mlops/retrain?role=challenger" \
+            -H "X-Automation-Key: ${{ secrets.TRADEAI_AUTOMATION_KEY }}" \
+            -H "Content-Type: application/json" > retrain.json
+          cat retrain.json
+
+      - name: Fetch MLOps overview & alert Telegram if PSI drifted
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -fsS "${{ secrets.TRADEAI_API_BASE_URL }}/api/v1/mlops/overview" \
+            -H "X-Automation-Key: ${{ secrets.TRADEAI_AUTOMATION_KEY }}" > overview.json
+          python3 - << 'PY'
+          import json, os, urllib.request
+          data = json.load(open("overview.json")).get("data", {})
+          drift = (data.get("ledger") or {}).get("drift") or {}
+          champ = (data.get("registry") or {}).get("champion") or {}
+          chall = (data.get("registry") or {}).get("challenger") or {}
+          msg = (
+              f"TradeAI Weekly MLOps Report\n"
+              f"Drift: {drift.get('status', 'N/A')} (Max PSI {drift.get('max_psi', 0)})\n"
+              f"Champion IC: {(champ.get('alpha_ranker') or {}).get('oos_rank_ic', 'N/A')}\n"
+              f"Challenger IC: {(chall.get('alpha_ranker') or {}).get('oos_rank_ic', 'N/A')}\n"
+              f"Review in Model Lab before promoting."
+          )
+          print(msg)
+          tok = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+          cid = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+          if tok and cid:
+              req = urllib.request.Request(
+                  f"https://api.telegram.org/bot{tok}/sendMessage",
+                  data=json.dumps({"chat_id": cid, "text": msg}).encode(),
+                  headers={"Content-Type": "application/json"},
+              )
+              urllib.request.urlopen(req, timeout=10)
+          PY

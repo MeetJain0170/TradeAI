@@ -127,8 +127,73 @@ class Settings(BaseSettings):
         description="Access token lifetime in minutes.",
     )
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: Annotated[int, Field(gt=0)] = Field(
-        default=7,
-        description="Refresh token lifetime in days.",
+        default=60,
+        description="Sliding refresh token lifetime in days (prevents idle logouts).",
+    )
+
+    # ------------------------------------------------------------------ #
+    # Cloud LLM Failover Router (Groq -> OpenRouter -> Gemini -> Ollama)  #
+    # ------------------------------------------------------------------ #
+
+    LLM_PROVIDER: str = Field(
+        default="auto",
+        description="LLM routing mode: auto (cloud if keys set, else ollama) | cloud | ollama.",
+        pattern=r"^(auto|cloud|ollama)$",
+    )
+    GROQ_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Primary Groq LPU API key (~0.3s TTFT for Qwen3-32B / Llama-3.3-70B).",
+    )
+    GROQ_MODEL: str = Field(
+        default="qwen/qwen3-32b",
+        description="Groq model identifier for fast JSON synthesis.",
+    )
+    OPENROUTER_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Failover OpenRouter API key for multi-model resiliency.",
+    )
+    OPENROUTER_MODEL: str = Field(
+        default="qwen/qwen3-32b:free",
+        description="OpenRouter fallback model identifier.",
+    )
+    GEMINI_API_KEY: SecretStr | None = Field(
+        default=None,
+        description="Secondary Google Gemini API key (OpenAI-compatible endpoint).",
+    )
+    GEMINI_MODEL: str = Field(
+        default="gemini-2.5-flash",
+        description="Google Gemini fallback model identifier.",
+    )
+
+    # ------------------------------------------------------------------ #
+    # Production Observability, 24/7 Algo Worker & Alerts                 #
+    # ------------------------------------------------------------------ #
+
+    SENTRY_DSN: str | None = Field(
+        default=None,
+        description="Optional Sentry DSN for FastAPI exception & performance tracking.",
+    )
+    ALGO_WORKER_ENABLED: bool = Field(
+        default=False,
+        description="Run in-process Algo Bot scheduler inside API lifespan (false when using dedicated algo-worker container).",
+    )
+    ALGO_TICK_INTERVAL_SECONDS: int = Field(
+        default=60,
+        ge=15,
+        le=3600,
+        description="Polling interval in seconds for the 24/7 Algo Bot scheduler.",
+    )
+    ALGO_FORCE_24_7: bool = Field(
+        default=False,
+        description="When true, tick paper bots even outside NSE/US exchange hours (for testing).",
+    )
+    TELEGRAM_BOT_TOKEN: SecretStr | None = Field(
+        default=None,
+        description="Optional Telegram bot token for HITL approval & drift alerts.",
+    )
+    TELEGRAM_CHAT_ID: str | None = Field(
+        default=None,
+        description="Optional Telegram chat ID for alerts.",
     )
 
     # ------------------------------------------------------------------ #

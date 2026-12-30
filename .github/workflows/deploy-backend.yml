@@ -1,0 +1,69 @@
+name: Deploy Backend (GHCR -> ARM64/AMD64 VM)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "docker/**"
+      - "docker-compose.prod.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU (ARM64 + AMD64)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch TradeAI API image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./docker/Dockerfile.api
+          platforms: linux/arm64,linux/amd64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/tradeai-api:latest
+            ghcr.io/${{ github.repository_owner }}/tradeai-api:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  rollout-vm:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: ${{ secrets.DEPLOY_SSH_HOST != '' }}
+    steps:
+      - name: Rolling deploy via SSH + Alembic migrate + /health/deep smoke test
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_SSH_HOST }}
+          username: ${{ secrets.DEPLOY_SSH_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd /opt/tradeai
+            git pull --ff-only origin main
+            docker compose -f docker-compose.prod.yml --env-file .env.prod pull api algo-worker
+            docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm api /app/.venv/bin/alembic upgrade head
+            docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --remove-orphans
+            sleep 8
+            curl -fsS http://127.0.0.1:8000/api/v1/health/deep | grep -q '"status":"ok"'
+            echo "TradeAI production backend & 24/7 algo-worker healthy."

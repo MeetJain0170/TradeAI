@@ -1,0 +1,141 @@
+# TradeAI Production Stack (ARM64 / AMD64 - Hetzner CAX21 or Oracle Cloud Always Free)
+# Uses external Neon Postgres + Upstash Redis (zero inactivity pauses),
+# local Qdrant (zero 7-day cloud suspension), Cloudflare Tunnel (zero open ports),
+# dedicated 24/7 algo-worker daemon, and Grafana Alloy -> Grafana Cloud Free.
+#
+# Launch:
+#   cp .env.prod.example .env.prod   # fill secrets, chmod 600 .env.prod
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+
+services:
+  api:
+    image: ${TRADEAI_API_IMAGE:-ghcr.io/meetjain0170/tradeai-api:latest}
+    build:
+      context: ./backend
+      dockerfile: ../docker/Dockerfile.api
+    container_name: tradeai-api
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      VECTOR_DB_URL: http://qdrant:6333
+      LLM_PROVIDER: ${LLM_PROVIDER:-cloud}
+      ALGO_WORKER_ENABLED: "false"
+      TRADEAI_DATA_DIR: /app/data
+    command:
+      - /app/.venv/bin/uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "2"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - "*"
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+      - tradeai_data:/app/data
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  algo-worker:
+    image: ${TRADEAI_API_IMAGE:-ghcr.io/meetjain0170/tradeai-api:latest}
+    container_name: tradeai-algo-worker
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      VECTOR_DB_URL: http://qdrant:6333
+      LLM_PROVIDER: ${LLM_PROVIDER:-cloud}
+      ALGO_TICK_INTERVAL_SECONDS: ${ALGO_TICK_INTERVAL_SECONDS:-60}
+      ALGO_FORCE_24_7: ${ALGO_FORCE_24_7:-false}
+      TRADEAI_DATA_DIR: /app/data
+    command:
+      - /app/.venv/bin/python
+      - -m
+      - app.services.algo.scheduler
+    volumes:
+      - tradeai_data:/app/data
+    depends_on:
+      api:
+        condition: service_healthy
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.5
+    container_name: tradeai-qdrant
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: tradeai-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  grafana-alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: tradeai-grafana-alloy
+    profiles: ["observability"]
+    restart: unless-stopped
+    env_file:
+      - .env.prod
+    volumes:
+      - ./docker/observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+    depends_on:
+      api:
+        condition: service_healthy
+
+  mlflow:
+    image: ${TRADEAI_API_IMAGE:-ghcr.io/meetjain0170/tradeai-api:latest}
+    container_name: tradeai-mlflow
+    profiles: ["observability"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - tradeai_data:/app/data
+    command:
+      - /app/.venv/bin/mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --backend-store-uri
+      - sqlite:////app/data/mlruns/mlflow.db
+      - --default-artifact-root
+      - /app/data/mlruns/artifacts
+
+volumes:
+  hf_cache:
+  tradeai_data:
+  qdrant_data:

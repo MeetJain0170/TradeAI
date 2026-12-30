@@ -55,6 +55,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         is_development=settings.is_development,
     )
 
+    # Optional Sentry error & performance tracking when SENTRY_DSN is provided.
+    if settings.SENTRY_DSN:
+        with contextlib.suppress(ImportError, Exception):
+            import sentry_sdk  # type: ignore[import-not-found]
+
+            sentry_sdk.init(
+                dsn=settings.SENTRY_DSN,
+                environment=settings.APP_ENV.value,
+                traces_sample_rate=0.15,
+            )
+            logger.info("Sentry observability initialized")
+
     logger.info(
         "TradeAI API starting",
         extra={
@@ -98,7 +110,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     warmup_task = asyncio.create_task(_warmup_rag())
 
+    algo_task: asyncio.Task[None] | None = None
+    if settings.ALGO_WORKER_ENABLED:
+        from app.services.algo.scheduler import run_forever
+
+        algo_task = asyncio.create_task(run_forever())
+
     yield
+
+    if algo_task is not None:
+        algo_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await algo_task
 
     warmup_task.cancel()
     with contextlib.suppress(asyncio.CancelledError, Exception):

@@ -300,8 +300,36 @@ async function parseJson<T>(
 }
 
 // ---------------------------------------------------------------------------
-// Authentication Refresh
+// Authentication Refresh (Sliding Session Persistence - Never Logs Out on Blips)
 // ---------------------------------------------------------------------------
+
+function decodeJwtExpSeconds(token: string | null): number | null {
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded)) as { exp?: number };
+    return typeof payload.exp === "number" ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isAccessTokenExpiringSoon(bufferSeconds = 300): boolean {
+  const exp = decodeJwtExpSeconds(getAccessToken());
+  if (exp === null) return false;
+  return Date.now() / 1000 >= exp - bufferSeconds;
+}
+
+if (typeof window !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && getRefreshToken() && isAccessTokenExpiringSoon(300)) {
+      void refreshAccessToken();
+    }
+  });
+}
 
 export async function refreshAccessToken(): Promise<string | null> {
   if (typeof window === "undefined") {
@@ -340,8 +368,11 @@ export async function refreshAccessToken(): Promise<string | null> {
         );
 
       if (!response.ok) {
-        clearTokens();
-        notifyAuthExpired();
+        // Only log out on genuine auth rejection (401/403), NOT on 502/503 rolling deploys!
+        if (response.status === 401 || response.status === 403) {
+          clearTokens();
+          notifyAuthExpired();
+        }
         return null;
       }
 
@@ -350,8 +381,6 @@ export async function refreshAccessToken(): Promise<string | null> {
         !body.data?.access_token ||
         !body.data?.refresh_token
       ) {
-        clearTokens();
-        notifyAuthExpired();
         return null;
       }
 
@@ -366,13 +395,11 @@ export async function refreshAccessToken(): Promise<string | null> {
         throw error;
       }
 
-      console.error(
-        "[TradeAI] Token refresh failed:",
+      // Transient offline / laptop-wake blip: preserve tokens so user is never forcibly logged out
+      console.warn(
+        "[TradeAI] Transient token refresh network error (preserving session):",
         error,
       );
-
-      clearTokens();
-      notifyAuthExpired();
 
       return null;
     } finally {
@@ -401,6 +428,10 @@ export async function apiFetch<T>(
   } = options;
 
   let accessToken = getAccessToken();
+  if (!skipAuthRefresh && accessToken && getRefreshToken() && isAccessTokenExpiringSoon(120)) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) accessToken = refreshed;
+  }
 
   const makeRequest = async (
     token: string | null,
