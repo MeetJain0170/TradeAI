@@ -665,6 +665,49 @@
   animation: tr-fade-in 280ms var(--ease-out-expo) both;
 }
 
+@keyframes trBackdropReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.tr-hero-backdrop-in {
+  animation: trBackdropReveal 720ms var(--ease-out-expo) both;
+}
+
+@keyframes trHeroRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.tr-hero-rise {
+  animation: trHeroRise 760ms var(--ease-out-expo) both;
+}
+
+@keyframes trHeaderGlide {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tr-header-glide {
+  animation: trHeaderGlide 640ms var(--ease-out-expo) both;
+}
+
 @keyframes trAuthSwap {
   from {
     opacity: 0;
@@ -803,6 +846,9 @@
 @media (prefers-reduced-motion: reduce) {
   .tr-tab-transition,
   .tr-fade-in,
+  .tr-hero-backdrop-in,
+  .tr-hero-rise,
+  .tr-header-glide,
   .tr-auth-swap,
   .tr-accordion,
   .tr-accordion-inner,

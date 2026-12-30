@@ -130,8 +130,8 @@ export default function AuthScreen({
       className="relative min-h-screen overflow-hidden"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
-      {/* Principle 5: Immersive WebGL 3D Market Topology Hero Backdrop */}
-      <div className="tr-scroll-atmosphere pointer-events-none fixed inset-0 z-0" aria-hidden="true">
+      {/* Principle 5: Immersive WebGL 3D Market Topology Hero Backdrop (enters first on Beat 0) */}
+      <div className="tr-scroll-atmosphere tr-hero-backdrop-in pointer-events-none fixed inset-0 z-0" aria-hidden="true">
         <div
           className="absolute inset-0"
           style={{
@@ -144,8 +144,11 @@ export default function AuthScreen({
         <WebGLMarketField variant="hero" />
       </div>
 
-      {/* Top Navigation Bar aligned to 12-column container */}
-      <header className="relative z-10 mx-auto flex w-full max-w-[1320px] items-center justify-between px-5 py-6 sm:px-8">
+      {/* Top Navigation Bar aligned to 12-column container (glides in after ribbon backdrop) */}
+      <header
+        className="tr-header-glide relative z-10 mx-auto flex w-full max-w-[1320px] items-center justify-between px-5 py-6 sm:px-8"
+        style={{ animationDelay: "460ms" }}
+      >
         <div className="flex items-center gap-3">
           <TradeAILogo size={40} className="shrink-0" />
           <div>
@@ -213,19 +216,19 @@ export default function AuthScreen({
 
       {/* Principle 2: 12-Column Responsive Architectural Hero Grid (Sign-in form first on phones) */}
       <div className="relative z-10 mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-8 px-4 pt-2 pb-12 sm:px-8 sm:pt-4 sm:pb-16 lg:min-h-[calc(100vh-100px)] lg:grid-cols-12 lg:gap-12">
-        {/* Left 7 Columns - Editorial Value Hierarchy */}
+        {/* Left 7 Columns - Editorial Value Hierarchy (rises smoothly after WebGL ribbon appears) */}
         <section className="order-2 space-y-6 sm:space-y-8 lg:order-1 lg:col-span-7">
-          <div className="space-y-5">
+          <div className="tr-hero-rise space-y-5" style={{ animationDelay: "580ms" }}>
             <StaggeredText
               text="From Market Complexity to Financial Clarity."
               as="h1"
               className="tr-type-display-hero max-w-[16ch]"
-              staggerMs={52}
+              staggerMs={48}
             />
 
             <p
-              className="tr-type-supporting tr-fade-in max-w-[54ch] text-[15.5px]"
-              style={{ animationDelay: "180ms" }}
+              className="tr-type-supporting tr-hero-rise max-w-[54ch] text-[15.5px]"
+              style={{ animationDelay: "740ms" }}
             >
               TradeAI pairs a 9-channel evidence-gated AI research committee with causal Markov
               regime modeling, strategy backtesting, and a persistent human-in-the-loop paper desk.
@@ -233,15 +236,15 @@ export default function AuthScreen({
           </div>
 
           {/* Three Capability Pillars (Zero fake market numbers) */}
-          <div
-            className="grid gap-3.5 sm:grid-cols-3 tr-fade-in"
-            style={{ animationDelay: "260ms" }}
-          >
-            {PLATFORM_PILLARS.map((item) => (
+          <div className="grid gap-3.5 sm:grid-cols-3">
+            {PLATFORM_PILLARS.map((item, idx) => (
               <div
                 key={item.kicker}
-                className="tr-glass-tile tr-glass-tile-interactive p-4 backdrop-blur-xl"
-                style={{ boxShadow: "var(--glass-shadow)" }}
+                className="tr-glass-tile tr-glass-tile-interactive tr-hero-rise p-4 backdrop-blur-xl"
+                style={{
+                  boxShadow: "var(--glass-shadow)",
+                  animationDelay: `${820 + idx * 75}ms`,
+                }}
               >
                 <div className="tr-micro-label whitespace-nowrap" style={{ color: "var(--accent-primary)" }}>
                   {item.kicker}
@@ -257,8 +260,8 @@ export default function AuthScreen({
           </div>
         </section>
 
-        {/* Right 5 Columns - Real 3D Glassmorphism Auth Surface (first on mobile) */}
-        <div className="order-1 lg:order-2 lg:col-span-5">
+        {/* Right 5 Columns - Real 3D Glassmorphism Auth Surface (first on mobile, rises after ribbon) */}
+        <div className="tr-hero-rise order-1 lg:order-2 lg:col-span-5" style={{ animationDelay: "640ms" }}>
           <Glass3DCard as="section" className="mx-auto w-full max-w-[440px] p-7 sm:p-8" maxTiltDeg={1.2}>
             <div className="space-y-1.5">
               <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
