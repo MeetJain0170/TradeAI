@@ -94,9 +94,27 @@ services:
       retries: 10
       start_period: 20s
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: tradeai-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      API_DOMAIN: ${API_DOMAIN:-tradeai-api.duckdns.org}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: tradeai-cloudflared
+    profiles: ["tunnel"]
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
@@ -145,3 +163,5 @@ volumes:
   hf_cache:
   tradeai_data:
   qdrant_data:
+  caddy_data:
+  caddy_config:
