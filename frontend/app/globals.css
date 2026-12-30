@@ -665,6 +665,46 @@
   animation: tr-fade-in 280ms var(--ease-out-expo) both;
 }
 
+@keyframes trAuthSwap {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tr-auth-swap {
+  animation: trAuthSwap 280ms var(--ease-out-expo) both;
+}
+
+.tr-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 320ms var(--ease-out-expo),
+    opacity 240ms ease,
+    margin-top 320ms var(--ease-out-expo);
+}
+
+.tr-accordion[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.tr-accordion-inner {
+  overflow: hidden;
+  transform: translateY(-6px);
+  transition: transform 320ms var(--ease-out-expo);
+}
+
+.tr-accordion[data-open="true"] > .tr-accordion-inner {
+  transform: translateY(0);
+}
+
 @keyframes trDrawerSlideIn {
   from {
     opacity: 0;
@@ -730,6 +770,9 @@
 @media (prefers-reduced-motion: reduce) {
   .tr-tab-transition,
   .tr-fade-in,
+  .tr-auth-swap,
+  .tr-accordion,
+  .tr-accordion-inner,
   .tr-drawer-in,
   .tr-stagger-word,
   .tr-surface,
