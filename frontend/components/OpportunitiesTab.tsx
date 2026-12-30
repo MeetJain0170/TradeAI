@@ -597,7 +597,7 @@ export default function OpportunitiesTab({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <input
               type="text"
               value={searchTerm}
@@ -606,7 +606,7 @@ export default function OpportunitiesTab({
                 setPage(1);
               }}
               placeholder="Search ticker or name…"
-              className="tr-input w-44 px-3 py-1.5 font-mono text-xs"
+              className="tr-input w-full px-3 py-2 font-mono text-xs sm:w-44 sm:py-1.5"
             />
 
             {/* Simple Scope Bar: All Stocks | Watchlist | Sectors */}
@@ -649,7 +649,7 @@ export default function OpportunitiesTab({
                   setWlMenuOpen((o) => !o);
                   setSectorMenuOpen(false);
                 }}
-                className="tr-input tr-press flex min-w-[140px] max-w-[210px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
+                className="tr-input tr-press flex min-w-0 max-w-[210px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium sm:min-w-[140px]"
                 style={{
                   backgroundColor: watchlistFilter !== "ALL" ? "var(--accent-soft)" : undefined,
                   borderColor:
@@ -678,7 +678,7 @@ export default function OpportunitiesTab({
               {wlMenuOpen && (
                 <div
                   onWheel={(e) => e.stopPropagation()}
-                  className="tr-fade-in absolute left-0 z-[90] mt-2 max-h-72 w-60 overflow-y-auto overscroll-contain rounded-xl border p-1.5 space-y-0.5"
+                  className="tr-fade-in absolute left-0 z-[90] mt-2 max-h-72 w-[min(16rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-xl border p-1.5 space-y-0.5 sm:w-60"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-strong)",
@@ -731,7 +731,7 @@ export default function OpportunitiesTab({
                   setSectorMenuOpen((o) => !o);
                   setWlMenuOpen(false);
                 }}
-                className="tr-input tr-press flex min-w-[155px] max-w-[215px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium"
+                className="tr-input tr-press flex min-w-0 max-w-[215px] items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium sm:min-w-[155px]"
                 style={{
                   backgroundColor: sectorFilter !== "ALL" ? "var(--accent-soft)" : undefined,
                   borderColor:
@@ -759,7 +759,7 @@ export default function OpportunitiesTab({
 
               {sectorMenuOpen && (
                 <div
-                  className="tr-fade-in absolute left-0 z-[90] mt-2 w-72 overflow-hidden rounded-xl border"
+                  className="tr-fade-in absolute right-0 z-[90] mt-2 w-[min(17.5rem,calc(100vw-2.5rem))] overflow-hidden rounded-xl border sm:left-0 sm:right-auto sm:w-72"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--border-strong)",

@@ -444,7 +444,7 @@ export default function HedgeFundQuantPanel({
               <div className="tr-micro-label" style={{ color: "var(--positive-ink)" }}>
                 Combined 5-Pod Hedge Fund Stack (Net of {pods.cost_bps} bps)
               </div>
-              <div className="mt-2 grid grid-cols-4 gap-2 font-mono text-xs tr-tabular">
+              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs tr-tabular sm:grid-cols-4">
                 <div>
                   <div style={{ color: "var(--text-muted)" }}>Sharpe</div>
                   <div className="text-base font-bold">{pods.combined_portfolio_metrics.sharpe.toFixed(2)}</div>
@@ -466,7 +466,7 @@ export default function HedgeFundQuantPanel({
 
             <div className="tr-glass-tile border-l-2 p-4" style={{ borderLeftColor: "var(--text-muted)" }}>
               <div className="tr-micro-label">Buy &amp; Hold Benchmark ({pods.symbol})</div>
-              <div className="mt-2 grid grid-cols-4 gap-2 font-mono text-xs tr-tabular">
+              <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-xs tr-tabular sm:grid-cols-4">
                 <div>
                   <div style={{ color: "var(--text-muted)" }}>Sharpe</div>
                   <div className="text-base font-bold">{pods.buy_and_hold_metrics.sharpe.toFixed(2)}</div>

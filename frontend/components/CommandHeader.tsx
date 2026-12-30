@@ -98,7 +98,7 @@ export default function CommandHeader({
   const displayName = canonicalName || quote?.name || symbol;
 
   return (
-    <Glass3DCard as="header" tilt={false} className="relative z-30 px-4 py-3.5 sm:px-6 sm:py-5">
+    <Glass3DCard as="header" tilt={false} className="relative z-30 px-3.5 py-3 sm:px-6 sm:py-5">
       {/* Subtle WebGL atmospheric depth horizon that recedes smoothly on scroll */}
       <div
         className="tr-scroll-atmosphere pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] opacity-55"
@@ -114,7 +114,7 @@ export default function CommandHeader({
         />
       </div>
 
-      <div className="relative z-10 grid grid-cols-1 items-center gap-4 xl:grid-cols-12">
+      <div className="relative z-10 grid grid-cols-1 items-center gap-2.5 sm:gap-4 xl:grid-cols-12">
         {/* Left 7 cols - Level 1 Display Stock Identity + Dominant Price Metric */}
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5 xl:col-span-7 xl:justify-start">
           <div className="space-y-1">

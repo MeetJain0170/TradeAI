@@ -241,7 +241,9 @@ export default function TechnicalAnalysis({
               <Metric label="PCR · VOL" value={format(pcr?.put_call_ratio_volume)} tone={pcr?.put_call_ratio_volume != null && pcr.put_call_ratio_volume > 1 ? "positive" : "neutral"} />
               <Metric label="PUT OI" value={formatCompact(pcr?.put_open_interest)} />
               <Metric label="CALL OI" value={formatCompact(pcr?.call_open_interest)} />
-              <Metric label="MAX PAIN" value={format(pcr?.max_pain)} tone="warning" />
+              <div className="col-span-2 sm:col-span-1">
+                <Metric label="MAX PAIN" value={format(pcr?.max_pain)} tone="warning" />
+              </div>
             </div>
           )}
         </div>

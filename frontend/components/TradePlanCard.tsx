@@ -485,7 +485,7 @@ export default function TradePlanCard({
         <Glass3DCard
           as="section"
           tilt={false}
-          className="p-6 sm:p-7 space-y-5"
+          className="p-4 sm:p-7 space-y-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -494,9 +494,9 @@ export default function TradePlanCard({
                 Rule-based action, ATR risk levels, and multi-agent conviction
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:gap-2.5">
               <div
-                className="inline-flex rounded-xl border p-0.5"
+                className="tr-no-scrollbar inline-flex max-w-full overflow-x-auto rounded-xl border p-0.5"
                 style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
               >
                 {HORIZON_TABS.map((tab) => (
@@ -504,7 +504,7 @@ export default function TradePlanCard({
                     key={tab.key}
                     type="button"
                     onClick={() => setActiveHorizon(tab.key)}
-                    className="tr-press rounded-lg px-3 py-1.5 text-xs font-semibold"
+                    className="tr-press shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold sm:px-3"
                     style={{
                       backgroundColor: activeHorizon === tab.key ? "var(--accent-soft)" : "transparent",
                       color: activeHorizon === tab.key ? "var(--accent-primary)" : "var(--text-secondary)",
@@ -518,7 +518,7 @@ export default function TradePlanCard({
                 <button
                   type="button"
                   onClick={onOpenPaperTrade}
-                  className="tr-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
+                  className="tr-btn-secondary inline-flex shrink-0 items-center gap-1.5 px-3.5 py-2 text-xs font-semibold"
                   style={{ borderColor: "var(--accent-ring)", color: "var(--accent-primary)" }}
                 >
                   <span>Trade</span>
@@ -1291,26 +1291,26 @@ export default function TradePlanCard({
         );
       })()}
 
-      {/* Quick-jump links before AI analysis */}
+      {/* Quick-jump links before AI analysis (2x2 mobile thumb grid, inline on desktop) */}
       {!agentResult && (onOpenBacktester || onOpenNews || onOpenChart || onOpenCompare) && (
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {onOpenNews && (
-            <button type="button" onClick={onOpenNews} className="tr-btn-secondary px-3 py-1.5 text-xs">
+            <button type="button" onClick={onOpenNews} className="tr-btn-secondary min-h-[42px] px-3 py-1.5 text-xs sm:min-h-0">
               Read Latest News →
             </button>
           )}
           {onOpenCompare && (
-            <button type="button" onClick={onOpenCompare} className="tr-btn-secondary px-3 py-1.5 text-xs">
+            <button type="button" onClick={onOpenCompare} className="tr-btn-secondary min-h-[42px] px-3 py-1.5 text-xs sm:min-h-0">
               Compare Competitors →
             </button>
           )}
           {onOpenChart && (
-            <button type="button" onClick={onOpenChart} className="tr-btn-secondary px-3 py-1.5 text-xs">
+            <button type="button" onClick={onOpenChart} className="tr-btn-secondary min-h-[42px] px-3 py-1.5 text-xs sm:min-h-0">
               View Price Chart →
             </button>
           )}
           {onOpenBacktester && (
-            <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary px-3 py-1.5 text-xs">
+            <button type="button" onClick={onOpenBacktester} className="tr-btn-secondary min-h-[42px] px-3 py-1.5 text-xs sm:min-h-0">
               Test Strategies →
             </button>
           )}

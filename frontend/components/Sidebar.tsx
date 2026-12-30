@@ -194,9 +194,9 @@ export default function Sidebar({
           </button>
         </div>
 
-        {/* Tablet Quick Workspace Pills (768px - 1023px) */}
+        {/* Tablet Quick Workspace Pills (768px - 1023px): all workspaces reachable in swipe strip */}
         <div className="tr-no-scrollbar hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2 md:flex">
-          {visibleNavItems.slice(0, 6).map((item) => {
+          {visibleNavItems.map((item) => {
             const active = activeTab === item.key;
             const label = uiMode === "consumer" ? item.consumerLabel : item.label;
             return (
@@ -204,7 +204,7 @@ export default function Sidebar({
                 key={item.key}
                 type="button"
                 onClick={() => handleNavPick(item.key)}
-                className="tr-press shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                className="tr-press shrink-0 rounded-lg border px-2 py-1.5 text-[11.5px] font-semibold"
                 style={{
                   backgroundColor: active ? "var(--accent-soft)" : "transparent",
                   borderColor: active ? "var(--accent-ring)" : "transparent",
@@ -338,21 +338,31 @@ export default function Sidebar({
               }}
             >
               <div className="mx-auto h-1 w-10 rounded-full" style={{ backgroundColor: "var(--border-strong)" }} />
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
                   Workspaces &amp; Tools
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreSheetOpen(false);
-                    setMobileDrawerOpen(true);
-                  }}
-                  className="text-xs font-semibold"
-                  style={{ color: "var(--accent-primary)" }}
-                >
-                  Watchlists &amp; Account &rarr;
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreSheetOpen(false);
+                      setMobileDrawerOpen(true);
+                    }}
+                    className="min-h-[36px] px-1 text-xs font-semibold"
+                    style={{ color: "var(--accent-primary)" }}
+                  >
+                    Watchlists &amp; Account &rarr;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMoreSheetOpen(false)}
+                    aria-label="Close workspaces sheet"
+                    className="tr-btn-secondary flex h-9 w-9 items-center justify-center text-base"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 {secondaryMobileItems.map((item) => {

@@ -540,16 +540,16 @@ export default function HomePage() {
       {/* Scroll-linked atmospheric ambient depth (evolves softly from dark complexity to clarity) */}
       <div className="tr-scroll-atmosphere pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
         <div
-          className="absolute -top-48 left-1/4 h-[560px] w-[560px] rounded-full blur-[150px]"
+          className="absolute -top-48 left-1/4 h-[560px] w-[560px] max-w-[100vw] rounded-full blur-[150px]"
           style={{ background: "radial-gradient(circle, var(--accent-soft), transparent 70%)" }}
         />
         <div
-          className="absolute top-1/3 right-0 h-[420px] w-[420px] rounded-full blur-[140px]"
+          className="absolute top-1/3 right-0 h-[420px] w-[420px] max-w-[100vw] rounded-full blur-[140px]"
           style={{ background: "radial-gradient(circle, rgba(255, 255, 255, 0.028), transparent 70%)" }}
         />
       </div>
 
-      <div className="relative z-10 flex w-full flex-col lg:flex-row">
+      <div className="relative z-10 flex w-full max-w-full flex-col overflow-x-clip lg:flex-row">
         <Sidebar
           health={health}
           profile={profile}

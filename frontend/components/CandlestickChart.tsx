@@ -546,7 +546,7 @@ export default function CandlestickChart({
 
             {indicatorMenuOpen && (
               <div
-                className="tr-fade-in absolute right-0 z-[90] mt-2 w-80 overflow-hidden rounded-xl border"
+                className="tr-fade-in fixed inset-x-3 bottom-20 z-[95] overflow-hidden rounded-xl border sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:mt-2 sm:w-80"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-strong)",
@@ -637,7 +637,7 @@ export default function CandlestickChart({
             },
             { label: "Volume", val: formatVolume(latestVolume), color: "var(--text-primary)" },
           ].map((stat) => (
-            <div key={stat.label}>
+            <div key={stat.label} className={stat.label === "Volume" ? "col-span-2 sm:col-span-1" : undefined}>
               <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                 {stat.label}
               </div>

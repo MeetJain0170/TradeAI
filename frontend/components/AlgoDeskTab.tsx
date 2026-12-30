@@ -616,7 +616,7 @@ export default function AlgoDeskTab({
         </div>
 
         {/* Clean 4-Section Switcher (horizontal swipe strip on phones) */}
-        <div className="tr-no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
+        <div className="tr-no-scrollbar flex min-w-0 max-w-full flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
           {(
             [
               { id: "studio" as const, label: "1. Visual & AI Studio" },
@@ -1067,6 +1067,7 @@ export default function AlgoDeskTab({
                     />
                     <button
                       type="button"
+                      aria-label="Remove entry rule"
                       disabled={ast.conditions.length <= 1}
                       onClick={() =>
                         setAst((p) => ({
@@ -1074,8 +1075,11 @@ export default function AlgoDeskTab({
                           conditions: p.conditions.filter((_, i) => i !== idx),
                         }))
                       }
-                      className="text-xs font-bold disabled:opacity-30 sm:col-span-1"
-                      style={{ color: "var(--negative-ink)" }}
+                      className="flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border text-sm font-bold disabled:opacity-30 sm:col-span-1 sm:min-h-0 sm:min-w-0 sm:border-0 sm:text-xs"
+                      style={{
+                        color: "var(--negative-ink)",
+                        borderColor: "var(--glass-border)",
+                      }}
                     >
                       ×
                     </button>

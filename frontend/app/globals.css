@@ -199,6 +199,7 @@
     font-size: 14px;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
     transition: background-color 220ms ease, color 180ms ease;
   }
 
@@ -206,7 +207,7 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     caret-color: var(--accent-primary);
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   p {
@@ -827,7 +828,8 @@
 }
 
 @media (max-width: 767px) {
-  .tr-input {
+  input.tr-input,
+  textarea.tr-input {
     font-size: 16px;
   }
   .tr-type-display {

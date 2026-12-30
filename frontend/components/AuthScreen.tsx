@@ -127,7 +127,7 @@ export default function AuthScreen({
 
   return (
     <main
-      className="relative min-h-screen overflow-hidden"
+      className="relative min-h-screen overflow-x-clip"
       style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
       {/* Principle 5: Immersive WebGL 3D Market Topology Hero Backdrop (enters first on Beat 0) */}
@@ -146,7 +146,7 @@ export default function AuthScreen({
 
       {/* Top Navigation Bar aligned to 12-column container (glides in after ribbon backdrop) */}
       <header
-        className="tr-header-glide relative z-10 mx-auto flex w-full max-w-[1320px] items-center justify-between px-5 py-6 sm:px-8"
+        className="tr-header-glide relative z-10 mx-auto flex w-full max-w-[1320px] items-center justify-between px-4 py-4 sm:px-8 sm:py-6"
         style={{ animationDelay: "460ms" }}
       >
         <div className="flex items-center gap-3">
@@ -199,7 +199,7 @@ export default function AuthScreen({
             type="button"
             onClick={handleToggleTheme}
             aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className="tr-btn-secondary flex h-8 w-8 items-center justify-center"
+            className="tr-btn-secondary flex h-10 w-10 items-center justify-center sm:h-8 sm:w-8"
           >
             {theme === "dark" ? (
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
@@ -262,7 +262,7 @@ export default function AuthScreen({
 
         {/* Right 5 Columns - Real 3D Glassmorphism Auth Surface (first on mobile, rises after ribbon) */}
         <div className="tr-hero-rise order-1 lg:order-2 lg:col-span-5" style={{ animationDelay: "640ms" }}>
-          <Glass3DCard as="section" className="mx-auto w-full max-w-[440px] p-7 sm:p-8" maxTiltDeg={1.2}>
+          <Glass3DCard as="section" className="mx-auto w-full max-w-[440px] p-5 sm:p-8" maxTiltDeg={1.2}>
             <div className="space-y-1.5">
               <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
                 Workspace Access
@@ -300,7 +300,7 @@ export default function AuthScreen({
               <button
                 type="button"
                 onClick={() => switchMode("signin")}
-                className="relative z-10 rounded-lg py-2 text-xs font-semibold transition-colors duration-200"
+                className="relative z-10 min-h-[42px] rounded-lg py-2 text-xs font-semibold transition-colors duration-200 sm:min-h-0"
                 style={{
                   color: mode === "signin" ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
@@ -310,7 +310,7 @@ export default function AuthScreen({
               <button
                 type="button"
                 onClick={() => switchMode("signup")}
-                className="relative z-10 rounded-lg py-2 text-xs font-semibold transition-colors duration-200"
+                className="relative z-10 min-h-[42px] rounded-lg py-2 text-xs font-semibold transition-colors duration-200 sm:min-h-0"
                 style={{
                   color: mode === "signup" ? "var(--accent-primary)" : "var(--text-secondary)",
                 }}
@@ -352,7 +352,7 @@ export default function AuthScreen({
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="text-xs font-medium hover:underline"
+                    className="-mr-2 inline-flex min-h-[36px] items-center px-2 text-xs font-medium hover:underline sm:mr-0 sm:min-h-0 sm:px-0"
                     style={{ color: "var(--text-secondary)" }}
                   >
                     {showPassword ? "Hide" : "Show"}
@@ -426,7 +426,7 @@ export default function AuthScreen({
                       type="button"
                       tabIndex={mode === "signup" ? 0 : -1}
                       onClick={() => setShowConfirmPassword((v) => !v)}
-                      className="text-xs font-medium hover:underline"
+                      className="-mr-2 inline-flex min-h-[36px] items-center px-2 text-xs font-medium hover:underline sm:mr-0 sm:min-h-0 sm:px-0"
                       style={{ color: "var(--text-secondary)" }}
                     >
                       {showConfirmPassword ? "Hide" : "Show"}
@@ -464,7 +464,7 @@ export default function AuthScreen({
               <button
                 type="submit"
                 disabled={loading}
-                className="tr-btn-primary mt-5 w-full px-4 py-2.5 text-sm"
+                className="tr-btn-primary mt-5 min-h-[46px] w-full px-4 py-2.5 text-sm sm:min-h-0"
               >
                 <span key={`${mode}-${loading}`} className="tr-auth-swap inline-block">
                   {loading
