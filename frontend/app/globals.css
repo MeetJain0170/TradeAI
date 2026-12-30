@@ -765,6 +765,39 @@
 }
 
 /* ============================================================================
+   MOBILE & TABLET RESPONSIVE CRAFT UTILITIES
+   ============================================================================ */
+.tr-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.tr-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.tr-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.tr-safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (max-width: 767px) {
+  .tr-input {
+    font-size: 16px;
+  }
+  .tr-type-display {
+    font-size: clamp(1.2rem, 5vw, 1.6rem);
+    line-height: 1.15;
+  }
+  .tr-type-metric {
+    font-size: clamp(1.25rem, 5.5vw, 1.7rem);
+    line-height: 1.1;
+  }
+}
+
+/* ============================================================================
    ACCESSIBILITY: RESPECT REDUCED MOTION EVERYWHERE
    ============================================================================ */
 @media (prefers-reduced-motion: reduce) {

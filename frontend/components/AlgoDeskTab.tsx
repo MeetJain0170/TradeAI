@@ -615,8 +615,8 @@ export default function AlgoDeskTab({
           </div>
         </div>
 
-        {/* Clean 4-Section Switcher */}
-        <div className="flex flex-wrap gap-1.5">
+        {/* Clean 4-Section Switcher (horizontal swipe strip on phones) */}
+        <div className="tr-no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap">
           {(
             [
               { id: "studio" as const, label: "1. Visual & AI Studio" },
@@ -631,7 +631,7 @@ export default function AlgoDeskTab({
                 key={tab.id}
                 type="button"
                 onClick={() => switchSubTab(tab.id)}
-                className="tr-press rounded-xl border px-3.5 py-2 text-xs font-semibold"
+                className="tr-press shrink-0 rounded-xl border px-3.5 py-2 text-xs font-semibold"
                 style={{
                   backgroundColor: active ? "var(--accent-soft)" : "var(--glass-tile)",
                   borderColor: active ? "var(--accent-primary)" : "var(--glass-border)",

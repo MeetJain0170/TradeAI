@@ -578,7 +578,7 @@ export default function HomePage() {
           onOpenCommandPalette={() => setCmdOpen(true)}
         />
 
-        <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-5 sm:px-6 lg:px-7">
+        <div className="min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5 pb-24 sm:px-6 sm:pt-5 md:pb-8 lg:px-7 lg:py-5">
           <div className="mx-auto w-full max-w-[1520px] space-y-5">
             <CommandHeader
               uiMode={uiMode}

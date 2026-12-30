@@ -954,7 +954,126 @@ export default function OpportunitiesTab({
             ))}
           </div>
         ) : (
-          <div className="mt-5 overflow-x-auto">
+          <div className="mt-5">
+            {/* Native Mobile Card List (<768px) - designed for phone ratio instead of cramped 8-col table */}
+            <div className="space-y-3 md:hidden">
+              {visibleItems.map((row) => {
+                const isTop = row.grade === "A+" || row.grade === "A";
+                const isB = row.grade === "B";
+                const isC = row.grade === "C";
+                const badgeBg = isTop
+                  ? "var(--positive-soft)"
+                  : isB
+                    ? "var(--accent-soft)"
+                    : isC
+                      ? "var(--caution-soft)"
+                      : "var(--negative-soft)";
+                const badgeFg = isTop
+                  ? "var(--positive-ink)"
+                  : isB
+                    ? "var(--accent-primary)"
+                    : isC
+                      ? "var(--caution-ink)"
+                      : "var(--negative-ink)";
+
+                return (
+                  <div
+                    key={row.symbol}
+                    className="tr-glass-tile p-3.5 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-bold">{row.symbol}</span>
+                          <span
+                            className="rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tr-tabular"
+                            style={{ backgroundColor: badgeBg, color: badgeFg }}
+                          >
+                            {row.grade} · {row.conviction_score}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                          {row.market} · {row.sector ?? "Equities"}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right font-mono tr-tabular">
+                        <div className="text-sm font-bold">
+                          {row.currency}
+                          {row.price.toLocaleString("en-IN")}
+                        </div>
+                        <div
+                          className="text-xs font-semibold"
+                          style={{
+                            color: row.day_change_pct >= 0 ? "var(--positive-ink)" : "var(--negative-ink)",
+                          }}
+                        >
+                          {row.day_change_pct >= 0 ? "+" : ""}
+                          {row.day_change_pct}%
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className="grid grid-cols-3 gap-2 rounded-xl border px-2.5 py-2 text-center font-mono text-xs tr-tabular"
+                      style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--glass-border)" }}
+                    >
+                      <div>
+                        <div className="font-sans text-[10px]" style={{ color: "var(--text-muted)" }}>60D vs Mkt</div>
+                        <div
+                          className="font-semibold"
+                          style={{ color: row.relative_strength_60d >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
+                        >
+                          {row.relative_strength_60d >= 0 ? "+" : ""}
+                          {row.relative_strength_60d}%
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-sans text-[10px]" style={{ color: "var(--text-muted)" }}>RSI</div>
+                        <div className="font-semibold">{row.rsi}</div>
+                      </div>
+                      <div>
+                        <div className="font-sans text-[10px]" style={{ color: "var(--text-muted)" }}>R:R</div>
+                        <div className="font-semibold" style={{ color: "var(--accent-primary)" }}>{row.risk_reward}x</div>
+                      </div>
+                    </div>
+
+                    {row.reasons.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {row.reasons.slice(0, 3).map((r, i) => (
+                          <span
+                            key={i}
+                            className="rounded-md border px-2 py-0.5 text-[11px]"
+                            style={{ borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectAndAnalyze(row.symbol)}
+                        className="tr-btn-secondary min-h-[42px] py-2 text-xs font-semibold"
+                      >
+                        Open Plan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectAndTrade(row.symbol)}
+                        className="tr-btn-primary min-h-[42px] py-2 text-xs font-semibold"
+                      >
+                        Paper Trade
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Tablet & Desktop Table (>=768px) */}
+            <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-left text-[13px]">
               <thead className="border-b" style={{ borderColor: "var(--glass-border)" }}>
                 <tr>
@@ -1092,10 +1211,11 @@ export default function OpportunitiesTab({
                 })}
               </tbody>
             </table>
+            </div>
 
             {totalPages > 1 && (
               <div
-                className="mt-4 flex items-center justify-between border-t pt-3 text-xs"
+                className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs"
                 style={{ borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
               >
                 <span className="font-mono">

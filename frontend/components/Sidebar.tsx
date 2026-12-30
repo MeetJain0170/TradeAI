@@ -95,6 +95,8 @@ export default function Sidebar({
   const [wlDraftMode, setWlDraftMode] = useState<"none" | "create" | "rename">("none");
   const [wlDraftName, setWlDraftName] = useState("");
   const [confirmDeleteWl, setConfirmDeleteWl] = useState<WatchlistGroup | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const wlMenuRef = useRef<HTMLDivElement | null>(null);
   const email = typeof profile?.email === "string" ? profile.email : "Trader";
   const currentWl = watchlists.find((w) => w.id === activeWatchlistId) ?? watchlists[0];
@@ -104,7 +106,7 @@ export default function Sidebar({
   }, []);
 
   useEffect(() => {
-    if (!wlMenuOpen && !confirmDeleteWl) return;
+    if (!wlMenuOpen && !confirmDeleteWl && !mobileDrawerOpen && !moreSheetOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (wlMenuOpen && wlMenuRef.current && !wlMenuRef.current.contains(e.target as Node)) {
         setWlMenuOpen(false);
@@ -114,6 +116,8 @@ export default function Sidebar({
       if (e.key === "Escape") {
         setWlMenuOpen(false);
         setConfirmDeleteWl(null);
+        setMobileDrawerOpen(false);
+        setMoreSheetOpen(false);
       }
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -122,7 +126,7 @@ export default function Sidebar({
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [wlMenuOpen, confirmDeleteWl]);
+  }, [wlMenuOpen, confirmDeleteWl, mobileDrawerOpen, moreSheetOpen]);
 
   const handleToggleTheme = () => {
     const next: ThemeMode = theme === "dark" ? "light" : "dark";
@@ -130,14 +134,429 @@ export default function Sidebar({
     setThemeState(next);
   };
 
+  const visibleNavItems = NAV_ITEMS.filter((item) => uiMode === "dev" || !item.devOnly);
+  const primaryMobileTabs: { key: WorkspaceTab; shortLabel: string; icon: string }[] = [
+    { key: "opportunities", shortLabel: "Discover", icon: "M13 10V3L4 14h7v7l9-11h-7z" },
+    { key: "decision", shortLabel: "Plan", icon: "M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" },
+    { key: "chart", shortLabel: "Chart", icon: "M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" },
+    { key: "algo", shortLabel: "Algo", icon: "M13 10V3L4 14h7v7l9-11h-7zM4 4h6M4 20h16" },
+  ];
+  const secondaryMobileItems = visibleNavItems.filter(
+    (item) => !primaryMobileTabs.some((p) => p.key === item.key),
+  );
+  const isMoreTabActive = secondaryMobileItems.some((item) => item.key === activeTab);
+
+  const handleNavPick = (tab: WorkspaceTab) => {
+    onSelectTab(tab);
+    setMobileDrawerOpen(false);
+    setMoreSheetOpen(false);
+  };
+
   return (
-    <aside
-      className="relative z-40 flex w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:h-screen lg:w-[244px] lg:border-b-0 lg:border-r"
-      style={{
-        background: "var(--glass-bg)",
-        borderColor: "var(--glass-border)",
-      }}
-    >
+    <>
+      {/* Mobile & Tablet Sticky App Header (<1024px) - replaces stacked desktop sidebar */}
+      <div
+        className="tr-safe-top sticky top-0 z-40 flex h-14 w-full items-center justify-between gap-2 border-b px-3 backdrop-blur-2xl sm:px-4 lg:hidden"
+        style={{
+          background: "var(--glass-bg)",
+          borderColor: "var(--glass-border)",
+        }}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label="Open navigation and watchlists"
+            className="tr-press flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
+            style={{
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5" />
+            </svg>
+          </button>
+          <TradeAILogo size={28} className="shrink-0" />
+          <span className="text-[15px] font-bold tracking-tight">TradeAI</span>
+          <button
+            type="button"
+            onClick={() => onOpenCommandPalette?.()}
+            className="tr-press ml-1 hidden max-w-[120px] truncate rounded-lg border px-2 py-1 font-mono text-[11px] font-semibold xs:inline-block sm:inline-block"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent-ring)",
+              color: "var(--accent-primary)",
+            }}
+          >
+            {selectedSymbol}
+          </button>
+        </div>
+
+        {/* Tablet Quick Workspace Pills (768px - 1023px) */}
+        <div className="tr-no-scrollbar hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2 md:flex">
+          {visibleNavItems.slice(0, 6).map((item) => {
+            const active = activeTab === item.key;
+            const label = uiMode === "consumer" ? item.consumerLabel : item.label;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => handleNavPick(item.key)}
+                className="tr-press shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-semibold"
+                style={{
+                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                  borderColor: active ? "var(--accent-ring)" : "transparent",
+                  color: active ? "var(--accent-primary)" : "var(--text-secondary)",
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              aria-label="Search stocks or commands"
+              className="tr-press flex h-10 w-10 items-center justify-center rounded-xl border"
+              style={{
+                backgroundColor: "var(--glass-tile)",
+                borderColor: "var(--glass-border)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z" />
+              </svg>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            className="tr-press flex h-10 w-10 items-center justify-center rounded-xl border"
+            style={{
+              backgroundColor: "var(--glass-tile)",
+              borderColor: "var(--glass-border)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            {theme === "dark" ? (
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+              </svg>
+            ) : (
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+              </svg>
+            )}
+          </button>
+          <span
+            className="h-2.5 w-2.5 rounded-full"
+            title={health === "online" ? "API Online" : "API Offline"}
+            style={{
+              backgroundColor:
+                health === "online"
+                  ? "var(--bullish)"
+                  : health === "offline"
+                    ? "var(--bearish)"
+                    : "var(--cautious)",
+            }}
+          />
+        </div>
+      </div>
+
+      {/* Mobile Native Bottom Tab Bar (<768px) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="tr-safe-bottom fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t px-1 pt-1.5 backdrop-blur-2xl md:hidden"
+        style={{
+          background: "var(--glass-bg-solid)",
+          borderColor: "var(--glass-border)",
+          boxShadow: "0 -10px 30px rgba(0, 0, 0, 0.22)",
+        }}
+      >
+        {primaryMobileTabs.map((tab) => {
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handleNavPick(tab.key)}
+              className="tr-press flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10.5px] font-semibold"
+              style={{
+                color: active ? "var(--accent-primary)" : "var(--text-secondary)",
+                backgroundColor: active ? "var(--accent-soft)" : "transparent",
+              }}
+            >
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={active ? 2.1 : 1.75}>
+                <path strokeLinecap="round" strokeLinejoin="round" d={tab.icon} />
+              </svg>
+              <span>{tab.shortLabel}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMoreSheetOpen((o) => !o)}
+          className="tr-press flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[10.5px] font-semibold"
+          style={{
+            color: isMoreTabActive || moreSheetOpen ? "var(--accent-primary)" : "var(--text-secondary)",
+            backgroundColor: isMoreTabActive || moreSheetOpen ? "var(--accent-soft)" : "transparent",
+          }}
+        >
+          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.85}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+          </svg>
+          <span>More</span>
+        </button>
+      </nav>
+
+      {/* Mobile "More" Bottom Sheet (<768px) */}
+      {moreSheetOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9975] flex items-end bg-black/55 backdrop-blur-sm md:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="More workspaces"
+            onClick={() => setMoreSheetOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="tr-fade-in tr-safe-bottom w-full rounded-t-2xl border-t p-4 space-y-3"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "0 -18px 48px rgba(0, 0, 0, 0.45)",
+              }}
+            >
+              <div className="mx-auto h-1 w-10 rounded-full" style={{ backgroundColor: "var(--border-strong)" }} />
+              <div className="flex items-center justify-between">
+                <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                  Workspaces &amp; Tools
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreSheetOpen(false);
+                    setMobileDrawerOpen(true);
+                  }}
+                  className="text-xs font-semibold"
+                  style={{ color: "var(--accent-primary)" }}
+                >
+                  Watchlists &amp; Account &rarr;
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {secondaryMobileItems.map((item) => {
+                  const active = activeTab === item.key;
+                  const label = uiMode === "consumer" ? item.consumerLabel : item.label;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => handleNavPick(item.key)}
+                      className="tr-press flex min-h-[48px] items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold"
+                      style={{
+                        backgroundColor: active ? "var(--accent-soft)" : "var(--glass-tile)",
+                        borderColor: active ? "var(--accent-primary)" : "var(--glass-border)",
+                        color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                      }}
+                    >
+                      <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
+                      </svg>
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Mobile & Tablet Slide-Over Drawer (Watchlists, Full Nav, Paper Equity, Mode Switch) */}
+      {mobileDrawerOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9980] flex bg-black/55 backdrop-blur-sm lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Workspace menu"
+            onClick={() => setMobileDrawerOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="tr-fade-in flex h-full w-[86vw] max-w-[320px] flex-col border-r"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-strong)",
+                boxShadow: "24px 0 64px rgba(0, 0, 0, 0.55)",
+              }}
+            >
+              <div className="flex items-center justify-between border-b px-4 py-3.5" style={{ borderColor: "var(--glass-border)" }}>
+                <div className="flex items-center gap-2.5">
+                  <TradeAILogo size={30} className="shrink-0" />
+                  <span className="text-[16px] font-bold tracking-tight">TradeAI</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  aria-label="Close menu"
+                  className="tr-btn-secondary flex h-9 w-9 items-center justify-center text-lg"
+                >
+                  ×
+                </button>
+              </div>
+
+              <div className="border-b px-3 py-2.5" style={{ borderColor: "var(--glass-border)" }}>
+                <StockSearch
+                  onSelect={(sym) => {
+                    onSelectSymbol(sym);
+                    setMobileDrawerOpen(false);
+                  }}
+                />
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-3">
+                <div className="space-y-0.5">
+                  {visibleNavItems.map((item) => {
+                    const active = activeTab === item.key;
+                    const displayLabel = uiMode === "consumer" ? item.consumerLabel : item.label;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => handleNavPick(item.key)}
+                        className="tr-press flex min-h-[42px] w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-[13.5px] font-medium"
+                        style={{
+                          backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                          borderColor: active ? "var(--accent-ring)" : "transparent",
+                          color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                        }}
+                      >
+                        <svg className="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
+                        </svg>
+                        <span>{displayLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="border-t pt-3 px-1 space-y-2" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="flex items-center justify-between">
+                    <span className="tr-micro-label">{currentWl?.name ?? "Watchlist"} ({watchlist.length})</span>
+                    {watchlists.length > 1 && (
+                      <select
+                        aria-label="Switch watchlist"
+                        value={activeWatchlistId}
+                        onChange={(e) => onSelectWatchlist(e.target.value)}
+                        className="tr-input rounded-lg px-2 py-1 text-xs"
+                      >
+                        {watchlists.map((w) => (
+                          <option key={w.id} value={w.id}>{w.name}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {watchlist.map((sym) => {
+                      const active = sym === selectedSymbol;
+                      return (
+                        <button
+                          key={sym}
+                          type="button"
+                          onClick={() => {
+                            onSelectSymbol(sym);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className="tr-press rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold"
+                          style={{
+                            backgroundColor: active ? "var(--accent-soft)" : "var(--glass-tile)",
+                            borderColor: active ? "var(--accent-primary)" : "var(--glass-border)",
+                            color: active ? "var(--accent-primary)" : "var(--text-primary)",
+                          }}
+                        >
+                          {sym}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="tr-safe-bottom shrink-0 border-t px-3.5 py-3 space-y-2.5" style={{ borderColor: "var(--glass-border)" }}>
+                <button
+                  type="button"
+                  onClick={() => handleNavPick("trading")}
+                  className="tr-glass-tile flex w-full items-center justify-between px-3 py-2.5 text-left"
+                >
+                  <div>
+                    <div className="tr-micro-label">Paper Equity</div>
+                    <div className="font-mono text-sm font-semibold tr-tabular">
+                      {paperAccount ? `₹${paperAccount.total_equity.toLocaleString("en-IN", { maximumFractionDigits: 0 })}` : "₹10,00,000"}
+                    </div>
+                  </div>
+                  <span
+                    className="font-mono text-xs font-semibold tr-tabular"
+                    style={{ color: (paperAccount?.total_pnl ?? 0) >= 0 ? "var(--positive-ink)" : "var(--negative-ink)" }}
+                  >
+                    {paperAccount ? `${paperAccount.total_pnl_pct >= 0 ? "+" : ""}${paperAccount.total_pnl_pct}%` : "0.0%"}
+                  </span>
+                </button>
+                <div className="grid grid-cols-2 rounded-xl border p-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}>
+                  {(["consumer", "dev"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => onUiModeChange(m)}
+                      className="tr-press min-h-[36px] rounded-lg text-center"
+                      style={{
+                        backgroundColor: uiMode === m ? "var(--accent-soft)" : "transparent",
+                        color: uiMode === m ? "var(--accent-primary)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {m === "consumer" ? "Investor" : "Developer"}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between px-1 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  <span className="truncate max-w-[180px]">{email}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      onLogout();
+                    }}
+                    className="font-semibold hover:underline"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {/* Desktop Persistent Sidebar (>=1024px) */}
+      <aside
+        className="relative z-40 hidden w-full shrink-0 flex-col border-b backdrop-blur-2xl lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[244px] lg:border-b-0 lg:border-r"
+        style={{
+          background: "var(--glass-bg)",
+          borderColor: "var(--glass-border)",
+        }}
+      >
       {/* Brand + Theme Toggle */}
       <div
         className="flex items-center justify-between border-b px-4 py-3.5"
@@ -599,6 +1018,7 @@ export default function Sidebar({
           </button>
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

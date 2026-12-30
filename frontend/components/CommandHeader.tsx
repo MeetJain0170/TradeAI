@@ -98,7 +98,7 @@ export default function CommandHeader({
   const displayName = canonicalName || quote?.name || symbol;
 
   return (
-    <Glass3DCard as="header" tilt={false} className="relative z-30 px-5 py-4.5 sm:px-6 sm:py-5">
+    <Glass3DCard as="header" tilt={false} className="relative z-30 px-4 py-3.5 sm:px-6 sm:py-5">
       {/* Subtle WebGL atmospheric depth horizon that recedes smoothly on scroll */}
       <div
         className="tr-scroll-atmosphere pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] opacity-55"
@@ -212,9 +212,10 @@ export default function CommandHeader({
         </div>
 
         {/* Right 5 cols - Horizon Selector + Actions + Single Dominant Accent CTA */}
-        <div className="flex flex-wrap items-center gap-2 xl:col-span-5 xl:justify-end">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 xl:col-span-5 xl:justify-end">
+          <div className="tr-no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 sm:contents">
           <div
-            className="inline-flex rounded-xl border p-0.5"
+            className="inline-flex shrink-0 rounded-xl border p-0.5"
             style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
           >
             {HORIZONS.map((h) => (
@@ -284,14 +285,14 @@ export default function CommandHeader({
           <button
             type="button"
             onClick={onOpenPaperTrade}
-            className="tr-btn-secondary px-3.5 py-2 text-xs"
+            className="tr-btn-secondary shrink-0 px-3.5 py-2 text-xs"
           >
             Paper Trade
           </button>
 
           {!analyzing && lastAnalysisDurationSec != null && (
             <span
-              className="rounded-lg border px-2.5 py-1.5 font-mono text-[11px] tr-tabular"
+              className="shrink-0 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] tr-tabular"
               style={{
                 borderColor: "var(--glass-border)",
                 backgroundColor: "var(--glass-tile)",
@@ -302,12 +303,13 @@ export default function CommandHeader({
               ⏱ {lastAnalysisDurationSec.toFixed(1)}s
             </span>
           )}
+          </div>
 
           <button
             type="button"
             onClick={onRunDeepAnalysis}
             disabled={analyzing}
-            className="tr-btn-primary px-4.5 py-2 text-xs font-mono tr-tabular"
+            className="tr-btn-primary min-h-[44px] w-full px-4.5 py-2.5 text-xs font-mono tr-tabular sm:min-h-0 sm:w-auto sm:py-2"
           >
             {analyzing ? `Analyzing… ${analysisElapsedSec}s` : "Analyze with AI"}
           </button>

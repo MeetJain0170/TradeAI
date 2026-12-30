@@ -376,6 +376,8 @@ export default function CandlestickChart({
   useEffect(() => {
     let disposed = false;
 
+    const charts = oscChartsRef.current;
+
     async function renderOscillators() {
       const { createChart, ColorType, CrosshairMode } = await import("lightweight-charts");
       if (disposed) return;
@@ -428,7 +430,6 @@ export default function CandlestickChart({
 
     return () => {
       disposed = true;
-      const charts = oscChartsRef.current;
       for (const [id, ch] of Object.entries(charts)) {
         try {
           ch.remove();

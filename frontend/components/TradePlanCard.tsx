@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   fetchMarkovRegime,
   fetchQuantTearsheet,
@@ -394,7 +394,6 @@ export default function TradePlanCard({
   conviction,
   agentResult = null,
   quickBrief = null,
-  quickPaperSlot = null,
   onOpenBacktester,
   onOpenNews,
   onOpenChart,
@@ -407,7 +406,6 @@ export default function TradePlanCard({
   conviction?: ConvictionSummary | null;
   agentResult?: MultiAgentAnalysisResponse | null;
   quickBrief?: QuickBriefResponse | null;
-  quickPaperSlot?: ReactNode;
   onOpenBacktester?: () => void;
   onOpenNews?: () => void;
   onOpenChart?: () => void;
