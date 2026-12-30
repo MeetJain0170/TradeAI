@@ -9,9 +9,22 @@ on:
 jobs:
   mlops-cycle:
     runs-on: ubuntu-latest
-    if: ${{ secrets.TRADEAI_API_BASE_URL != '' && secrets.TRADEAI_AUTOMATION_KEY != '' }}
     steps:
+      - name: Check whether MLOps secrets are configured
+        id: cfg
+        env:
+          API_URL: ${{ secrets.TRADEAI_API_BASE_URL }}
+          API_KEY: ${{ secrets.TRADEAI_AUTOMATION_KEY }}
+        run: |
+          if [ -n "$API_URL" ] && [ -n "$API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "TRADEAI_API_BASE_URL / TRADEAI_AUTOMATION_KEY not set yet; skipping weekly MLOps run."
+          fi
+
       - name: Grade matured predictions against realized OHLCV outcomes
+        if: steps.cfg.outputs.enabled == 'true'
         run: |
           curl -fsS -X POST "${{ secrets.TRADEAI_API_BASE_URL }}/api/v1/mlops/grade-outcomes" \
             -H "X-Automation-Key: ${{ secrets.TRADEAI_AUTOMATION_KEY }}" \
@@ -19,6 +32,7 @@ jobs:
           cat grade.json
 
       - name: Train Shadow Challenger (never blind-promotes Champion)
+        if: steps.cfg.outputs.enabled == 'true'
         run: |
           curl -fsS -X POST "${{ secrets.TRADEAI_API_BASE_URL }}/api/v1/mlops/retrain?role=challenger" \
             -H "X-Automation-Key: ${{ secrets.TRADEAI_AUTOMATION_KEY }}" \
@@ -26,6 +40,7 @@ jobs:
           cat retrain.json
 
       - name: Fetch MLOps overview & alert Telegram if PSI drifted
+        if: steps.cfg.outputs.enabled == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

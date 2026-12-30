@@ -20,6 +20,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Normalize lowercase GHCR owner
+        id: meta
+        run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
       - name: Set up QEMU (ARM64 + AMD64)
         uses: docker/setup-qemu-action@v3
 
@@ -41,17 +45,29 @@ jobs:
           platforms: linux/arm64,linux/amd64
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/tradeai-api:latest
-            ghcr.io/${{ github.repository_owner }}/tradeai-api:${{ github.sha }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/tradeai-api:latest
+            ghcr.io/${{ steps.meta.outputs.owner }}/tradeai-api:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   rollout-vm:
     needs: build-and-push
     runs-on: ubuntu-latest
-    if: ${{ secrets.DEPLOY_SSH_HOST != '' }}
     steps:
+      - name: Check whether VM SSH secrets are configured
+        id: cfg
+        env:
+          SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+        run: |
+          if [ -n "$SSH_HOST" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "DEPLOY_SSH_HOST secret not set yet; skipping VM rollout."
+          fi
+
       - name: Rolling deploy via SSH + Alembic migrate + /health/deep smoke test
+        if: steps.cfg.outputs.enabled == 'true'
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.DEPLOY_SSH_HOST }}
