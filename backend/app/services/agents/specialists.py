@@ -1236,6 +1236,11 @@ class CompetitorBenchmarkAgent(BaseAgent):
                 limitations=["peer_cohort_unavailable"],
             )
 
+        from app.services.quant.peer_benchmark_engine import analyze_peer_standing
+
+        ps = analyze_peer_standing(target_fundamentals=fund, peer_data=peer_data)
+        comp_score = float(ps["composite_score"])
+        archetype = str(ps["competitive_archetype"])
         alpha_20 = peer_data.get("alpha_vs_peers_20d_pct")
         alpha_60 = peer_data.get("alpha_vs_peers_60d_pct")
         peer_rank = peer_data.get("peer_rank_20d")
@@ -1244,22 +1249,15 @@ class CompetitorBenchmarkAgent(BaseAgent):
         pct_20 = peer_data.get("industry_percentile_20d")
 
         ref_alpha = float(alpha_60) if isinstance(alpha_60, (int, float)) else (float(alpha_20) if isinstance(alpha_20, (int, float)) else 0.0)
-        if ref_alpha >= 4.0:
-            direction = "BULLISH"
-            stance_word = "outperforming"
-        elif ref_alpha <= -4.0:
-            direction = "BEARISH"
-            stance_word = "lagging behind"
-        else:
-            direction = "NEUTRAL"
-            stance_word = "tracking in line with"
-
-        conf = round(min(0.86, max(0.48, 0.52 + abs(ref_alpha) * 0.015)), 3)
+        direction = _direction_from_score(comp_score, threshold=0.18)
+        conf = round(min(0.88, max(0.48, 0.52 + abs(comp_score) * 0.36)), 3)
         rank_phrase = f" (ranked {peer_rank}" + (f", {pct_20:.0f}th percentile" if isinstance(pct_20, (int, float)) else "") + ")" if peer_rank else ""
         leader_phrase = f" Top rival in this group is {top_peer}." if top_peer and top_peer != ctx.symbol else ""
         signals = [
+            f"Competitive Archetype: {archetype.replace('_', ' ').title()}",
             f"Peer Rank: {peer_rank or 'N/A'} ({peer_cnt} rivals)",
-            f"Alpha vs Peers (20D): {float(alpha_20):+.1f}%" if isinstance(alpha_20, (int, float)) else "Alpha vs Peers: N/A",
+            f"Alpha vs Peers: {ref_alpha:+.1f}%",
+            *ps["where_better"][:3],
         ]
         if top_peer:
             signals.append(f"Top Competitor: {top_peer}")
@@ -1268,13 +1266,17 @@ class CompetitorBenchmarkAgent(BaseAgent):
             agent=self.name,
             role=self.role,
             summary=(
-                f"{ctx.canonical_name} is {stance_word} its {sector} competitors by {ref_alpha:+.1f}% "
-                f"across {peer_cnt} peers{rank_phrase}.{leader_phrase}"
+                f"{ctx.canonical_name} stands as a {archetype.replace('_', ' ').lower()} among {peer_cnt} {sector} rivals"
+                f"{rank_phrase}, with {ref_alpha:+.1f}% relative alpha.{leader_phrase}"
             ),
             direction=direction,
             confidence=conf,
-            signals=signals,
-            supporting_data=peer_data,
+            signals=signals[:7],
+            risks=ps["where_lacks"][:4],
+            supporting_data={
+                **peer_data,
+                **ps,
+            },
         )
 
 
