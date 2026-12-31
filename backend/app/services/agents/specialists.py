@@ -277,13 +277,18 @@ class ForecastAgent(BaseAgent):
 
 class FundamentalAnalysisAgent(BaseAgent):
     name = "FundamentalAnalysisAgent"
-    role = "Fundamental KPIs & filings synthesis"
+    role = "Institutional fundamentals, Piotroski F-Score & forensic accounting"
     prompt_name = "fundamental_agent"
 
     async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
+        from app.services.quant.fundamental_forensics import analyze_fundamental_forensics
+        from app.services.rag.ta_playbook import retrieve_ta_playbook_rules
+
+        f = ctx.fundamentals or {}
+        ff = analyze_fundamental_forensics(f, region=ctx.region) if f else None
+
         def fallback() -> AgentReport:
-            f = ctx.fundamentals or {}
-            if not f:
+            if not f or ff is None or (not ff["signals"] and not ff["risks"] and not f.get("market_cap")):
                 return AgentReport(
                     agent=self.name,
                     role=self.role,
@@ -292,171 +297,57 @@ class FundamentalAnalysisAgent(BaseAgent):
                     confidence=0.0,
                     limitations=["missing_fundamentals"],
                 )
-            rev_g = f.get("revenue_growth")
-            roe = f.get("roe")
-            roce = f.get("roce")
-            dte = f.get("debt_to_equity")
-            pe = f.get("pe")
-            pb = f.get("pb")
-            ev_ebitda = f.get("ev_ebitda")
-            fcf = f.get("free_cash_flow")
-            op_m = f.get("operating_margin")
-            net_m = f.get("net_margin")
-            trends = f.get("trends") if isinstance(f.get("trends"), dict) else {}
-            score = 0.0
-            signals: list[str] = []
 
-            # 1. Growth & momentum quality
-            if isinstance(rev_g, (int, float)):
-                signals.append(f"Revenue growth: {rev_g:.1%}")
-                if rev_g >= 0.12:
-                    score += 0.30
-                elif rev_g >= 0.04:
-                    score += 0.15
-                elif rev_g < 0:
-                    score -= 0.30
-
-            # 2. Profitability & capital efficiency
-            if isinstance(roe, (int, float)):
-                signals.append(f"ROE: {roe:.1%}")
-                score += 0.20 if roe >= 0.15 else (0.08 if roe >= 0.10 else -0.18)
-            elif isinstance(roce, (int, float)):
-                signals.append(f"ROCE: {roce:.1%}")
-                score += 0.18 if roce >= 0.14 else (-0.12 if roce < 0.08 else 0.0)
-
-            if isinstance(op_m, (int, float)):
-                signals.append(f"Operating margin: {op_m:.1%}")
-                score += 0.12 if op_m >= 0.16 else (-0.18 if op_m < 0.05 else 0.0)
-            elif isinstance(net_m, (int, float)):
-                signals.append(f"Net margin: {net_m:.1%}")
-                score += 0.12 if net_m >= 0.10 else (-0.18 if net_m < 0.02 else 0.0)
-
-            # 3. Balance sheet & free cash flow discipline
-            if isinstance(dte, (int, float)):
-                signals.append(f"Debt/Equity: {dte:.2f}")
-                if dte > 1.5:
-                    score -= 0.25
-                elif dte > 0.8:
-                    score -= 0.10
-                elif dte <= 0.35:
-                    score += 0.08
-
-            if isinstance(fcf, (int, float)):
-                if fcf < 0:
-                    score -= 0.20
-                    signals.append("Negative Free Cash Flow")
-                elif fcf > 0:
-                    score += 0.08
-
-            # 4. Valuation discipline + PEG-adjusted growth fairness (GARP)
-            if isinstance(pe, (int, float)) and pe > 0:
-                signals.append(f"P/E: {pe:.1f}x")
-                peg: float | None = None
-                if isinstance(rev_g, (int, float)) and rev_g > 0.05:
-                    peg = pe / (rev_g * 100.0)
-                if pe <= 22:
-                    score += 0.18
-                elif pe <= 32:
-                    score += 0.06
-                elif pe >= 60:
-                    # Still penalize extreme valuations, slightly tempered only if hyper-growth (PEG < 1.5)
-                    score -= 0.18 if (peg is not None and peg <= 1.5) else 0.26
-                elif pe >= 42:
-                    score -= 0.06 if (peg is not None and peg <= 1.6) else 0.15
-                if peg is not None and peg <= 1.3 and pe <= 45:
-                    score += 0.08
-                    signals.append(f"Attractive Growth/P/E (PEG ~{peg:.2f})")
-            if isinstance(pb, (int, float)) and pb >= 12.0:
-                score -= 0.12
-                signals.append(f"Rich P/B: {pb:.1f}x")
-            if isinstance(ev_ebitda, (int, float)) and ev_ebitda >= 30.0:
-                score -= 0.12
-            if isinstance(fcf, (int, float)) and fcf > 0 and isinstance(op_m, (int, float)) and op_m >= 0.15:
-                score += 0.06
-                signals.append("High Cash-Flow Quality")
-
-            # 5. Quarterly fundamental trajectory (improving vs deteriorating)
-            rev_trend = (trends.get("revenue") or {}).get("status")
-            pat_trend = (trends.get("net_profit") or {}).get("status")
-            if rev_trend == "deteriorating":
-                score -= 0.16
-                signals.append("QoQ Revenue Slowing")
-            elif rev_trend == "improving":
-                score += 0.08
-            if pat_trend == "deteriorating":
-                score -= 0.18
-                signals.append("QoQ Profit Contracting")
-            elif pat_trend == "improving":
-                score += 0.08
-
-            if not signals and not f.get("market_cap"):
-                return AgentReport(
-                    agent=self.name,
-                    role=self.role,
-                    summary="Structured fundamentals unavailable.",
-                    direction="UNAVAILABLE",
-                    confidence=0.0,
-                    limitations=["missing_fundamentals"],
-                )
-            direction = _direction_from_score(score, threshold=0.22)
-            conf = round(min(0.84, max(0.42, 0.44 + abs(score) * 0.45)), 3)
-            val_note = (
-                "stretched valuation"
-                if (isinstance(pe, (int, float)) and pe >= 42)
-                else "reasonable valuation"
-                if (isinstance(pe, (int, float)) and 0 < pe <= 28)
-                else "mixed valuation"
-            )
-            from app.services.rag.ta_playbook import retrieve_ta_playbook_rules
+            score = float(ff["composite_score"])
+            direction = _direction_from_score(score, threshold=0.18)
+            conf = round(min(0.88, max(0.42, 0.46 + abs(score) * 0.44)), 3)
 
             ftags: list[str] = ["fund_value", "fund_moat"]
-            if isinstance(roe, (int, float)) and roe >= 0.15:
+            if ff["piotroski_f_score"] >= 7:
                 ftags.append("fund_roe_high")
-            if isinstance(fcf, (int, float)):
-                ftags.append("fund_fcf_strong" if fcf > 0 else "fund_fcf_negative")
-            if isinstance(pe, (int, float)) and pe >= 42:
+            if ff["valuation_verdict"] == "EXPENSIVE":
                 ftags.append("pe_high")
-            elif isinstance(pe, (int, float)) and 0 < pe <= 22:
+            elif ff["valuation_verdict"] == "ATTRACTIVE":
                 ftags.append("pe_low")
-            if isinstance(dte, (int, float)) and dte > 1.0:
+            if ff["distress_gate_triggered"]:
                 ftags.append("debt_high")
-            if rev_trend == "deteriorating" or pat_trend == "deteriorating":
-                ftags.append("fund_qoq_weak")
             fund_rules = retrieve_ta_playbook_rules(ftags, top_k=2)
 
-            # Specific, data-backed narrative instead of generic boilerplate
-            highlights: list[str] = []
-            if isinstance(rev_g, (int, float)):
-                highlights.append(
-                    f"{'strong' if rev_g >= 0.15 else 'steady' if rev_g >= 0.05 else 'sluggish'} revenue growth ({rev_g * 100:+.1f}%)"
-                )
-            if isinstance(op_m, (int, float)):
-                highlights.append(
-                    f"{'healthy' if op_m >= 0.15 else 'moderate' if op_m >= 0.08 else 'thin'} operating margins ({op_m * 100:.1f}%)"
-                )
-            if isinstance(roe, (int, float)):
-                highlights.append(
-                    f"{'high' if roe >= 0.18 else 'moderate' if roe >= 0.10 else 'modest'} ROE ({roe * 100:.1f}%)"
-                )
-            if isinstance(dte, (int, float)) and dte > 1.2:
-                highlights.append(f"elevated leverage ({dte:.2f}x D/E)")
-            elif isinstance(dte, (int, float)) and dte <= 0.35:
-                highlights.append("low-debt balance sheet")
-
-            detail_phrase = ", ".join(highlights[:3]) if highlights else "mixed financial metrics"
+            flag_note = (
+                f" Forensic flags: {', '.join(ff['forensic_flags'][:2])}."
+                if ff["forensic_flags"]
+                else " Clean forensic screen."
+            )
+            spread_note = (
+                f" ROIC-WACC spread {ff['roic_wacc_spread_pct']:+.1f}%."
+                if ff["roic_wacc_spread_pct"] is not None
+                else ""
+            )
             return AgentReport(
                 agent=self.name,
                 role=self.role,
                 summary=(
-                    f"{ctx.canonical_name} shows {detail_phrase}, with {val_note} "
-                    f"({direction.lower()} fundamental score {score:+.2f})."
+                    f"{ctx.canonical_name} earns Quality Grade {ff['quality_grade']} "
+                    f"(Piotroski F-Score {ff['piotroski_f_score']}/9) with "
+                    f"{ff['valuation_verdict'].lower()} valuation.{spread_note}{flag_note}"
                 ),
                 direction=direction,
                 confidence=conf,
-                signals=signals[:6],
+                signals=ff["signals"][:8],
+                risks=ff["risks"][:4],
                 supporting_data={
                     **f,
-                    "fundamental_score_raw": round(score, 3),
+                    "fundamental_score_raw": score,
+                    "quality_grade": ff["quality_grade"],
+                    "valuation_verdict": ff["valuation_verdict"],
+                    "piotroski_f_score": ff["piotroski_f_score"],
+                    "roic_wacc_spread_pct": ff["roic_wacc_spread_pct"],
+                    "cash_conversion_ratio": ff["cash_conversion_ratio"],
+                    "earnings_yield_pct": ff["earnings_yield_pct"],
+                    "fcf_yield_pct": ff["fcf_yield_pct"],
+                    "peg_ratio": ff["peg_ratio"],
+                    "forensic_flags": ff["forensic_flags"],
+                    "pillar_scores": ff["pillar_scores"],
                     "fundamental_playbook": fund_rules,
                 },
                 evidence_ids=[c.citation_id for c in ctx.citations[:3]],
@@ -472,6 +363,7 @@ class FundamentalAnalysisAgent(BaseAgent):
         )
         cur_code = str(ctx.fundamentals.get("currency") or "").upper()
         currency_label = f"{cur_code} ({cur_sym.strip()})" if cur_code else cur_sym.strip()
+        enriched_fund = {**f, "_forensic_summary": ff} if ff else f
         return await self._synthesize_or_fallback(
             ctx,
             prompt_inputs={
@@ -479,7 +371,7 @@ class FundamentalAnalysisAgent(BaseAgent):
                 "company": ctx.canonical_name,
                 "currency": currency_label,
                 "horizon": ctx.horizon,
-                "fundamentals": json.dumps(ctx.fundamentals, default=str)[:1400],
+                "fundamentals": json.dumps(enriched_fund, default=str)[:1800],
                 "events": json.dumps(ctx.events[:4], default=str)[:600],
                 "evidence": ctx.evidence_context_block(3),
             },
