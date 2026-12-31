@@ -1358,6 +1358,18 @@ class QuantHedgeFundAgent(BaseAgent):
 
         # Combine Markov/HMM/Jump consensus with 5-Pod Carver forecast
         quant_score = 0.55 * mk_sig + 0.45 * max(-1.0, min(1.0, carver_f / 20.0))
+
+        # Almgren-Chriss Self-Tuning Execution & Parameter Selector (auto-picks VWAP/TWAP, slices, stops & Kelly size)
+        from app.services.quant.self_tuning_execution import (
+            select_optimal_quant_parameters,
+        )
+
+        auto_exec = select_optimal_quant_parameters(
+            closes=closes,
+            volumes=volumes if len(volumes) == len(closes) else None,
+            markov_consensus=consensus,
+            carver_forecast=carver_f,
+        )
         if consensus == "CONSENSUS_BULL" or (quant_score >= 0.22 and pod_verdict == "BULLISH"):
             direction: AgentDirection = "BULLISH"
         elif consensus == "CONSENSUS_BEAR" or (quant_score <= -0.22 and pod_verdict == "BEARISH"):
@@ -1376,7 +1388,8 @@ class QuantHedgeFundAgent(BaseAgent):
 
         signals = [
             f"Next-Day Odds: {bull_pct:.0f}% Bull · {bear_pct:.0f}% Bear ({stick:.0f}% Sticky)",
-            f"3-Model Regime: {consensus.replace('_', ' ')}",
+            f"3-Model Regime: {consensus.replace('_', ' ')} · Hurst {auto_exec['hurst_exponent']:.2f} ({auto_exec['hurst_regime'].replace('_', ' ').title()})",
+            f"Auto-Execution: {auto_exec['execution_algo']} ({auto_exec['slices']} slices) · VWAP {auto_exec['vwap_window_days']}d · Stop {auto_exec['stop_atr_multiplier']}x ATR · Kelly {auto_exec['kelly_position_size_pct']}%",
         ]
         if pods.get("available"):
             signals.append(f"5-Pod Stack: {bull_pods}/{tot_pods} Bullish · Carver {carver_f:+.1f}/20")
@@ -1394,8 +1407,13 @@ class QuantHedgeFundAgent(BaseAgent):
             if pods.get("available")
             else ""
         )
+        exec_phrase = (
+            f" Auto-selected execution: {auto_exec['execution_algo']} ({auto_exec['slices']} slices, "
+            f"{auto_exec['vwap_window_days']}d VWAP, {auto_exec['stop_atr_multiplier']}x ATR stop, "
+            f"{auto_exec['kelly_position_size_pct']}% Kelly size)."
+        )
         summary = (
-            f"{mk.get('plain_english_summary', '')}{pod_phrase}"
+            f"{mk.get('plain_english_summary', '')}{pod_phrase}{exec_phrase}"
         ).strip()
 
         return AgentReport(
@@ -1404,7 +1422,7 @@ class QuantHedgeFundAgent(BaseAgent):
             summary=summary,
             direction=direction,
             confidence=conf,
-            signals=signals[:5],
+            signals=signals[:6],
             risks=risks[:2],
             supporting_data={
                 "markov_consensus": consensus,
@@ -1420,5 +1438,8 @@ class QuantHedgeFundAgent(BaseAgent):
                 "observable_state": cs.get("observable"),
                 "hmm_forward_state": cs.get("hmm_forward"),
                 "jump_model_state": cs.get("jump_model"),
+                "hurst_exponent": auto_exec["hurst_exponent"],
+                "hurst_regime": auto_exec["hurst_regime"],
+                "auto_execution_plan": auto_exec,
             },
         )
