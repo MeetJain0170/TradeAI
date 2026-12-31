@@ -18,7 +18,6 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-
 # ---------------------------------------------------------------------------
 # 1. Passing-Mention / Market-Wrap / Listicle Patterns (Excluded from Decision)
 # ---------------------------------------------------------------------------
