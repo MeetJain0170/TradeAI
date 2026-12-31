@@ -79,8 +79,8 @@ const TOUR_STEPS: TourStep[] = [
   {
     selector: '[data-tour="tab-settings"]',
     tab: "settings",
-    title: "10. Settings & Replay Tour",
-    body: "Update your username, change your password, switch between System / Dark / Light themes, and replay this guided tour anytime.",
+    title: "10. Settings & Replay Tutorial",
+    body: "Update your username, change your password, switch between System / Dark / Light themes, and replay this tutorial anytime.",
     tip: "Admin-only Developer Mode (Quant Lab, AI Agents, Model Lab) is gated here.",
   },
 ];
@@ -187,6 +187,12 @@ export default function NewcomerTutorialModal({
     }
   }
 
+  const pad = 4;
+  const holeTop = rect ? Math.max(0, rect.top - pad) : 0;
+  const holeLeft = rect ? Math.max(0, rect.left - pad) : 0;
+  const holeW = rect ? rect.width + pad * 2 : 0;
+  const holeH = rect ? rect.height + pad * 2 : 0;
+
   return createPortal(
     <div
       className="fixed inset-0 z-[10000]"
@@ -194,22 +200,47 @@ export default function NewcomerTutorialModal({
       aria-modal="true"
       aria-label="TradeAI Interactive Tour"
     >
-      {/* Dimmed backdrop */}
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-[2px] transition-opacity"
-        onClick={onClose}
-      />
+      {/* 4-panel blurred backdrop with a crystal-clear unblurred cutout around the highlighted tab */}
+      {rect ? (
+        <>
+          <div
+            onClick={onClose}
+            className="fixed left-0 right-0 top-0 bg-black/60 backdrop-blur-[3px] transition-all duration-300"
+            style={{ height: holeTop }}
+          />
+          <div
+            onClick={onClose}
+            className="fixed bottom-0 left-0 right-0 bg-black/60 backdrop-blur-[3px] transition-all duration-300"
+            style={{ top: holeTop + holeH }}
+          />
+          <div
+            onClick={onClose}
+            className="fixed left-0 bg-black/60 backdrop-blur-[3px] transition-all duration-300"
+            style={{ top: holeTop, width: holeLeft, height: holeH }}
+          />
+          <div
+            onClick={onClose}
+            className="fixed right-0 bg-black/60 backdrop-blur-[3px] transition-all duration-300"
+            style={{ top: holeTop, left: holeLeft + holeW, height: holeH }}
+          />
+        </>
+      ) : (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-[3px] transition-opacity"
+          onClick={onClose}
+        />
+      )}
 
-      {/* Glowing spotlight cutout around the target tab/button */}
+      {/* Glowing spotlight ring around the razor-sharp unblurred tab/button */}
       {rect && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed rounded-xl border-2 transition-all duration-300"
           style={{
-            top: rect.top - 4,
-            left: rect.left - 4,
-            width: rect.width + 8,
-            height: rect.height + 8,
+            top: holeTop,
+            left: holeLeft,
+            width: holeW,
+            height: holeH,
             borderColor: "var(--accent-primary)",
             boxShadow:
               "0 0 0 4px rgba(212, 175, 55, 0.22), 0 0 32px rgba(212, 175, 55, 0.45)",
@@ -264,7 +295,7 @@ export default function NewcomerTutorialModal({
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-              Guided Tour · {stepIdx + 1} / {TOUR_STEPS.length}
+              Tutorial · {stepIdx + 1} / {TOUR_STEPS.length}
             </div>
             <h3 className="mt-1 text-[16px] font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
               {step.title}
