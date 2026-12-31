@@ -12,6 +12,7 @@ Grounded in:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 from datetime import UTC, datetime
@@ -248,14 +249,12 @@ def _parse_age_days(published_at: Any, now_utc: datetime) -> float:
         dt = published_at if published_at.tzinfo else published_at.replace(tzinfo=UTC)
         return max(0.0, (now_utc - dt).total_seconds() / 86400.0)
     if isinstance(published_at, str) and published_at.strip():
-        try:
+        with contextlib.suppress(Exception):
             raw = published_at.strip().replace("Z", "+00:00")
             dt = datetime.fromisoformat(raw)
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=UTC)
             return max(0.0, (now_utc - dt).total_seconds() / 86400.0)
-        except Exception:
-            pass
     return 30.0
 
 
