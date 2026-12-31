@@ -780,6 +780,27 @@ class MacroAnalysisAgent(BaseAgent):
         except Exception:
             peer_data = {"available": False, "peers": []}
 
+        # Layer 1: Institutional Dalio 4-Quadrant + Murphy Intermarket + Stovall Sector Fit + De Kempenaer RRG
+        from app.services.quant.macro_sector_engine import analyze_macro_and_sector
+
+        alpha_p20_val = (
+            float(peer_data["alpha_vs_peers_20d_pct"])
+            if peer_data.get("available")
+            and isinstance(peer_data.get("alpha_vs_peers_20d_pct"), (int, float))
+            else None
+        )
+        ms = analyze_macro_and_sector(
+            region=ctx.region,
+            sector=sector,
+            industry=industry,
+            macro_regime=reg,
+            closes=closes,
+            alpha_vs_peers_20d_pct=alpha_p20_val,
+        )
+        score = float(ms["composite_score"])
+        macro_risks = list(ms["risks"])
+        macro_fx_note = f"Dalio Quadrant: {ms['dalio_quadrant'].replace('_', ' ').title()} ({ms['sector_cycle_fit'].title()} for {sector}); RRG: {ms['rrg_quadrant']}."
+
         # Layer 2 Hedge Fund Markov + Forward-HMM + Statistical Jump Model Consensus
         markov_snap: dict[str, Any] = {"available": False}
         try:
