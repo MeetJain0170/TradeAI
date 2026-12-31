@@ -96,9 +96,63 @@ const STRATEGIES = [
     label: "Institutional Rolling-VWAP Pullback",
     summary:
       "Based on Brian Shannon's Anchored VWAP methodology - enters when an uptrending stock pulls back to institutional average cost (rising 20-day VWAP) and holds.",
-    entryRule: "Buys when price pulls back to a rising 20-day VWAP inside an uptrend (>50-DMA) with calm RSI (40–62).",
+    entryRule: "Buys when price pulls back to a rising 20-day VWAP inside an uptrend (>50-DMA) with calm RSI (40-62).",
     exitRule: "Exits at ATR profit target or protective stop-loss.",
     bestFor: "High-reward pullbacks in institutional growth leaders.",
+  },
+  {
+    id: "connors_rsi2" as const,
+    label: "Larry Connors RSI(2) Mean Reversion",
+    summary:
+      "Classic high-win-rate mean reversion from Short Term Trading Strategies That Work - buys extreme 2-day oversold dips inside a primary uptrend.",
+    entryRule: "Buys when price is above 200-DMA and 2-period RSI drops below 10.",
+    exitRule: "Exits quickly when price closes back above its 5-day SMA or hits stop-loss.",
+    bestFor: "High-probability 2-5 day snapbacks on liquid large-cap leaders.",
+  },
+  {
+    id: "raschke_holy_grail" as const,
+    label: "Linda Raschke Holy Grail (ADX + 20-EMA)",
+    summary:
+      "From Street Smarts - catches the first clean pullback to the 20-EMA inside a powerful, confirmed directional trend.",
+    entryRule: "Buys when ADX(14) >= 28 confirms strong trend strength, price is above 50-DMA, and price pulls back to touch the 20-EMA.",
+    exitRule: "Exits on ATR profit target or protective stop-loss.",
+    bestFor: "Strong momentum leaders experiencing their first healthy pullback.",
+  },
+  {
+    id: "kaufman_kama_trend" as const,
+    label: "Perry Kaufman KAMA Adaptive Trend",
+    summary:
+      "Uses Kaufman's Efficiency Ratio to automatically slow down during sideways chop and speed up during clean directional trends.",
+    entryRule: "Buys when price crosses above a rising Kaufman Adaptive Moving Average (KAMA).",
+    exitRule: "Exits when price closes below KAMA or hits ATR stop-loss.",
+    bestFor: "Reducing whipsaws across mixed trending and choppy regimes.",
+  },
+  {
+    id: "weinstein_stage2" as const,
+    label: "Stan Weinstein Stage 2 (30-Week Breakout)",
+    summary:
+      "Classic institutional lifecycle system - buys fresh Stage 2 advancing breakouts above a rising 30-week (150-day) moving average on volume.",
+    entryRule: "Buys when price breaks above a rising 150-DMA on >= 1.2x average volume.",
+    exitRule: "Exits if price closes back below the 150-DMA or hits stop-loss.",
+    bestFor: "Multi-month institutional accumulation breakouts.",
+  },
+  {
+    id: "antonacci_dual_momentum" as const,
+    label: "Gary Antonacci Dual Momentum",
+    summary:
+      "Combines 60-day and 120-day absolute momentum with trend filtering to ride sustained bull cycles and rotate to cash during crashes.",
+    entryRule: "Buys when both 60-day and 120-day returns are positive and price holds above 50-DMA.",
+    exitRule: "Rotates to cash when 60-day momentum turns negative or stop-loss triggers.",
+    bestFor: "Crash-protected medium-to-long term trend compounding.",
+  },
+  {
+    id: "crabel_nr7_breakout" as const,
+    label: "Toby Crabel NR7 Volatility Breakout",
+    summary:
+      "Classic range-contraction breakout - detects the narrowest daily range of the past 7 sessions and enters on the expansion breakout.",
+    entryRule: "Buys when yesterday was an NR7 bar inside an uptrend (>50-DMA) and today breaks above yesterday's high.",
+    exitRule: "Exits at ATR target or protective stop-loss.",
+    bestFor: "Explosive short-term swing breakouts from tight coiling bars.",
   },
 ];
 

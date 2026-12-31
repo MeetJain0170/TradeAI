@@ -2167,7 +2167,13 @@ export async function runStrategyBacktest(payload: {
     | "bollinger_squeeze"
     | "donchian_turtle"
     | "macd_zero_cross"
-    | "vwap_pullback";
+    | "vwap_pullback"
+    | "connors_rsi2"
+    | "raschke_holy_grail"
+    | "kaufman_kama_trend"
+    | "weinstein_stage2"
+    | "antonacci_dual_momentum"
+    | "crabel_nr7_breakout";
   period: "1y" | "2y" | "3y" | "5y" | "10y";
   initial_capital?: number;
   brokerage_bps?: number;

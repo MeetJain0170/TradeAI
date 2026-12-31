@@ -20,6 +20,12 @@ StrategyName = Literal[
     "donchian_turtle",
     "macd_zero_cross",
     "vwap_pullback",
+    "connors_rsi2",
+    "raschke_holy_grail",
+    "kaufman_kama_trend",
+    "weinstein_stage2",
+    "antonacci_dual_momentum",
+    "crabel_nr7_breakout",
 ]
 
 ALL_STRATEGIES: tuple[StrategyName, ...] = (
@@ -32,6 +38,12 @@ ALL_STRATEGIES: tuple[StrategyName, ...] = (
     "donchian_turtle",
     "macd_zero_cross",
     "vwap_pullback",
+    "connors_rsi2",
+    "raschke_holy_grail",
+    "kaufman_kama_trend",
+    "weinstein_stage2",
+    "antonacci_dual_momentum",
+    "crabel_nr7_breakout",
 )
 
 
@@ -198,6 +210,35 @@ def _run_backtest_from_arrays(
             vsum = float(np.sum(vols[k - 19 : k + 1]))
             vwap20[k] = float(np.sum(pv[k - 19 : k + 1])) / vsum if vsum > 0 else sma20[k]
 
+    # Additional precomputed series for legendary institutional presets
+    sma5 = np.full(n, np.nan, dtype=float)
+    sma150 = np.full(n, np.nan, dtype=float)
+    ema20 = _ema_series(closes, 20)
+    rsi2 = np.full(n, 50.0, dtype=float)
+    kama = np.full(n, np.nan, dtype=float)
+    if strategy == "connors_rsi2":
+        for k in range(5, n):
+            sma5[k] = float(np.mean(closes[k - 4 : k + 1]))
+        diffs2 = np.diff(closes, prepend=closes[0])
+        for k in range(3, n):
+            g2 = float(np.mean(np.maximum(diffs2[k - 1 : k + 1], 0.0)))
+            l2 = float(np.mean(np.maximum(-diffs2[k - 1 : k + 1], 0.0)))
+            rsi2[k] = 100.0 if l2 <= 1e-12 else 100.0 - (100.0 / (1.0 + g2 / l2))
+    if strategy == "weinstein_stage2":
+        for k in range(150, n):
+            sma150[k] = float(np.mean(closes[k - 149 : k + 1]))
+    if strategy == "kaufman_kama_trend":
+        kama[10] = float(closes[10])
+        fast_sc, slow_sc = 2.0 / 3.0, 2.0 / 31.0
+        for k in range(11, n):
+            change = abs(float(closes[k] - closes[k - 10]))
+            vol_sum = float(np.sum(np.abs(np.diff(closes[k - 10 : k + 1]))))
+            er = change / max(vol_sum, 1e-9)
+            sc = (er * (fast_sc - slow_sc) + slow_sc) ** 2
+            kama[k] = kama[k - 1] + sc * (float(closes[k]) - kama[k - 1])
+    if strategy == "raschke_holy_grail" and adx14 is None:
+        adx14 = _adx_series(highs, lows, closes, 14)
+
     cost_rate = (brokerage_bps + slippage_bps) / 10_000.0
     cash = float(initial_capital)
     shares = 0.0
@@ -248,6 +289,18 @@ def _run_backtest_from_arrays(
             ):
                 exit_px = px * (1.0 - cost_rate)
                 exit_reason = "MACD Bearish Cross"
+            elif strategy == "connors_rsi2" and not math.isnan(sma5[i]) and px > sma5[i]:
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "Connors SMA5 Exit"
+            elif strategy == "kaufman_kama_trend" and not math.isnan(kama[i]) and px < kama[i]:
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "Below KAMA"
+            elif strategy == "weinstein_stage2" and not math.isnan(sma150[i]) and px < sma150[i]:
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "Below 30W (150D) SMA"
+            elif strategy == "antonacci_dual_momentum" and i >= 60 and (px < float(closes[i - 60])):
+                exit_px = px * (1.0 - cost_rate)
+                exit_reason = "Dual Mom Cash Rotate"
             else:
                 exit_px = 0.0
 
@@ -325,6 +378,51 @@ def _run_backtest_from_arrays(
                     and float(lows[i]) <= v20 * 1.015
                     and px >= v20 * 0.995
                     and 40.0 <= rsi14[i] <= 62.0
+                )
+            elif strategy == "connors_rsi2":
+                above_200 = px > sma200[i] if not math.isnan(sma200[i]) else px > sma50[i]
+                enter = above_200 and rsi2[i] < 10.0
+            elif strategy == "raschke_holy_grail" and adx14 is not None:
+                enter = (
+                    adx14[i] >= 28.0
+                    and not math.isnan(sma50[i])
+                    and px > sma50[i]
+                    and float(lows[i]) <= ema20[i] * 1.01
+                    and px >= ema20[i] * 0.995
+                )
+            elif strategy == "kaufman_kama_trend":
+                enter = (
+                    not math.isnan(kama[i])
+                    and not math.isnan(kama[i - 1])
+                    and px > kama[i]
+                    and kama[i] > kama[i - 1]
+                )
+            elif strategy == "weinstein_stage2":
+                enter = (
+                    i >= 155
+                    and not math.isnan(sma150[i])
+                    and not math.isnan(sma150[i - 5])
+                    and sma150[i] > sma150[i - 5]
+                    and px > sma150[i]
+                    and float(closes[i - 1]) <= sma150[i - 1] * 1.02
+                    and (vol20[i] <= 0 or vols[i] >= 1.2 * vol20[i])
+                )
+            elif strategy == "antonacci_dual_momentum":
+                enter = (
+                    i >= 120
+                    and px > float(closes[i - 120])
+                    and px > float(closes[i - 60])
+                    and not math.isnan(sma50[i])
+                    and px > sma50[i]
+                )
+            elif strategy == "crabel_nr7_breakout":
+                ranges7 = highs[i - 7 : i] - lows[i - 7 : i]
+                is_nr7 = len(ranges7) == 7 and float(ranges7[-1]) <= float(np.min(ranges7)) * 1.001
+                enter = (
+                    is_nr7
+                    and px > float(highs[i - 1])
+                    and not math.isnan(sma50[i])
+                    and px > sma50[i]
                 )
 
             if enter and cash > 0:
