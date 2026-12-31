@@ -230,10 +230,74 @@ class TechnicalAnalysisAgent(BaseAgent):
 
 class ForecastAgent(BaseAgent):
     name = "ForecastAgent"
-    role = "Time-series forecast ensemble interpretation"
+    role = "Probabilistic return cone (P10/P50/P90), HAR-RV vol & fundamental drift"
 
     async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
-        fc = ctx.forecast
+        from app.services.quant.probabilistic_forecast import run_probabilistic_forecast
+
+        fc = dict(ctx.forecast or {})
+        m = ctx.market_snapshot or {}
+        price = m.get("price")
+        closes = list(m.get("_closes") or [])
+
+        pf: dict[str, Any] = {}
+        if price is not None and len(closes) >= 30:
+            pf = run_probabilistic_forecast(
+                price=float(price),
+                closes=closes,
+                horizon=ctx.horizon,
+                fundamentals=ctx.fundamentals,
+                macro_regime=ctx.macro_regime,
+            )
+
+        if pf.get("available"):
+            q = pf["quantiles"]
+            prob_up = float(pf["prob_up"])
+            skew = float(pf["payoff_skew_ratio"])
+            base_ret = float(pf["expected_return_pct"])
+            direction: AgentDirection = (
+                "BULLISH" if (prob_up >= 0.56 and base_ret >= 1.0)
+                else "BEARISH" if (prob_up <= 0.44 and base_ret <= -1.0)
+                else "NEUTRAL"
+            )
+            signals = [
+                f"Scenario Cone ({pf['horizon_days']}d): Bear {q['p10_price']:,.2f} ({q['p10_return_pct']:+.1f}%) | Base {q['p50_price']:,.2f} ({q['p50_return_pct']:+.1f}%) | Bull {q['p90_price']:,.2f} ({q['p90_return_pct']:+.1f}%)",
+                f"Probability of Gain: {prob_up * 100:.0f}% · Upside/Downside Skew: {skew:.2f}x",
+                f"HAR-RV Volatility: {pf['har_rv_annual_vol_pct']:.1f}% ann ({pf['vol_regime'].replace('_', ' ').title()})",
+                f"4-Family Ensemble Agreement: {pf['model_agreement']} · OOS MASE: {pf['mase_vs_random_walk']:.2f}",
+            ]
+            risks: list[str] = []
+            if pf["mase_vs_random_walk"] > 1.05:
+                risks.append(
+                    f"Noisy price regime (MASE {pf['mase_vs_random_walk']:.2f} > 1.05) - confidence capped honestly"
+                )
+            if pf["downside_tail_multiplier"] > 1.05:
+                risks.append("Regime-conditioned fat-tail risk: downside P10 cone widened for elevated volatility")
+            if skew < 0.85:
+                risks.append(f"Unfavorable payoff skew ({skew:.2f}x upside vs downside)")
+
+            return AgentReport(
+                agent=self.name,
+                role=self.role,
+                summary=(
+                    f"{pf['horizon'].title()} ({pf['horizon_days']}d) probabilistic cone projects "
+                    f"Base {q['p50_price']:,.2f} ({q['p50_return_pct']:+.1f}%), "
+                    f"Bear {q['p10_price']:,.2f} ({q['p10_return_pct']:+.1f}%), "
+                    f"Bull {q['p90_price']:,.2f} ({q['p90_return_pct']:+.1f}%) "
+                    f"with {prob_up * 100:.0f}% probability of gain and {skew:.2f}x payoff skew."
+                ),
+                direction=direction,
+                confidence=float(pf["confidence"]),
+                signals=signals,
+                risks=risks[:3],
+                supporting_data={
+                    **fc,
+                    **pf,
+                    "expected_return": round(base_ret / 100.0, 4),
+                    "direction": direction,
+                },
+            )
+
         if not fc or fc.get("status") == "UNAVAILABLE":
             return AgentReport(
                 agent=self.name,
