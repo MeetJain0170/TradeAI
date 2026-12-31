@@ -58,6 +58,7 @@ export default function SettingsTab({
   // Admin-gated Developer Mode unlock state
   const [devUsername, setDevUsername] = useState("");
   const [devPassword, setDevPassword] = useState("");
+  const [showDevPassword, setShowDevPassword] = useState(false);
   const [devVerifying, setDevVerifying] = useState(false);
   const [devError, setDevError] = useState<string | null>(null);
 
@@ -444,12 +445,22 @@ export default function SettingsTab({
                     />
                   </div>
                   <div>
-                    <label htmlFor="dev-admin-pw" className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                      Admin Password
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="dev-admin-pw" className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                        Admin Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setShowDevPassword((v) => !v)}
+                        className="text-[11px] font-medium hover:underline"
+                        style={{ color: "var(--text-secondary)" }}
+                      >
+                        {showDevPassword ? "Hide" : "Show"}
+                      </button>
+                    </div>
                     <input
                       id="dev-admin-pw"
-                      type="password"
+                      type={showDevPassword ? "text" : "password"}
                       autoComplete="off"
                       value={devPassword}
                       onChange={(e) => setDevPassword(e.target.value)}
