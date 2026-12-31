@@ -704,16 +704,25 @@ export default function AlgoDeskTab({
                   </label>
                 </div>
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <textarea
+                  ref={(el) => {
+                    if (el) {
+                      el.style.height = "auto";
+                      el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+                    }
+                  }}
+                  rows={1}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleCompile();
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleCompile();
+                    }
                   }}
-                  placeholder="e.g. NSE defense stocks, RSI < 42, 4-slice VWAP, 3% SL"
-                  className="tr-input flex-1 px-3.5 py-2.5 text-xs"
+                  placeholder="e.g. NSE defense stocks, RSI < 42, 4-slice VWAP, 3% SL (Shift+Enter for new line)"
+                  className="tr-input max-h-[240px] min-h-[42px] flex-1 resize-none overflow-y-auto px-3.5 py-2.5 text-xs leading-relaxed"
                 />
                 <button
                   type="button"
