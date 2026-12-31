@@ -55,10 +55,23 @@ def apply_institutional_cross_sectional_ranking(
         sym = str(it.get("symbol") or "").upper()
         is_in = sym.endswith((".NS", ".BO")) or str(it.get("market") or "").upper() == "IN"
         close = _sf(it.get("price") or it.get("close")) or 0.0
-        avg_vol = _sf(it.get("avg_volume_30d") or it.get("average_volume_30d_calc")) or _sf(it.get("volume")) or 0.0
+        avg_vol = (
+            _sf(it.get("avg_volume_30d"))
+            or _sf(it.get("avg_vol_30"))
+            or _sf(it.get("average_volume_30d_calc"))
+            or _sf(it.get("volume"))
+            or 0.0
+        )
+        mcap = _sf(it.get("market_cap")) or 0.0
         mdvt = close * avg_vol
         # Institutional liquidity floor: >= 2 Cr INR (20M) for NSE, >= $5M for US
-        mdvt_ok = mdvt >= (20_000_000.0 if is_in else 5_000_000.0)
+        # Fallback to market_cap floor if volume field is missing/zero
+        if avg_vol > 0:
+            mdvt_ok = mdvt >= (20_000_000.0 if is_in else 5_000_000.0)
+        elif mcap > 0:
+            mdvt_ok = mcap >= (10_000_000_000.0 if is_in else 1_000_000_000.0)
+        else:
+            mdvt_ok = False
         passes_mdvt.append(mdvt_ok)
 
         p3m = _sf(it.get("perf_3m") or it.get("return_60d_pct"))
@@ -147,16 +160,20 @@ def apply_institutional_cross_sectional_ranking(
             comp = min(comp, 68.0)
 
         final_score = int(round(max(1.0, min(99.0, comp))))
-        grade = (
-            "A+" if final_score >= 86
-            else "A" if final_score >= 74
-            else "B" if final_score >= 58
-            else "C" if final_score >= 42
-            else "D"
-        )
+        if final_score >= 86:
+            grade, action = "A+", "BUY"
+        elif final_score >= 74:
+            grade, action = "A", "BUY"
+        elif final_score >= 58:
+            grade, action = "B", "HOLD"
+        elif final_score >= 42:
+            grade, action = "C", "HOLD"
+        else:
+            grade, action = "D", "AVOID"
         it["conviction_score"] = final_score
         it["score"] = final_score
         it["grade"] = grade
+        it["action"] = action
         it["institutional_liquidity_ok"] = passes_mdvt[idx]
         it["minervini_stage2_ok"] = passes_stage2[idx]
         it["rank_breakdown"] = {
