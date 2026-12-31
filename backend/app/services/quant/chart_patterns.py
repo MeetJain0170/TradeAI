@@ -154,8 +154,6 @@ def analyze_chart_patterns(
     # 1. LO-MAMAYSKY-WANG KERNEL REGRESSION EXTREMA (last 120 bars)
     # =========================================================================
     win_c = closes[-120:]
-    win_h = highs[-120:]
-    win_l = lows[-120:]
     smoothed = _kernel_smooth(win_c, bandwidth=2.2)
     extrema = _extract_kernel_extrema(smoothed)
 
@@ -401,7 +399,6 @@ def analyze_chart_patterns(
     co, ch, cl, cc = opens[-1], highs[-1], lows[-1], closes[-1]
     po, ph, pl, pc = opens[-2], highs[-2], lows[-2], closes[-2]
     body = abs(cc - co)
-    rng = max(1e-9, ch - cl)
     upper_wick = ch - max(co, cc)
     lower_wick = min(co, cc) - cl
 

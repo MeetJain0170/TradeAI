@@ -134,7 +134,7 @@ def analyze_technical_structure(
 
     c = np.asarray(closes, dtype=float)
     h = np.asarray(highs, dtype=float) if len(highs) == len(closes) else c.copy()
-    l = np.asarray(lows, dtype=float) if len(lows) == len(closes) else c.copy()
+    lo_arr = np.asarray(lows, dtype=float) if len(lows) == len(closes) else c.copy()
     v = (
         np.asarray(volumes, dtype=float)
         if len(volumes) == len(closes)
@@ -143,7 +143,7 @@ def analyze_technical_structure(
     n = len(c)
     p = float(price)
 
-    atr14 = _safe_float(ind.get("atr_14") or ind.get("ATR14")) or _compute_atr14(h, l, c)
+    atr14 = _safe_float(ind.get("atr_14") or ind.get("ATR14")) or _compute_atr14(h, lo_arr, c)
     atr14 = max(atr14, p * 0.002, 1e-6)
 
     signals: list[str] = []
@@ -152,7 +152,7 @@ def analyze_technical_structure(
     # =========================================================================
     # PILLAR 1 (22%): Naked Price Action & Market Structure (Dow, Grimes, CLV)
     # =========================================================================
-    sh, sl = _find_swing_pivots(h[-120:], l[-120:], left=3, right=3)
+    sh, sl = _find_swing_pivots(h[-120:], lo_arr[-120:], left=3, right=3)
     structure_label = "RANGE_CONSOLIDATION"
     p1_score = 0.0
 
@@ -188,7 +188,7 @@ def analyze_technical_structure(
     support_zones = _cluster_zones([x[1] for x in sl], atr14, p, "support")
     resistance_zones = _cluster_zones([x[1] for x in sh], atr14, p, "resistance")
     if not support_zones and n >= 10:
-        sup_min = float(np.min(l[-20:]))
+        sup_min = float(np.min(lo_arr[-20:]))
         support_zones = [
             {
                 "low": round(max(0.0, sup_min - 0.15 * atr14), 2),
@@ -212,8 +212,8 @@ def analyze_technical_structure(
 
     # Candlestick Battle Psychology: 3-bar Close Location Value (CLV)
     k = min(3, n)
-    bar_ranges = np.maximum(h[-k:] - l[-k:], 1e-6)
-    clv_3d = float(np.mean(((c[-k:] - l[-k:]) - (h[-k:] - c[-k:])) / bar_ranges))
+    bar_ranges = np.maximum(h[-k:] - lo_arr[-k:], 1e-6)
+    clv_3d = float(np.mean(((c[-k:] - lo_arr[-k:]) - (h[-k:] - c[-k:])) / bar_ranges))
     if clv_3d >= 0.45:
         p1_score += 0.25
         signals.append(f"Strong buyer close control (3D CLV {clv_3d:+.2f})")
@@ -334,7 +334,7 @@ def analyze_technical_structure(
         # Brian Shannon Anchored VWAPs (from 52W High and 52W Low)
         lookback = min(252, n)
         h_win = h[-lookback:]
-        l_win = l[-lookback:]
+        l_win = lo_arr[-lookback:]
         c_win = c[-lookback:]
         v_win = v[-lookback:]
         tp = (h_win + l_win + c_win) / 3.0
@@ -431,10 +431,10 @@ def analyze_technical_structure(
     p5_score = 0.0
     vcp_coil = False
     if n >= 50:
-        atr10 = _compute_atr14(h[-11:], l[-11:], c[-11:])
-        atr50 = _compute_atr14(h[-51:], l[-51:], c[-51:])
-        rng10 = float(np.max(h[-10:]) - np.min(l[-10:])) / max(p, 1e-6)
-        rng30 = float(np.max(h[-30:-10]) - np.min(l[-30:-10])) / max(p, 1e-6)
+        atr10 = _compute_atr14(h[-11:], lo_arr[-11:], c[-11:])
+        atr50 = _compute_atr14(h[-51:], lo_arr[-51:], c[-51:])
+        rng10 = float(np.max(h[-10:]) - np.min(lo_arr[-10:])) / max(p, 1e-6)
+        rng30 = float(np.max(h[-30:-10]) - np.min(lo_arr[-30:-10])) / max(p, 1e-6)
         vol_dry = (float(np.mean(v[-5:])) / max(float(np.mean(v[-20:])), 1e-6)) < 0.90 if vol_valid else True
         if atr10 < atr50 * 0.82 and rng10 < rng30 * 0.78 and vol_dry:
             vcp_coil = True
