@@ -632,6 +632,7 @@ export default function Sidebar({
         {onOpenCommandPalette && (
           <button
             type="button"
+            data-tour="sidebar-search"
             onClick={onOpenCommandPalette}
             className="tr-press flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11.5px] font-medium hover:border-[var(--border-strong)]"
             style={{
@@ -741,7 +742,7 @@ export default function Sidebar({
         style={{ borderColor: "var(--glass-border)" }}
       >
         {/* Custom Glass Watchlist Dropdown */}
-        <div ref={wlMenuRef} className="relative pb-2">
+        <div ref={wlMenuRef} data-tour="sidebar-watchlist" className="relative pb-2">
           <button
             type="button"
             onClick={() => setWlMenuOpen((o) => !o)}

@@ -215,6 +215,7 @@ export default function CommandHeader({
         <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2 xl:col-span-5 xl:justify-end">
           <div className="tr-no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5 sm:contents">
           <div
+            data-tour="header-horizon"
             className="inline-flex shrink-0 rounded-xl border p-0.5"
             style={{ backgroundColor: "var(--glass-tile)", borderColor: "var(--glass-border)" }}
           >

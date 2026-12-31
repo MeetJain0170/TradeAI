@@ -7,81 +7,180 @@ import type { WorkspaceTab } from "@/components/Sidebar";
 interface TourStep {
   selector: string;
   tab?: WorkspaceTab;
+  category: string;
   title: string;
   body: string;
+  features: string[];
   tip: string;
 }
 
 const TOUR_STEPS: TourStep[] = [
   {
-    selector: '[data-tour="tab-opportunities"]',
-    tab: "opportunities",
-    title: "1. Opportunities Scanner",
-    body: "Scan thousands of NSE and US stocks ranked by conviction grade (A+ to D). Filter by All Stocks, your Watchlists, or 140+ sectors.",
-    tip: "Click any stock to load it immediately across every tab.",
+    selector: '[data-tour="sidebar-search"]',
+    category: "Navigation",
+    title: "1. Instant Search & Quick Commands",
+    body: "Jump to any NSE, BSE, NYSE, or NASDAQ stock or run workspace actions in milliseconds.",
+    features: [
+      "Press Ctrl+K (or Cmd+K) anywhere to open Quick Commands",
+      "Search by ticker (RELIANCE.NS, NVDA) or company name",
+      "Switch tabs, toggle themes, or export tearsheets from keyboard",
+    ],
+    tip: "Use the search bar above Quick Commands to switch your active stock anytime.",
   },
   {
-    selector: '[data-tour="tab-decision"]',
+    selector: '[data-tour="sidebar-watchlist"]',
+    category: "Navigation",
+    title: "2. Multi-Watchlist Manager",
+    body: "Organize stocks into separate watchlists (Swing Ideas, Long-Term, Tech Leaders) synced to your account.",
+    features: [
+      "Create, rename, or delete custom watchlist groups",
+      "Star any stock in the header to add/remove it from the active list",
+      "Filter the Opportunities Scanner strictly to any watchlist",
+    ],
+    tip: "Watchlists persist in PostgreSQL across all your devices.",
+  },
+  {
+    selector: '[data-tour="tab-opportunities"]',
+    tab: "opportunities",
+    category: "Discover",
+    title: "3. Opportunities Scanner & Alert Sentinel",
+    body: "Screen 5,000+ NSE and US stocks ranked by conviction grade (A+ to D) in under 2 seconds.",
+    features: [
+      "Market Regime banner (India VIX, US VIX, NIFTY 50, S&P 500)",
+      "AI Alert Sentinel scans your watchlist for volatility & catalyst alerts",
+      "Filter by All Stocks, Watchlist, 140+ A-Z Sectors, and India NSE / US",
+    ],
+    tip: "Click any stock card or table row to load it across every research tab.",
+  },
+  {
+    selector: '[data-tour="header-horizon"]',
     tab: "decision",
-    title: "2. Trade Plan & Verdict",
-    body: "Your main command hub: see a plain-English 'Worth Trading Into?' verdict, multi-horizon Entry / Stop-Loss / Target ladder, and 9-agent consensus.",
-    tip: "Check the exact structural invalidation price before sizing any trade.",
+    category: "Controls",
+    title: "4. Time Horizon & Paper Trade Shortcut",
+    body: "Match the AI analysis and trade levels to how long you plan to hold.",
+    features: [
+      "Short (~2 weeks): swing momentum & near-term catalysts",
+      "Medium (~1.5 months): balanced trend, structure & news",
+      "Long (~4.5 months): multi-month fundamentals & filings",
+    ],
+    tip: "Changing the horizon updates your Entry, Stop-Loss, and Target ladder.",
   },
   {
     selector: '[data-tour="header-analyze-ai"]',
     tab: "decision",
-    title: "3. Analyze with AI",
-    body: "Click this button anytime to run all 9 specialist AI channels in parallel (Technicals, Chartist, Fundamentals, News, Forecast, Macro, Competitors, Backtest, and Quant).",
-    tip: "You can also export a Markdown or PDF Tearsheet once analysis finishes.",
+    category: "AI Engine",
+    title: "5. Analyze with AI (9-Channel Committee)",
+    body: "Runs 9 specialist research agents in parallel and synthesizes one evidence-gated decision.",
+    features: [
+      "Technicals, Chartist, Fundamentals, News & Filings, Forecast",
+      "Macro Regime, Competitor Standing, 2Y Backtest & Hedge Fund Quant",
+      "Unlocks one-click Export .md and PDF Institutional Tearsheets",
+    ],
+    tip: "Watch each channel stream in live, then click any analyst card for full evidence.",
+  },
+  {
+    selector: '[data-tour="tab-decision"]',
+    tab: "decision",
+    category: "Research",
+    title: "6. Trade Plan & Risk Ladder",
+    body: "Your decision hub: plain-English 'Worth Trading Into?' verdict with exact risk math.",
+    features: [
+      "Multi-horizon Entry, Stop-Loss, Target 1/2 & Risk:Reward ladder",
+      "Interactive Capital Simulator calculates exact share size & max loss",
+      "6-pillar Technicals: Weekly Stage, Anchored VWAP & Invalidation Price",
+    ],
+    tip: "Never risk more than 1% of capital on a single trade stop-loss.",
   },
   {
     selector: '[data-tour="tab-evidence"]',
     tab: "evidence",
-    title: "4. News & Filings",
-    body: "Multi-source strategic news and regulatory filings filtered to separate real growth catalysts from routine noise, plus an AI Research Copilot.",
-    tip: "Use the Strategic / Market / Routine chips to focus on high-impact news.",
+    category: "Research",
+    title: "7. News, Filings & Research Copilot",
+    body: "Multi-source news and regulatory filings scored to separate strategic growth catalysts from routine noise.",
+    features: [
+      "Filter chips: All, Strategic Catalysts, Market Moves, Routine",
+      "12-month historical news & earnings filings coverage",
+      "Ask the AI Research Copilot any question grounded in retrieved filings",
+    ],
+    tip: "Focus on Strategic Catalysts (expansion, capex, guidance) over daily noise.",
   },
   {
     selector: '[data-tour="tab-compare"]',
     tab: "compare",
-    title: "5. Compare Stocks",
-    body: "Benchmark your selected stock head-to-head against sector rivals on valuation, growth, margins, momentum, and AI standing.",
-    tip: "Automatically syncs with your Analyze with AI run.",
+    category: "Research",
+    title: "8. Compare Stocks & Competitor Standing",
+    body: "Benchmark your selected stock head-to-head against 2 to 10 sector peers.",
+    features: [
+      "Auto-synced with Analyze with AI to rank your stock vs rivals",
+      "Symmetrical score bars + full valuation, growth & margin matrix",
+      "Plain-English breakdown of where the company leads and where it lags",
+    ],
+    tip: "Add custom tickers anytime to compare any two companies side by side.",
   },
   {
     selector: '[data-tour="tab-chart"]',
     tab: "chart",
-    title: "6. Price Chart & Indicators",
-    body: "Interactive candlestick chart with 34 technical indicators, AI Chartist annotations, SL/Target overlays, and a live 3x3 Markov Matrix HUD.",
-    tip: "Tap Indicators to toggle overlays like EMA, VWAP, SuperTrend, or RSI.",
+    category: "Research",
+    title: "9. Price Chart, 34 Indicators & Markov HUD",
+    body: "Interactive candlestick chart paired with institutional technical overlays and regime probabilities.",
+    features: [
+      "34 indicators (EMA, VWAP, SuperTrend, Bollinger, RSI, MACD, ADX)",
+      "AI Chartist auto-draws Support/Resistance, Stop-Loss & Target lines",
+      "Toggle Markov Matrix HUD for live 3x3 Bull / Sideways / Bear odds",
+    ],
+    tip: "Check the OHLCV strip and NSE Options PCR / Max Pain right below the chart.",
   },
   {
     selector: '[data-tour="tab-backtest"]',
     tab: "backtest",
-    title: "7. Strategy Tester",
-    body: "Backtest 9 institutional strategies or multi-stock regime-routed portfolios with realistic India (26 bps) and US (9 bps) transaction costs.",
-    tip: "Always check out-of-sample Sharpe and max drawdown before trusting a rule.",
+    category: "Execution",
+    title: "10. Strategy Tester & Portfolio Simulator",
+    body: "Validate strategies scientifically before risking capital, with realistic transaction costs.",
+    features: [
+      "Test 9 built-in strategies + Regime-Routed strategy selection",
+      "Multi-Stock Portfolio Simulator with 60-day correlation caps & volatility sizing",
+      "Models real India NSE (26 bps) and US (9 bps) costs + Monte Carlo bands",
+    ],
+    tip: "Evaluate Sharpe ratio, max drawdown, and profit factor together, not return alone.",
   },
   {
     selector: '[data-tour="tab-algo"]',
     tab: "algo",
-    title: "8. Algo Bots",
-    body: "Build automated rules visually or in plain English, vet stocks through the 9-agent funnel, slice orders with TWAP/VWAP, and control everything with a one-click Kill-Switch.",
-    tip: "Every live broker order requires your explicit human-in-the-loop approval.",
+    category: "Execution",
+    title: "11. Algo Bots (Visual + AI Prompt Studio)",
+    body: "Build, backtest, and run automated strategies with full white-box transparency and safety.",
+    features: [
+      "Describe a strategy in plain English or assemble IF/THEN Lego blocks",
+      "AI Discovery Funnel screens Opportunities + 9 Agents into your bot universe",
+      "TWAP/VWAP order slicing, HITL broker approvals & one-click Kill-Switch",
+    ],
+    tip: "Use Replay Bar Tick to test order slicing even when markets are closed.",
   },
   {
     selector: '[data-tour="tab-trading"]',
     tab: "trading",
-    title: "9. Paper Portfolio",
-    body: "Practice risk-free with virtual capital, track live P&L, manage open positions, and review your closed trade attribution.",
-    tip: "Build a 50-trade track record here before risking real money.",
+    category: "Execution",
+    title: "12. Paper Portfolio & Trade Attribution",
+    body: "Practice risk-free with virtual capital and track every order in an event-sourced ledger.",
+    features: [
+      "Place Market/Limit paper orders with live P&L and open position tracking",
+      "Automatic trade attribution by regime, strategy, and conviction grade",
+      "Behavioral insights to spot early exits or high-volatility leaks",
+    ],
+    tip: "Log 50+ paper trades to verify your discipline before trading live capital.",
   },
   {
     selector: '[data-tour="tab-settings"]',
     tab: "settings",
-    title: "10. Settings & Replay Tutorial",
-    body: "Update your username, change your password, switch between System / Dark / Light themes, and replay this tutorial anytime.",
-    tip: "Admin-only Developer Mode (Quant Lab, AI Agents, Model Lab) is gated here.",
+    category: "Preferences",
+    title: "13. Settings, Themes & Replay Tour",
+    body: "Personalize your account, appearance, security, and replay this tour whenever you need a refresher.",
+    features: [
+      "Update your Username / Display Name and Change Password",
+      "Switch between System Default, Dark (Obsidian), and Light (Sovereign)",
+      "Admin-gated Developer Mode (unlocks Quant Lab, AI Agents & Model Lab)",
+    ],
+    tip: "Click 'Replay Newcomer Tutorial' in Settings anytime to run this tour again.",
   },
 ];
 
@@ -158,31 +257,29 @@ export default function NewcomerTutorialModal({
 
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const cardW = Math.min(360, vw - 24);
+  const cardW = Math.min(410, vw - 24);
   const isFirst = stepIdx === 0;
   const isLast = stepIdx === TOUR_STEPS.length - 1;
+  const pct = Math.round(((stepIdx + 1) / TOUR_STEPS.length) * 100);
 
   // Position floating coachmark card next to the highlighted element with a directional arrow
-  let cardTop = Math.max(16, vh / 2 - 130);
+  let cardTop = Math.max(16, vh / 2 - 170);
   let cardLeft = Math.max(12, (vw - cardW) / 2);
   let arrowSide: "left" | "top" | "bottom" | "none" = "none";
 
   if (rect) {
     const spaceRight = vw - (rect.left + rect.width);
     if (spaceRight >= cardW + 28) {
-      // Sidebar item on desktop: place card to the right with left-pointing arrow
       cardLeft = rect.left + rect.width + 18;
-      cardTop = Math.min(Math.max(16, rect.top - 16), vh - 260);
+      cardTop = Math.min(Math.max(16, rect.top - 24), Math.max(16, vh - 370));
       arrowSide = "left";
-    } else if (rect.top + rect.height + 240 < vh) {
-      // Top header element (e.g. Analyze with AI): place below with up-pointing arrow
+    } else if (rect.top + rect.height + 340 < vh) {
       cardLeft = Math.min(Math.max(12, rect.left + rect.width / 2 - cardW / 2), vw - cardW - 12);
       cardTop = rect.top + rect.height + 16;
       arrowSide = "top";
     } else {
-      // Bottom element: place above with down-pointing arrow
       cardLeft = Math.min(Math.max(12, rect.left + rect.width / 2 - cardW / 2), vw - cardW - 12);
-      cardTop = Math.max(16, rect.top - 240);
+      cardTop = Math.max(16, rect.top - 340);
       arrowSide = "bottom";
     }
   }
@@ -200,7 +297,7 @@ export default function NewcomerTutorialModal({
       aria-modal="true"
       aria-label="TradeAI Interactive Tour"
     >
-      {/* 4-panel blurred backdrop with a crystal-clear unblurred cutout around the highlighted tab */}
+      {/* 4-panel blurred backdrop with a crystal-clear unblurred cutout around the highlighted element */}
       {rect ? (
         <>
           <div
@@ -231,7 +328,7 @@ export default function NewcomerTutorialModal({
         />
       )}
 
-      {/* Glowing spotlight ring around the razor-sharp unblurred tab/button */}
+      {/* Glowing spotlight ring around the razor-sharp unblurred target */}
       {rect && (
         <div
           aria-hidden="true"
@@ -251,20 +348,22 @@ export default function NewcomerTutorialModal({
       {/* Floating Coachmark Card + Directional Arrow */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="tr-fade-in fixed rounded-2xl border p-5 space-y-3.5 transition-all duration-300"
+        className="tr-fade-in fixed rounded-2xl border p-5 space-y-3 transition-all duration-300"
         style={{
           top: cardTop,
           left: cardLeft,
           width: cardW,
+          maxHeight: "calc(100vh - 32px)",
+          overflowY: "auto",
           backgroundColor: "var(--bg-surface)",
           borderColor: "var(--accent-primary)",
-          boxShadow: "0 24px 64px rgba(0, 0, 0, 0.62)",
+          boxShadow: "0 24px 64px rgba(0, 0, 0, 0.65)",
         }}
       >
         {arrowSide === "left" && (
           <div
             aria-hidden="true"
-            className="absolute -left-2.5 top-6 h-4 w-4 rotate-45 border-b border-l"
+            className="absolute -left-2.5 top-7 h-4 w-4 rotate-45 border-b border-l"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--accent-primary)",
@@ -292,10 +391,18 @@ export default function NewcomerTutorialModal({
           />
         )}
 
+        {/* Progress bar */}
+        <div className="h-1 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--glass-tile)" }}>
+          <div
+            className="h-full rounded-full transition-all duration-300"
+            style={{ width: `${pct}%`, backgroundColor: "var(--accent-primary)" }}
+          />
+        </div>
+
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-              Tutorial · {stepIdx + 1} / {TOUR_STEPS.length}
+              {step.category} · Step {stepIdx + 1} of {TOUR_STEPS.length}
             </div>
             <h3 className="mt-1 text-[16px] font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
               {step.title}
@@ -315,17 +422,56 @@ export default function NewcomerTutorialModal({
           {step.body}
         </p>
 
+        {/* Key features inside this tab */}
+        <div className="space-y-1.5">
+          {step.features.map((feat) => (
+            <div
+              key={feat}
+              className="flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-[12px] leading-snug"
+              style={{
+                backgroundColor: "var(--glass-tile)",
+                borderColor: "var(--glass-border)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span
+                className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ backgroundColor: "var(--accent-primary)" }}
+              />
+              <span>{feat}</span>
+            </div>
+          ))}
+        </div>
+
         <div
-          className="tr-glass-tile px-3 py-2 text-[12px]"
-          style={{ color: "var(--text-primary)" }}
+          className="rounded-lg px-3 py-2 text-[11.5px]"
+          style={{ backgroundColor: "var(--accent-soft)", color: "var(--text-primary)" }}
         >
           <span className="font-semibold" style={{ color: "var(--accent-primary)" }}>
-            Tip:{" "}
+            Pro Tip:{" "}
           </span>
           {step.tip}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
+        {/* Clickable step dots */}
+        <div className="flex flex-wrap items-center justify-center gap-1 pt-0.5">
+          {TOUR_STEPS.map((s, idx) => (
+            <button
+              key={s.title}
+              type="button"
+              onClick={() => setStepIdx(idx)}
+              aria-label={`Jump to ${s.title}`}
+              className="h-1.5 rounded-full transition-all"
+              style={{
+                width: idx === stepIdx ? "18px" : "6px",
+                backgroundColor:
+                  idx === stepIdx ? "var(--accent-primary)" : "var(--border-strong)",
+              }}
+            />
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 border-t pt-2.5" style={{ borderColor: "var(--glass-border)" }}>
           <button
             type="button"
             onClick={onClose}
