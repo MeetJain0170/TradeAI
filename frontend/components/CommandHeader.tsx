@@ -307,6 +307,7 @@ export default function CommandHeader({
 
           <button
             type="button"
+            data-tour="header-analyze-ai"
             onClick={onRunDeepAnalysis}
             disabled={analyzing}
             className="tr-btn-primary min-h-[44px] w-full px-4.5 py-2.5 text-xs font-mono tr-tabular sm:min-h-0 sm:w-auto sm:py-2"

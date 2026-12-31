@@ -55,6 +55,14 @@ class Settings(BaseSettings):
         default=False,
         description="Enable debug mode.  Must be False in production.",
     )
+    DEVELOPER_MODE_USERNAME: str = Field(
+        default="",
+        description="Admin username required to unlock Developer Mode in Settings.",
+    )
+    DEVELOPER_MODE_PASSWORD: SecretStr = Field(
+        default=SecretStr(""),
+        description="Admin password required to unlock Developer Mode in Settings.",
+    )
 
     # ------------------------------------------------------------------ #
     # Server                                                               #

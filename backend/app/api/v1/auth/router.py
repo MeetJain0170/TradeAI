@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.core.exceptions import AuthenticationError
+from app.security.roles import Role
 
 from app.api.dependencies import (
     AuthServiceDep,
@@ -173,12 +174,13 @@ class DeveloperAccessRequest(BaseModel):
     "/verify-developer-access",
     response_model=SuccessResponse[dict[str, bool]],
     status_code=status.HTTP_200_OK,
-    summary="Verify admin credentials to unlock Developer Mode",
+    summary="Verify admin credentials to permanently unlock Developer Mode for this account",
     dependencies=[Depends(login_rate_limiter)],
 )
 async def verify_developer_access(
     request: DeveloperAccessRequest,
     current_user: CurrentActiveUserDep,
+    db: DbSession,
 ) -> SuccessResponse[dict[str, bool]]:
     settings = get_settings()
     expected_user = settings.DEVELOPER_MODE_USERNAME.strip()
@@ -189,6 +191,11 @@ async def verify_developer_access(
     pw_ok = hmac.compare_digest(request.password, expected_pw)
     if not (user_ok and pw_ok):
         raise AuthenticationError("Invalid developer username or password.")
+    # Persist permanently on this user account in PostgreSQL
+    current_user.role = Role.ADMIN
+    current_user.is_superuser = True
+    db.add(current_user)
+    await db.commit()
     return success_response({"authorized": True})
 
 

@@ -131,6 +131,16 @@ export default function HomePage() {
     }
   }, [authenticated]);
 
+  // Permanently sync Developer Mode unlock from the user's persisted DB account role
+  useEffect(() => {
+    const role = typeof profile?.role === "string" ? profile.role.toLowerCase() : "";
+    const isSuper = profile?.is_superuser === true;
+    if (role === "admin" || isSuper) {
+      setDevModeUnlocked(true);
+      setDevUnlockedState(true);
+    }
+  }, [profile]);
+
   useEffect(() => {
     if (!authenticated) return;
     const onKeyDown = (e: KeyboardEvent) => {

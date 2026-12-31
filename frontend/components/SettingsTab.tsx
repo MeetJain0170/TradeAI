@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import {
   changeUserPassword,
   updateUserProfile,
+  verifyDeveloperAccess,
   type ProfileResponse,
 } from "@/lib/api";
 import {
@@ -53,6 +54,12 @@ export default function SettingsTab({
 
   // Theme preference (system / dark / light)
   const [themePref, setThemePref] = useState<ThemePreference>("dark");
+
+  // Admin-gated Developer Mode unlock state
+  const [devUsername, setDevUsername] = useState("");
+  const [devPassword, setDevPassword] = useState("");
+  const [devVerifying, setDevVerifying] = useState(false);
+  const [devError, setDevError] = useState<string | null>(null);
 
   useEffect(() => {
     setFullName(profileName);
@@ -372,74 +379,135 @@ export default function SettingsTab({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                  Advanced Access
+                  Admin Restricted Access
                 </div>
                 <h3 className="mt-1 text-[15.5px] font-semibold">Developer Mode</h3>
                 <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                  Hidden by default so everyday investors see a clean desk. Enable this to unlock Quant Lab, AI Agent Traces, and Model Lab.
+                  Protected by admin credentials so everyday investors see a clean desk. Unlocking reveals Quant Lab, AI Agent Traces, and Model Lab.
                 </p>
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={devUnlocked}
-                onClick={() => {
-                  const next = !devUnlocked;
-                  onDevUnlockedChange(next);
-                  if (next) {
-                    onUiModeChange("dev");
-                    pushToast("Developer Mode unlocked", {
-                      detail: "Quant Lab, AI Agents, and Model Lab are now visible.",
-                      tone: "info",
-                    });
-                  } else {
-                    onUiModeChange("consumer");
-                    pushToast("Developer Mode hidden", {
-                      detail: "Returned to clean Investor Mode.",
-                      tone: "info",
-                    });
-                  }
-                }}
-                className="tr-press relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors"
+              <span
+                className="shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold"
                 style={{
-                  backgroundColor: devUnlocked ? "var(--accent-primary)" : "var(--glass-tile)",
-                  borderColor: devUnlocked ? "var(--accent-primary)" : "var(--border-strong)",
+                  backgroundColor: devUnlocked ? "var(--positive-soft)" : "var(--glass-tile)",
+                  borderColor: devUnlocked ? "var(--positive)" : "var(--glass-border)",
+                  color: devUnlocked ? "var(--positive-ink)" : "var(--text-muted)",
                 }}
               >
-                <span
-                  className="inline-block h-5 w-5 rounded-full transition-transform"
-                  style={{
-                    backgroundColor: devUnlocked ? "var(--accent-ink)" : "var(--text-secondary)",
-                    transform: devUnlocked ? "translateX(22px)" : "translateX(3px)",
-                  }}
-                />
-              </button>
+                {devUnlocked ? "UNLOCKED" : "LOCKED"}
+              </span>
             </div>
 
-            {devUnlocked && (
-              <div className="tr-glass-tile flex items-center justify-between gap-2 p-3">
-                <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-                  Active Workspace View
-                </span>
-                <div
-                  className="grid grid-cols-2 rounded-lg border p-0.5 text-xs font-semibold"
-                  style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}
-                >
-                  {(["consumer", "dev"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => onUiModeChange(m)}
-                      className="rounded-md px-3 py-1"
-                      style={{
-                        backgroundColor: uiMode === m ? "var(--accent-soft)" : "transparent",
-                        color: uiMode === m ? "var(--accent-primary)" : "var(--text-secondary)",
-                      }}
-                    >
-                      {m === "consumer" ? "Investor" : "Developer"}
-                    </button>
-                  ))}
+            {!devUnlocked ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setDevError(null);
+                  if (!devUsername.trim() || !devPassword) {
+                    setDevError("Enter admin username and developer password.");
+                    return;
+                  }
+                  setDevVerifying(true);
+                  try {
+                    const res = await verifyDeveloperAccess(devUsername.trim(), devPassword);
+                    if (res.authorized) {
+                      setDevUsername("");
+                      setDevPassword("");
+                      onDevUnlockedChange(true);
+                      onUiModeChange("dev");
+                      pushToast("Developer Mode unlocked", {
+                        detail: "Admin access verified. Quant Lab, AI Agents, and Model Lab are now active.",
+                        tone: "success",
+                      });
+                    }
+                  } catch (err) {
+                    setDevError(err instanceof Error ? err.message : "Invalid developer credentials.");
+                  } finally {
+                    setDevVerifying(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="dev-admin-user" className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                      Admin Username
+                    </label>
+                    <input
+                      id="dev-admin-user"
+                      type="text"
+                      autoComplete="off"
+                      value={devUsername}
+                      onChange={(e) => setDevUsername(e.target.value)}
+                      placeholder="admin"
+                      className="tr-input mt-1 w-full px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="dev-admin-pw" className="block text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                      Admin Password
+                    </label>
+                    <input
+                      id="dev-admin-pw"
+                      type="password"
+                      autoComplete="off"
+                      value={devPassword}
+                      onChange={(e) => setDevPassword(e.target.value)}
+                      placeholder="Enter admin password"
+                      className="tr-input mt-1 w-full px-3 py-2 text-xs"
+                    />
+                  </div>
                 </div>
+                {devError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border px-3 py-2 text-xs"
+                    style={{
+                      borderColor: "var(--negative)",
+                      backgroundColor: "var(--negative-soft)",
+                      color: "var(--negative-ink)",
+                    }}
+                  >
+                    {devError}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={devVerifying}
+                  className="tr-btn-primary min-h-[42px] w-full px-4 py-2 text-xs"
+                >
+                  {devVerifying ? "Verifying Admin Access…" : "Unlock Developer Mode"}
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-3">
+                <div className="tr-glass-tile flex items-center justify-between gap-2 p-3">
+                  <span className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                    Active Workspace View
+                  </span>
+                  <div
+                    className="grid grid-cols-2 rounded-lg border p-0.5 text-xs font-semibold"
+                    style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}
+                  >
+                    {(["consumer", "dev"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => onUiModeChange(m)}
+                        className="rounded-md px-3 py-1"
+                        style={{
+                          backgroundColor: uiMode === m ? "var(--accent-soft)" : "transparent",
+                          color: uiMode === m ? "var(--accent-primary)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {m === "consumer" ? "Investor" : "Developer"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-[11.5px]" style={{ color: "var(--positive-ink)" }}>
+                  ✓ Permanently enabled on your account across all sessions and devices.
+                </p>
               </div>
             )}
           </Glass3DCard>
