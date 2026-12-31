@@ -470,6 +470,16 @@ async def scan_opportunities_via_screener(
                 "ml_model_version": ml_ver,
                 "rsi": rsi,
                 "volume_ratio": vol_ratio,
+                "avg_volume_30d": r.get("avg_vol_30d"),
+                "perf_3m": r.get("perf_3m"),
+                "perf_6m": r.get("perf_6m"),
+                "high_52w": r.get("high_52w"),
+                "roe": r.get("roe"),
+                "pe": r.get("pe"),
+                "sma20": sma20,
+                "sma50": sma50,
+                "sma200": sma200,
+                "adx": r.get("adx"),
                 "conviction_score": score,
                 "grade": grade,
                 "action": action,
@@ -480,6 +490,11 @@ async def scan_opportunities_via_screener(
             }
         )
 
-    items.sort(key=lambda x: (x["conviction_score"], x["relative_strength_60d"]), reverse=True)
+    # Apply Institutional Cross-Sectional Percentile Ranker (Minervini Stage 2 + Asness QMJ + MDVT Liquidity Gate)
+    from app.services.intelligence.institutional_ranker import (
+        apply_institutional_cross_sectional_ranking,
+    )
+
+    items = apply_institutional_cross_sectional_ranking(items)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     return items, elapsed_ms
