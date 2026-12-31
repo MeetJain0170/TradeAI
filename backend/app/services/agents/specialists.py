@@ -714,9 +714,10 @@ class NewsAnalysisAgent(BaseAgent):
 
 class ChartPatternAgent(BaseAgent):
     name = "ChartPatternAgent"
-    role = "Candlestick patterns, bands & TA Playbook RAG chartist"
+    role = "Classical chart geometry, kernel patterns, candlesticks & TA Playbook RAG"
 
     async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
+        from app.services.quant.chart_patterns import analyze_chart_patterns
         from app.services.rag.ta_playbook import retrieve_ta_playbook_rules
 
         m = ctx.market_snapshot
@@ -734,264 +735,69 @@ class ChartPatternAgent(BaseAgent):
         p = float(price)
         ind = dict(m.get("indicators") or {})
         bars = list(m.get("_bars") or [])
-        patterns: list[str] = []
-        playbook_tags: list[str] = []
-        votes = 0.0
-        selected_indicators: list[str] = []
-        signals: list[str] = []
-        risks: list[str] = []
+        if not bars and isinstance(m.get("_ohlcv"), dict):
+            ohlcv = m["_ohlcv"]
+            cs = list(ohlcv.get("closes") or [])
+            hs = list(ohlcv.get("highs") or cs)
+            ls = list(ohlcv.get("lows") or cs)
+            vs = list(ohlcv.get("volumes") or [0.0] * len(cs))
+            bars = [
+                {"open": cs[i], "high": hs[i], "low": ls[i], "close": cs[i], "volume": vs[i]}
+                for i in range(len(cs))
+            ]
 
-        # 1. Expanded Candlestick Pattern Recognition (1-, 2-, and 3-bar patterns - Nison)
-        if len(bars) >= 2:
-            curr = bars[-1]
-            prev = bars[-2]
-            co, ch, cl, cc = float(curr["open"]), float(curr["high"]), float(curr["low"]), float(curr["close"])
-            po, ph, pl, pc = float(prev["open"]), float(prev["high"]), float(prev["low"]), float(prev["close"])
-            body = abs(cc - co)
-            rng = max(1e-9, ch - cl)
-            upper_wick = ch - max(co, cc)
-            lower_wick = min(co, cc) - cl
+        cp = analyze_chart_patterns(price=p, bars=bars, indicators=ind)
+        score = float(cp["score"])
+        direction = _direction_from_score(score, threshold=0.16)
+        confidence = round(min(0.90, max(0.42, 0.48 + abs(score) * 0.44)), 3)
 
-            if body / rng <= 0.12:
-                patterns.append("Doji Indecision")
-                playbook_tags.append("doji")
-            if lower_wick >= body * 2.0 and upper_wick <= body * 0.6 and body > 0:
-                patterns.append("Hammer (Bullish Reversal)")
-                playbook_tags.append("hammer")
-                votes += 0.25
-            elif upper_wick >= body * 2.0 and lower_wick <= body * 0.6 and body > 0:
-                patterns.append("Shooting Star (Bearish Rejection)")
-                playbook_tags.append("shooting_star")
-                votes -= 0.25
-            if cc > co and pc < po and cc >= po and co <= pc:
-                patterns.append("Bullish Engulfing")
-                playbook_tags.append("bullish_engulfing")
-                votes += 0.35
-            elif cc < co and pc > po and cc <= po and co >= pc:
-                patterns.append("Bearish Engulfing")
-                playbook_tags.append("bearish_engulfing")
-                votes -= 0.35
-            elif body / rng >= 0.78:
-                if cc > co:
-                    patterns.append("Bullish Marubozu Momentum")
-                    votes += 0.22
-                else:
-                    patterns.append("Bearish Marubozu Pressure")
-                    votes -= 0.22
-            # Inside Bar / Volatility Contraction (Minervini VCP trigger)
-            if ch <= ph and cl >= pl:
-                patterns.append("Inside Bar Contraction")
-                playbook_tags.append("inside_bar")
-
-        if len(bars) >= 3:
-            b1, b2, b3 = bars[-3], bars[-2], bars[-1]
-            c1, o1 = float(b1["close"]), float(b1["open"])
-            c2, o2 = float(b2["close"]), float(b2["open"])
-            c3, o3 = float(b3["close"]), float(b3["open"])
-            # Morning Star / Evening Star
-            if c1 < o1 and abs(c2 - o2) < abs(c1 - o1) * 0.4 and c3 > o3 and c3 > (o1 + c1) / 2.0:
-                patterns.append("Morning Star (3-Bar Bullish Reversal)")
-                playbook_tags.append("morning_star")
-                votes += 0.35
-            elif c1 > o1 and abs(c2 - o2) < abs(c1 - o1) * 0.4 and c3 < o3 and c3 < (o1 + c1) / 2.0:
-                patterns.append("Evening Star (3-Bar Bearish Reversal)")
-                playbook_tags.append("evening_star")
-                votes -= 0.35
-            elif c1 > o1 and c2 > o2 and c3 > o3 and c3 > c2 > c1:
-                patterns.append("Three White Soldiers")
-                votes += 0.25
-            elif c1 < o1 and c2 < o2 and c3 < o3 and c3 < c2 < c1:
-                patterns.append("Three Black Crows")
-                votes -= 0.25
-
-        # 2. Full Upstox/TradingView Indicator Suite: MAs, SuperTrend, Bollinger/Keltner Squeeze, Donchian, Ichimoku, VWAP, MACD, RSI, ADX
-        ema9 = ind.get("EMA9") or ind.get("ema_9")
-        ema20 = ind.get("EMA20") or ind.get("ema_20")
-        ema50 = ind.get("EMA50") or ind.get("ema_50") or m.get("ma50")
-        sma200 = ind.get("SMA200") or ind.get("sma_200") or m.get("ma200")
-        vwap = ind.get("VWAP") or ind.get("vwap")
-        rsi = ind.get("RSI14") or ind.get("rsi_14") or m.get("rsi")
-        macd = ind.get("MACD") or ind.get("macd")
-        macd_sig = ind.get("MACD_SIGNAL") or ind.get("macd_signal")
-        adx = ind.get("ADX14") or ind.get("adx_14")
-        st_val = ind.get("SUPERTREND")
-        st_dir = ind.get("SUPERTREND_DIR")
-        bb_u, bb_l = ind.get("BB_UPPER"), ind.get("BB_LOWER")
-        bb_pct, bb_w = ind.get("BB_PERCENT"), ind.get("BB_WIDTH")
-        kc_u, kc_l = ind.get("KELTNER_UPPER"), ind.get("KELTNER_LOWER")
-        dc_u, dc_l = ind.get("DONCHIAN_UPPER"), ind.get("DONCHIAN_LOWER")
-        ichi_a, ichi_b = ind.get("ICHIMOKU_SPAN_A"), ind.get("ICHIMOKU_SPAN_B")
-
-        # MA Stack check (Murphy / Minervini)
-        if isinstance(ema20, (int, float)) and isinstance(ema50, (int, float)) and isinstance(sma200, (int, float)):
-            if p > float(ema20) > float(ema50) > float(sma200):
-                playbook_tags.append("ma_bull_stack")
-            elif p < float(ema20) < float(ema50) < float(sma200):
-                playbook_tags.append("ma_bear_stack")
-
-        if ctx.horizon == "short":
-            if isinstance(ema9, (int, float)) and isinstance(ema20, (int, float)):
-                selected_indicators.extend(["ema9", "ema20"])
-                if float(ema9) > float(ema20):
-                    votes += 0.22
-                    signals.append("EMA9 > EMA20 bullish cross")
-                else:
-                    votes -= 0.22
-                    signals.append("EMA9 < EMA20 bearish cross")
-            if isinstance(vwap, (int, float)):
-                selected_indicators.append("vwap")
-                if p >= float(vwap):
-                    votes += 0.18
-                    playbook_tags.append("above_vwap")
-                    signals.append(f"Above VWAP ({float(vwap):.2f})")
-                else:
-                    votes -= 0.18
-                    playbook_tags.append("below_vwap")
-                    signals.append(f"Below VWAP ({float(vwap):.2f})")
-        else:
-            if isinstance(ema20, (int, float)):
-                selected_indicators.append("ema20")
-                votes += 0.18 if p > float(ema20) else -0.18
-            if isinstance(ema50, (int, float)):
-                selected_indicators.append("ema50")
-                if p > float(ema50):
-                    votes += 0.22
-                    playbook_tags.append("above_50dma")
-                    signals.append(f"Above 50-DMA ({float(ema50):.2f})")
-                else:
-                    votes -= 0.22
-                    playbook_tags.append("below_50dma")
-                    signals.append(f"Below 50-DMA ({float(ema50):.2f})")
-            if isinstance(sma200, (int, float)):
-                selected_indicators.append("sma200")
-                if p > float(sma200):
-                    votes += 0.18
-                    playbook_tags.append("above_200dma")
-                    signals.append(f"Above 200-DMA ({float(sma200):.2f})")
-                else:
-                    votes -= 0.18
-                    playbook_tags.append("below_200dma")
-                    signals.append(f"Below 200-DMA ({float(sma200):.2f})")
-
-        # SuperTrend (10,3)
-        if isinstance(st_dir, (int, float)) and isinstance(st_val, (int, float)):
-            selected_indicators.append("supertrend")
-            if float(st_dir) > 0:
-                votes += 0.22
-                playbook_tags.append("supertrend_bull")
-                signals.append(f"SuperTrend Bullish ({float(st_val):.2f})")
-            else:
-                votes -= 0.22
-                playbook_tags.append("supertrend_bear")
-                signals.append(f"SuperTrend Bearish ({float(st_val):.2f})")
-
-        # Bollinger Bands + Keltner TTM Volatility Squeeze
-        if (
-            isinstance(bb_u, (int, float))
-            and isinstance(bb_l, (int, float))
-            and isinstance(kc_u, (int, float))
-            and isinstance(kc_l, (int, float))
-            and float(bb_u) < float(kc_u)
-            and float(bb_l) > float(kc_l)
-        ):
-            selected_indicators.extend(["bollinger", "keltner"])
-            playbook_tags.extend(["ttm_squeeze", "bb_squeeze"])
-            signals.append("TTM Squeeze: Bollinger inside Keltner (breakout imminent)")
-        elif isinstance(bb_pct, (int, float)):
-            if float(bb_pct) >= 0.95:
-                selected_indicators.append("bollinger")
-                playbook_tags.append("bb_upper_touch")
-                signals.append(f"Walking/testing Upper Bollinger Band (%B {float(bb_pct):.2f})")
-            elif float(bb_pct) <= 0.08:
-                selected_indicators.append("bollinger")
-                playbook_tags.append("bb_lower_touch")
-                signals.append(f"Testing Lower Bollinger Band (%B {float(bb_pct):.2f})")
-
-        # Donchian 20-Day Channel Breakout
-        if isinstance(dc_u, (int, float)) and p >= float(dc_u) * 0.995:
-            selected_indicators.append("donchian")
-            playbook_tags.append("donchian_breakout")
-            votes += 0.20
-            signals.append(f"20-Day Donchian Breakout ({float(dc_u):.2f})")
-        elif isinstance(dc_l, (int, float)) and p <= float(dc_l) * 1.005:
-            selected_indicators.append("donchian")
-            votes -= 0.20
-            signals.append(f"20-Day Donchian Breakdown ({float(dc_l):.2f})")
-
-        # Ichimoku Cloud Bias
-        if isinstance(ichi_a, (int, float)) and isinstance(ichi_b, (int, float)):
-            cloud_top = max(float(ichi_a), float(ichi_b))
-            cloud_bot = min(float(ichi_a), float(ichi_b))
-            if p > cloud_top:
-                votes += 0.14
-                playbook_tags.append("ichimoku_bull")
-            elif p < cloud_bot:
-                votes -= 0.14
-                playbook_tags.append("ichimoku_bear")
-            else:
-                playbook_tags.append("ichimoku_cloud")
-                risks.append("Price trapped inside Ichimoku Kumo cloud (chop zone)")
-
-        if isinstance(macd, (int, float)) and isinstance(macd_sig, (int, float)):
-            selected_indicators.append("macd")
-            if float(macd) > float(macd_sig):
-                votes += 0.18
-                playbook_tags.append("macd_bull")
-                signals.append("MACD bullish above signal")
-            else:
-                votes -= 0.18
-                playbook_tags.append("macd_bear")
-                signals.append("MACD bearish below signal")
-
-        if isinstance(rsi, (int, float)):
-            if float(rsi) >= 68:
-                selected_indicators.append("rsi")
-                playbook_tags.append("rsi_overbought")
-                signals.append(f"RSI(14) overbought at {float(rsi):.1f}")
-            elif float(rsi) <= 35:
-                selected_indicators.append("rsi")
-                playbook_tags.append("rsi_oversold")
-                signals.append(f"RSI(14) oversold at {float(rsi):.1f}")
-
-        if isinstance(adx, (int, float)):
-            if float(adx) >= 25:
-                selected_indicators.append("adx")
-                playbook_tags.append("adx_strong")
-                signals.append(f"Strong trend ADX {float(adx):.1f}")
-            elif float(adx) < 18:
-                playbook_tags.append("adx_weak")
-                risks.append(f"Low ADX ({float(adx):.1f}) - range-bound regime")
-
-        # 3. Retrieve matching TA Playbook RAG Rules (Murphy, Bollinger, Wilder, Nison, Minervini, etc.)
-        playbook_hits = retrieve_ta_playbook_rules(playbook_tags, top_k=3)
+        playbook_hits = retrieve_ta_playbook_rules(cp["playbook_tags"], top_k=3)
+        signals = list(cp["signals"])
         playbook_note = ""
         if playbook_hits:
             top_rule = playbook_hits[0]
             playbook_note = f" Playbook ({top_rule['citation']}): {top_rule['topic']}."
             signals.append(f"RAG Playbook: {top_rule['topic']} ({top_rule['citation'].split(' (')[0]})")
 
-        # Deduplicate while preserving priority, cap at 5 crisp indicators for CandlestickChart auto-sync
-        dedup_ind = list(dict.fromkeys(selected_indicators))[:5] or ["ema20", "supertrend", "rsi"]
-        direction = _direction_from_score(votes, threshold=0.20)
-        pat_text = ", ".join(patterns) if patterns else "No reversal candle pattern"
+        dedup_ind = list(dict.fromkeys(cp["selected_indicators"]))[:5] or ["bollinger", "donchian", "supertrend"]
+        primary = cp.get("primary_pattern")
+        if primary:
+            summary = (
+                f"Primary geometry: {primary['name']} ({primary['status'].replace('_', ' ').title()}), "
+                f"trigger near {primary['trigger_price']:,.2f}, measured-move target {primary['measured_move_target']:,.2f}, "
+                f"invalidation {primary['invalidation_price']:,.2f} "
+                f"(Bulkowski base fail rate ~{primary['bulkowski_failure_rate_pct']}%).{playbook_note}"
+            )
+        elif cp["detected_patterns"]:
+            summary = (
+                f"Chartist reading is {direction.lower()} with {', '.join(cp['detected_patterns'][:3])}. "
+                f"Active overlays: {', '.join(i.upper() for i in dedup_ind)}.{playbook_note}"
+            )
+        else:
+            summary = (
+                f"No high-conviction classical chart pattern or context-gated reversal candle detected "
+                f"(avoiding forced trades in mid-range chop).{playbook_note}"
+            )
+
         return AgentReport(
             agent=self.name,
             role=self.role,
-            summary=(
-                f"Chart trend is {direction.lower()} ({pat_text}). "
-                f"Active indicators: {', '.join(i.upper() for i in dedup_ind)}.{playbook_note}"
-            ),
+            summary=summary,
             direction=direction,
-            confidence=round(min(0.88, max(0.42, 0.46 + abs(votes) * 0.28)), 3),
-            signals=(patterns + signals)[:6],
-            risks=risks[:3],
+            confidence=confidence,
+            signals=signals[:8],
+            risks=cp["risks"][:4],
             supporting_data={
                 "recommended_indicators": dedup_ind,
-                "detected_patterns": patterns,
+                "detected_patterns": cp["detected_patterns"],
+                "macro_patterns": cp["macro_patterns"],
+                "candlestick_patterns": cp["candlestick_patterns"],
+                "primary_pattern": primary,
+                "squeeze_active": cp["squeeze_active"],
                 "trend_verdict": direction,
-                "bb_width": bb_w,
-                "bb_percent": bb_pct,
-                "supertrend": st_val,
+                "bb_width": ind.get("BB_WIDTH"),
+                "bb_percent": ind.get("BB_PERCENT"),
+                "supertrend": ind.get("SUPERTREND"),
                 "ta_playbook_citations": playbook_hits,
             },
         )
