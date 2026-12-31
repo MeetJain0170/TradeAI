@@ -1095,6 +1095,10 @@ class MultiAgentGraphRunner:
             signal_result = None
 
         llm = self._llm_provider or (get_llm_provider() if use_llm else None)
+        from app.services.agents.llm_router import select_llm_route
+
+        route = select_llm_route("coordinator")
+        llm_sem_size = 3 if route.tier == "cloud_burst" else 2
         ctx = AgentExecutionContext(
             symbol=symbol,
             canonical_name=identity.canonical_name,
@@ -1115,7 +1119,8 @@ class MultiAgentGraphRunner:
             use_llm=use_llm,
             llm=llm,
             prompt_service=self._prompt_service,
-            llm_semaphore=asyncio.Semaphore(1),
+            llm_timeout_seconds=route.timeout_seconds,
+            llm_semaphore=asyncio.Semaphore(llm_sem_size),
         )
         return ctx, signal_result, rag_trace
 
@@ -1447,6 +1452,62 @@ class MultiAgentGraphRunner:
         except Exception:
             research_memory = None
 
+        # Phase 3 & 4: FinMem Retrieval + Adversarial Bull vs. Bear Debate + Meta-Evaluator Supervisor
+        debate_result: dict[str, Any] | None = None
+        system_health: dict[str, Any] | None = None
+        try:
+            from app.services.agents.debate import run_adversarial_debate
+            from app.services.agents.finmem import FinMemLayeredStore
+            from app.services.agents.supervisor import evaluate_system_health
+
+            if not hasattr(self, "_finmem_store"):
+                self._finmem_store = FinMemLayeredStore()
+            prior_lessons = self._finmem_store.retrieve(ctx.symbol, limit=3)
+
+            serialized_reports = [r.model_dump(mode="json") for r in specialist_reports]
+            allowed_cids = ctx.allowed_citation_ids()
+            debate_result = run_adversarial_debate(
+                serialized_reports,
+                float(decision.score),
+                allowed_citation_ids=allowed_cids,
+                finmem_lessons=prior_lessons,
+                max_rounds=2,
+            )
+            system_health = evaluate_system_health(
+                serialized_reports,
+                allowed_citation_ids=allowed_cids,
+                debate_result=debate_result,
+            )
+            # Apply Debate / Supervisor sizing haircut safely without overriding Risk Engine hard blocks
+            comb_mult = min(
+                float(debate_result.get("size_multiplier", 1.0)),
+                float(system_health.get("recommended_size_haircut", 1.0)),
+            )
+            if comb_mult < 1.0 and risk_validation.recommended_position_pct > 0:
+                risk_validation = risk_validation.model_copy(
+                    update={
+                        "recommended_position_pct": round(
+                            risk_validation.recommended_position_pct * comb_mult, 4
+                        ),
+                        "warnings": list(risk_validation.warnings)
+                        + [
+                            f"Debate/Supervisor sizing haircut applied ({comb_mult:.2f}x): "
+                            f"{debate_result.get('verdict')} / Health {system_health.get('system_health_score')}/100"
+                        ],
+                    }
+                )
+            # Store run takeaway into FinMem 3-tier store
+            self._finmem_store.add(
+                ctx.symbol,
+                "short_term",
+                f"{decision.action} ({decision.score:+.2f}) | Debate: {debate_result.get('verdict')} | Health: {system_health.get('system_health_score')}/100",
+                importance=0.72,
+                tags=(str(decision.action), str(debate_result.get("verdict"))),
+            )
+        except Exception:
+            debate_result = None
+            system_health = None
+
         return MultiAgentAnalysisResponse(
             run_id=str(uuid.uuid4()),
             symbol=ctx.symbol,
@@ -1466,6 +1527,8 @@ class MultiAgentGraphRunner:
             company_overview=company_overview,
             ml_prediction=ml_prediction,
             research_memory=research_memory,
+            debate_result=debate_result,
+            system_health=system_health,
             conviction=conviction,
             rag_trace=rag_trace,
             evidence=list(ctx.evidence),

@@ -187,7 +187,7 @@ def analyze_macro_and_sector(
     rrg_scores = {
         "LEADING": 0.35,
         "IMPROVING": 0.18,
-        "WEAKENING": -0.10,
+        "WEAKENING": 0.05 if (rrg["rel_strength_60_pct"] or 0.0) >= 15.0 else -0.10,
         "LAGGING": -0.35,
         "UNKNOWN": 0.0,
     }

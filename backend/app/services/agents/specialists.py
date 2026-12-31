@@ -572,8 +572,9 @@ class NewsAnalysisAgent(BaseAgent):
         )
         sentiment_meta = (
             f"total_articles={len(ctx.evidence)} across {source_breadth} sources; "
+            f"canonical={canonical_n}, passing_dropped={dropped_n}, reprints_collapsed={reprints_n}; "
             f"weighted_polarity={avg_pol:+.2f} (pos={pos_n}, neu={neu_n}, neg={neg_n}); "
-            f"catalysts={', '.join(catalysts[:4]) or 'general'}; "
+            f"arc={arc}; catalysts={', '.join(strat_cats[:4]) or 'general'}; "
             f"next_earnings={next_earnings or 'unknown'}; "
             f"gate={ctx.evidence_gate.status if ctx.evidence_gate else 'UNKNOWN'}"
         )
@@ -831,7 +832,7 @@ class MacroAnalysisAgent(BaseAgent):
             direction = "NEUTRAL"
         conf = round(min(0.84, max(0.54, 0.56 + abs(score) * 0.32)), 3)
 
-        signals = [f"Regime: {regime_label}", f"Sector: {sector}"]
+        signals = list(ms["signals"]) + [f"Regime: {regime_label}", f"Sector: {sector}"]
         if peer_data.get("available"):
             p_rank = peer_data.get("peer_rank_20d")
             p_med20 = peer_data.get("peer_median_ret_20d_pct")
@@ -892,16 +893,22 @@ class MacroAnalysisAgent(BaseAgent):
         if macro_fx_note:
             summary_parts.append(macro_fx_note)
 
+        dedup_signals = list(dict.fromkeys(signals))[:8]
         return AgentReport(
             agent=self.name,
             role=self.role,
             summary=" ".join(summary_parts),
             direction=direction,
             confidence=conf,
-            signals=signals[:6],
-            risks=macro_risks[:2],
+            signals=dedup_signals,
+            risks=macro_risks[:3],
             supporting_data={
                 "regime": regime_label,
+                "dalio_quadrant": ms["dalio_quadrant"],
+                "sector_cycle_fit": ms["sector_cycle_fit"],
+                "rrg_quadrant": ms["rrg_quadrant"],
+                "rs_ratio": ms["rs_ratio"],
+                "rs_momentum": ms["rs_momentum"],
                 "risk_multiplier": risk_mult,
                 "vix": vix_val,
                 "us_10y_yield": us_10y,

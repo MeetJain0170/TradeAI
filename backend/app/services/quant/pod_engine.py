@@ -382,8 +382,18 @@ def evaluate_institutional_pods(
             }
         )
 
-    # Central Risk Engine: Inverse-Vol / Risk-Parity Weights across the 5 Pods (exact sum = 1.0)
-    vols = np.array([max(float(np.std(r, ddof=1)), 1e-4) for r in pod_returns_matrix], dtype=float)
+    # Central Risk Engine: Active-Day Inverse-Vol Risk-Parity Weights across the 5 Pods
+    # Floor pod volatility at 0.004 and evaluate on active exposure days so dormant cash pods
+    # cannot capture 85%+ weight via near-zero variance.
+    pod_vols: list[float] = []
+    for idx, r in enumerate(pod_returns_matrix):
+        active_r = r[np.abs(r) > 1e-6]
+        if len(active_r) >= 8:
+            v_pod = max(float(np.std(active_r, ddof=1)), 0.004)
+        else:
+            v_pod = max(float(np.std(r, ddof=1)), 0.008)
+        pod_vols.append(v_pod)
+    vols = np.array(pod_vols, dtype=float)
     inv_v = 1.0 / vols
     # Zero out any pod currently locked by Millennium -7% kill switch
     for idx, pr in enumerate(pod_results):

@@ -337,12 +337,17 @@ export default function AgentsTab({
       rep.agent !== "MarketDataAgent" &&
       rep.agent !== "PortfolioManagerAgent",
   );
-  const visibleReports = [...specialistCards, result.advisory_risk_report];
 
-  const bullCount = visibleReports.filter((r) => r.direction.toUpperCase() === "BULLISH").length;
-  const bearCount = visibleReports.filter((r) => r.direction.toUpperCase() === "BEARISH").length;
-  const neutCount = visibleReports.length - bullCount - bearCount;
+  // Vote tally strictly reflects the 9 active specialist agents (excludes Advisory Risk review)
+  const bullCount = specialistCards.filter((r) => r.direction.toUpperCase() === "BULLISH").length;
+  const bearCount = specialistCards.filter((r) => r.direction.toUpperCase() === "BEARISH").length;
+  const neutCount = specialistCards.length - bullCount - bearCount;
   const decSt = dirStyle(result.decision.action);
+  const sysHealth = result.system_health;
+  const debate = result.debate_result;
+  const healthByAgent = new Map(
+    (sysHealth?.agents ?? []).map((a) => [a.agent, a]),
+  );
 
   return (
     <section className="tr-surface p-6 space-y-6 tr-fade-in">
@@ -417,34 +422,74 @@ export default function AgentsTab({
         </div>
       </div>
 
-      {/* Proprietary Quant-ML Model Telemetry Banner (Developer Mode) */}
+      {/* Proprietary Quant-ML Model Telemetry & Supervisor Health Banner (Developer Mode) */}
       {uiMode === "dev" && (
         <div className="tr-glass-tile p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-              Developer Telemetry · v3 Agentic Pipeline
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                Meta-Evaluator Supervisor · Live Pipeline Telemetry
+              </span>
+              {sysHealth && (
+                <span
+                  className="rounded-md px-2 py-0.5 font-mono text-[11px] font-bold tr-tabular"
+                  style={{
+                    backgroundColor:
+                      sysHealth.system_health_score >= 85
+                        ? "var(--positive-soft)"
+                        : sysHealth.system_health_score >= 65
+                          ? "var(--caution-soft)"
+                          : "var(--negative-soft)",
+                    color:
+                      sysHealth.system_health_score >= 85
+                        ? "var(--positive-ink)"
+                        : sysHealth.system_health_score >= 65
+                          ? "var(--caution-ink)"
+                          : "var(--negative-ink)",
+                  }}
+                >
+                  System Health: {sysHealth.system_health_score}/100 ({sysHealth.status_grade.replace(/_/g, " ")})
+                </span>
+              )}
+            </div>
             <div className="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
               <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
-                LLM: 2-Tier Parallel (Sem=2)
+                LLM Router: Active
               </span>
               <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
                 Memory: FinMem 3-Tier
               </span>
               <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
-                RAG: Contextual + Grounded
-              </span>
-              <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-bg)", color: "var(--text-secondary)" }}>
-                Transport: SSE Stream
+                Debate: {debate?.triggered ? `${debate.rounds_completed}R ${debate.verdict.replace(/_/g, " ")}` : "Skipped (Consensus)"}
               </span>
             </div>
           </div>
 
-          {/* Per-Agent Latency Waterfall */}
+          {/* Active Circuit Breakers (if any) */}
+          {sysHealth && sysHealth.circuit_breakers.length > 0 && (
+            <div className="space-y-1.5">
+              {sysHealth.circuit_breakers.map((cb, idx) => (
+                <div
+                  key={`${cb.code}-${idx}`}
+                  className="rounded-lg border px-3 py-2 text-xs"
+                  style={{
+                    borderColor: cb.severity === "CRITICAL" || cb.severity === "HIGH" ? "var(--bearish)" : "var(--caution)",
+                    backgroundColor: cb.severity === "CRITICAL" || cb.severity === "HIGH" ? "var(--negative-soft)" : "var(--caution-soft)",
+                    color: cb.severity === "CRITICAL" || cb.severity === "HIGH" ? "var(--negative-ink)" : "var(--caution-ink)",
+                  }}
+                >
+                  <strong className="font-mono">[{cb.code}]</strong> {cb.agent}: {cb.detail} ({cb.action})
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Per-Agent Latency & Health Waterfall */}
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {specialistCards.map((rep) => {
               const maxMs = Math.max(100, ...specialistCards.map((r) => r.latency_ms || 0));
               const pct = Math.min(100, Math.round(((rep.latency_ms || 0) / maxMs) * 100));
+              const agH = healthByAgent.get(rep.agent);
               return (
                 <div
                   key={`lat-${rep.agent}`}
@@ -454,6 +499,7 @@ export default function AgentsTab({
                   <div className="flex items-center justify-between font-mono">
                     <span className="truncate font-semibold">{rep.agent.replace(/(Agent|Analysis|Validation)$/i, "")}</span>
                     <span style={{ color: "var(--text-muted)" }}>
+                      {agH ? `H:${Math.round(agH.health_score)} · ` : ""}
                       {rep.mode} · {formatLatency(rep.latency_ms || 0)}
                     </span>
                   </div>
@@ -462,7 +508,12 @@ export default function AgentsTab({
                       className="h-full rounded-full"
                       style={{
                         width: `${Math.max(8, pct)}%`,
-                        backgroundColor: rep.mode === "FALLBACK" ? "var(--cautious)" : "var(--accent-primary)",
+                        backgroundColor:
+                          agH && agH.health_score < 60
+                            ? "var(--bearish)"
+                            : rep.mode === "FALLBACK"
+                              ? "var(--cautious)"
+                              : "var(--accent-primary)",
                       }}
                     />
                   </div>
@@ -471,8 +522,71 @@ export default function AgentsTab({
             })}
           </div>
 
-          {/* Conditional Bull-vs-Bear Disagreement Telemetry */}
-          {(() => {
+          {/* Adversarial Bull vs. Bear Multi-Round Debate Panel */}
+          {debate?.triggered && (
+            <div
+              className="rounded-xl border p-3.5 space-y-3"
+              style={{ borderColor: "var(--accent-ring)", backgroundColor: "var(--glass-bg)" }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                    Adversarial Bull vs. Bear Debate ({debate.rounds_completed} Round{debate.rounds_completed > 1 ? "s" : ""})
+                  </span>
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                    style={{
+                      backgroundColor:
+                        debate.verdict === "BULL_PREVAILS"
+                          ? "var(--positive-soft)"
+                          : debate.verdict === "BEAR_PREVAILS"
+                            ? "var(--negative-soft)"
+                            : "var(--caution-soft)",
+                      color:
+                        debate.verdict === "BULL_PREVAILS"
+                          ? "var(--positive-ink)"
+                          : debate.verdict === "BEAR_PREVAILS"
+                            ? "var(--negative-ink)"
+                            : "var(--caution-ink)",
+                    }}
+                  >
+                    {debate.verdict.replace(/_/g, " ")} · Size {debate.size_multiplier}x
+                  </span>
+                </div>
+                <span className="font-mono text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                  Bull {debate.bull_strength_score.toFixed(2)} vs Bear {debate.bear_strength_score.toFixed(2)} · {debate.latency_ms}ms
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                {debate.judge_rationale}
+              </p>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-lg border p-2.5 space-y-1.5" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="font-mono text-[10.5px] font-bold" style={{ color: "var(--positive-ink)" }}>
+                    BULL ADVOCATE ({debate.bull_claims.length} Grounded Claims)
+                  </div>
+                  {debate.bull_claims.map((c) => (
+                    <div key={c.claim_id} className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                      <strong className="font-mono" style={{ color: "var(--text-primary)" }}>[{c.claim_id}·R{c.round_num}]</strong> {c.thesis}
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-lg border p-2.5 space-y-1.5" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="font-mono text-[10.5px] font-bold" style={{ color: "var(--negative-ink)" }}>
+                    BEAR RED-TEAM ({debate.bear_claims.length} Grounded Attacks)
+                  </div>
+                  {debate.bear_claims.map((c) => (
+                    <div key={c.claim_id} className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                      <strong className="font-mono" style={{ color: "var(--text-primary)" }}>[{c.claim_id}·R{c.round_num}]</strong> {c.thesis}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Legacy Disagreement Telemetry fallback (only for cached runs without structured debate_result) */}
+          {!debate && (() => {
             const bulls = specialistCards.filter((r) => r.direction === "BULLISH");
             const bears = specialistCards.filter((r) => r.direction === "BEARISH");
             const split = Math.min(bulls.length, bears.length) / Math.max(specialistCards.length, 1);

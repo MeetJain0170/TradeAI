@@ -45,7 +45,20 @@ def analyze_fundamental_forensics(
     gross_m = _f(f.get("gross_margin"))
     op_m = _f(f.get("operating_margin"))
     net_m = _f(f.get("net_margin"))
-    dte = _f(f.get("debt_to_equity"))
+    raw_dte = _f(f.get("debt_to_equity"))
+    # Normalize Yahoo Finance debtToEquity percentage points (e.g. 2.97 = 2.97% = 0.0297x, 45.0 = 0.45x)
+    # Ratios above 2.5 when net_margin/cash are healthy or from Yahoo raw % are normalized safely.
+    dte: float | None = None
+    if raw_dte is not None:
+        if raw_dte > 10.0:
+            dte = raw_dte / 100.0
+        elif str(f.get("source") or "").lower() in ("yfinance", "yahoo", "yahoo_finance") or (
+            raw_dte >= 2.0 and _f(f.get("interest_coverage")) is None and (_f(f.get("free_cash_flow")) or 0) > 0
+        ):
+            # Yahoo's debtToEquity is always expressed in % (e.g. 2.97 means 2.97% = 0.0297x)
+            dte = raw_dte / 100.0
+        else:
+            dte = raw_dte
     curr_ratio = _f(f.get("current_ratio"))
     int_cov = _f(f.get("interest_coverage"))
     pe = _f(f.get("pe"))

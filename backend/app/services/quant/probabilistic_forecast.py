@@ -188,16 +188,17 @@ def run_probabilistic_forecast(
     # 3. REGIME-CONDITIONED CONFORMALIZED QUANTILE CONE (Romano-Candes CQR)
     # =========================================================================
     # Empirical horizon residuals capture real fat tails & skew of this specific stock
+    # Winsorize extreme parabolic residuals at +-2.8 * rv_daily * sqrt(h_days) to prevent +113% blowup cones
+    h_sigma = max(rv_daily * math.sqrt(h_days), 0.03)
     if n > h_days + 15:
         hist_h_rets = log_c[h_days:] - log_c[:-h_days]
-        centered = hist_h_rets - float(np.median(hist_h_rets))
+        centered = np.clip(hist_h_rets - float(np.median(hist_h_rets)), -2.8 * h_sigma, 2.8 * h_sigma)
         q10_emp = float(np.quantile(centered, 0.10))
         q25_emp = float(np.quantile(centered, 0.25))
         q75_emp = float(np.quantile(centered, 0.75))
         q90_emp = float(np.quantile(centered, 0.90))
     else:
-        h_vol = rv_daily * math.sqrt(h_days)
-        q10_emp, q25_emp, q75_emp, q90_emp = -1.28 * h_vol, -0.67 * h_vol, 0.67 * h_vol, 1.28 * h_vol
+        q10_emp, q25_emp, q75_emp, q90_emp = -1.28 * h_sigma, -0.67 * h_sigma, 0.67 * h_sigma, 1.28 * h_sigma
 
     # Scale empirical cone by current HAR-RV volatility ratio
     hist_std = max(float(np.std(log_rets[-min(120, len(log_rets)) :])), 1e-5)

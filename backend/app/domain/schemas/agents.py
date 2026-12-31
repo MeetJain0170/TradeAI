@@ -165,6 +165,8 @@ class MultiAgentAnalysisResponse(BaseModel):
     company_overview: str | None = None
     ml_prediction: dict[str, Any] | None = None
     research_memory: dict[str, Any] | None = None
+    debate_result: dict[str, Any] | None = None
+    system_health: dict[str, Any] | None = None
     conviction: ConvictionSummary | None = None
     rag_trace: RAGPipelineTrace | None = None
     evidence: list[Evidence] = Field(default_factory=list)

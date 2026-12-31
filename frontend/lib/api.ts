@@ -1699,6 +1699,67 @@ export type MultiAgentAnalysisResponse = {
     oos_roc_auc?: number | null;
     top_drivers?: string[];
   } | null;
+  debate_result?: {
+    triggered: boolean;
+    trigger_reason: string;
+    rounds_completed: number;
+    max_rounds: number;
+    disagreement_ratio: number;
+    bull_claims: {
+      claim_id: string;
+      side: string;
+      round_num: number;
+      agent: string;
+      confidence: number;
+      thesis: string;
+      evidence_refs: string[];
+      target_claim_id?: string | null;
+      invalidation_level?: string | null;
+      grounding_verified: boolean;
+    }[];
+    bear_claims: {
+      claim_id: string;
+      side: string;
+      round_num: number;
+      agent: string;
+      confidence: number;
+      thesis: string;
+      evidence_refs: string[];
+      target_claim_id?: string | null;
+      invalidation_level?: string | null;
+      grounding_verified: boolean;
+    }[];
+    rejected_ungrounded_count: number;
+    bull_strength_score: number;
+    bear_strength_score: number;
+    convergence_delta: number;
+    verdict: string;
+    size_multiplier: number;
+    judge_rationale: string;
+    latency_ms: number;
+  } | null;
+  system_health?: {
+    system_health_score: number;
+    status_grade: string;
+    monitored_agents: number;
+    crashed_agents: number;
+    timeout_fallbacks: number;
+    recommended_size_haircut: number;
+    circuit_breakers: {
+      code: string;
+      agent: string;
+      severity: string;
+      action: string;
+      detail: string;
+    }[];
+    agents: {
+      agent: string;
+      health_score: number;
+      status: string;
+      mode: string;
+      latency_ms: number;
+    }[];
+  } | null;
   conviction?: ConvictionSummary | null;
   rag_trace?: RAGPipelineTrace | null;
   evidence?: RAGEvidence[];
