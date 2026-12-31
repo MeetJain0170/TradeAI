@@ -381,139 +381,71 @@ class FundamentalAnalysisAgent(BaseAgent):
 
 class NewsAnalysisAgent(BaseAgent):
     name = "NewsAnalysisAgent"
-    role = "Corroborated news & catalysts synthesis"
+    role = "10-year qualitative news, filings, entity salience & governance intelligence"
     prompt_name = "news_agent"
 
     async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
-        from app.services.research.sentiment import _event_type, classify, score_text
+        from app.services.research.qualitative_intelligence import (
+            analyze_qualitative_intelligence,
+        )
 
         cal = ctx.market_snapshot.get("calendar")
         cal_dict = cal if isinstance(cal, dict) else {}
         next_earnings = cal_dict.get("next_earnings_date")
         days_to_earnings = cal_dict.get("days_until_earnings")
 
-        # Recency-weighted & source-tier-weighted sentiment across all 20-25+ verified articles
-        now_utc = datetime.now(UTC)
-        weighted_scores: list[tuple[float, float]] = []
-        pos_n = 0
-        neg_n = 0
-        neu_n = 0
-        catalysts: list[str] = []
-        distinct_sources: set[str] = set()
-        from app.services.research.evidence_selection import classify_strategic_tier
-
-        _POS_CATALYST_TERMS = (
-            "bagging",
-            "receiving of orders",
-            "order win",
-            "contract award",
-            "new contract",
-            "order book",
-            "acquisition",
-            "controlling stake",
-            "credit rating upgrade",
-            "rating upgraded",
-            "dividend",
-            "buyback",
-            "bonus issue",
-            "capacity expansion",
-            "capex",
-            "new plant",
-            "expansion plan",
-            "beats estimates",
-            "guidance raised",
-            "record revenue",
-            "record profit",
+        qi = analyze_qualitative_intelligence(
+            list(ctx.evidence or []),
+            symbol=ctx.symbol,
+            canonical_name=ctx.canonical_name,
         )
-        _NEG_CATALYST_TERMS = (
-            "rating downgrade",
-            "downgraded",
-            "auditor resignation",
-            "default",
-            "penalty",
-            "subpoena",
-            "misses estimates",
-            "guidance cut",
-            "profit warning",
-            "fraud",
-            "insolvency",
-        )
-        strategic_count = 0
-        oldest_age_days = 0.0
-        for item in ctx.evidence:
-            text = f"{item.title}. {item.content[:500]}"
-            low_text = text.lower()
-            strat_tier = classify_strategic_tier(item)
-            sc = score_text(text)
-            if any(term in low_text for term in _POS_CATALYST_TERMS):
-                sc = max(sc + 0.35, 0.32)
-            if any(term in low_text for term in _NEG_CATALYST_TERMS):
-                sc = min(sc - 0.35, -0.32)
-            ev_kind = _event_type(text)
-            mat = "high" if (strat_tier == "STRATEGIC_HIGH" or ev_kind in {"credit_rating", "regulatory", "legal", "earnings", "order_contract"}) else "normal"
-            lbl = classify(sc, materiality=mat)
-            # Multi-horizon weighting: value both recent catalysts AND 2-12M strategic growth trajectory
-            recency_w = 1.0
-            pub = getattr(item, "published_at", None)
-            if isinstance(pub, datetime):
-                pub_utc = pub if pub.tzinfo is not None else pub.replace(tzinfo=UTC)
-                age_days = max(0.0, (now_utc - pub_utc).total_seconds() / 86400.0)
-                oldest_age_days = max(oldest_age_days, age_days)
-                if strat_tier == "STRATEGIC_HIGH":
-                    # Strategic expansion / M&A / order wins remain highly relevant across 12 months
-                    recency_w = 1.25 if age_days <= 90 else (1.05 if age_days <= 365 else 0.80)
-                else:
-                    recency_w = 1.15 if age_days <= 30 else (0.90 if age_days <= 180 else 0.70)
-            strat_w = 1.8 if strat_tier == "STRATEGIC_HIGH" else (0.15 if strat_tier == "ROUTINE_NOISE" else 1.0)
-            if strat_tier == "STRATEGIC_HIGH":
-                strategic_count += 1
-            tier_w = 1.2 if (getattr(item, "source_primary", False) or getattr(item, "source_tier", 2) == 1) else 1.0
-            w = recency_w * tier_w * strat_w
-            weighted_scores.append((sc, w))
-            if item.source:
-                distinct_sources.add(item.source)
-            if lbl == "positive":
-                pos_n += 1
-            elif lbl == "negative":
-                neg_n += 1
-            else:
-                neu_n += 1
-            if ev_kind != "general_news":
-                pretty = ev_kind.replace("_", " ").title()
-                if pretty not in catalysts:
-                    catalysts.append(pretty)
-
-        total_w = sum(w for _, w in weighted_scores)
-        avg_pol = round(sum(s * w for s, w in weighted_scores) / total_w, 3) if total_w > 0 else 0.0
-        source_breadth = len(distinct_sources)
+        avg_pol = float(qi["composite_score"])
+        pos_n = int(qi["positive"])
+        neg_n = int(qi["negative"])
+        neu_n = int(qi["neutral"])
+        source_breadth = int(qi["source_breadth"])
+        canonical_n = int(qi["canonical_count"])
+        dropped_n = int(qi["passing_mentions_dropped"])
+        reprints_n = int(qi["reprints_collapsed"])
+        arc = str(qi["corporate_arc"])
+        gov_flags = list(qi["governance_red_flags"])
+        strat_cats = list(qi["strategic_catalysts"])
 
         def fallback() -> AgentReport:
-            if not ctx.evidence:
+            if not ctx.evidence or canonical_n == 0:
                 return AgentReport(
                     agent=self.name,
                     role=self.role,
-                    summary="Insufficient verified company news met entity and quality thresholds.",
+                    summary=(
+                        f"Insufficient primary-subject company news met entity salience thresholds "
+                        f"({dropped_n} passing mention(s) filtered out)."
+                    ),
                     direction="UNAVAILABLE",
                     confidence=0.0,
-                    limitations=["insufficient_news_evidence"],
+                    limitations=["insufficient_primary_subject_news"],
                 )
-            if avg_pol >= 0.08 or (pos_n >= 2 and pos_n > neg_n):
+
+            if avg_pol >= 0.10 or (pos_n >= 2 and pos_n > neg_n and not qi["governance_gate_triggered"]):
                 direction: AgentDirection = "BULLISH"
-            elif avg_pol <= -0.08 or (neg_n >= 2 and neg_n > pos_n):
+            elif avg_pol <= -0.10 or qi["governance_gate_triggered"] or (neg_n >= 2 and neg_n > pos_n):
                 direction = "BEARISH"
             else:
                 direction = "NEUTRAL"
 
             base_conf = ctx.evidence_gate.score if ctx.evidence_gate else 0.45
-            polarity_boost = min(0.20, abs(avg_pol) * 0.6)
-            conf = round(min(0.82, max(0.38, base_conf + polarity_boost)), 3)
+            polarity_boost = min(0.24, abs(avg_pol) * 0.65)
+            conf = round(min(0.88, max(0.40, base_conf + polarity_boost)), 3)
 
             signals: list[str] = [
-                f"Sentiment: {pos_n} Positive · {neu_n} Neutral · {neg_n} Negative ({avg_pol:+.2f})"
+                f"Corporate Arc: {arc.replace('_', ' ').title()} ({pos_n} pos · {neu_n} neu · {neg_n} neg, score {avg_pol:+.2f})",
+                f"Signal Hygiene: {canonical_n} novel primary stories ({dropped_n} passing mentions dropped, {reprints_n} reprints collapsed)",
             ]
-            if catalysts:
-                signals.append(f"Catalysts: {', '.join(catalysts[:3])}")
+            for c_item in strat_cats[:3]:
+                signals.append(f"Catalyst: {c_item}")
+
             risks: list[str] = []
+            for gf in gov_flags[:3]:
+                risks.append(f"Governance/Litigious Alert: {gf}")
             if next_earnings:
                 if isinstance(days_to_earnings, int) and 0 <= days_to_earnings <= 14:
                     signals.append(f"Upcoming Earnings: {next_earnings} ({days_to_earnings}d)")
@@ -523,65 +455,56 @@ class NewsAnalysisAgent(BaseAgent):
                         )
                 else:
                     signals.append(f"Next Earnings: {next_earnings}")
-            for item in ctx.evidence[:3]:
-                signals.append(f"{item.source}: {item.title[:90]}")
 
-            tone = (
-                "constructively positive"
-                if direction == "BULLISH"
-                else "cautious/negative"
-                if direction == "BEARISH"
-                else "balanced/neutral"
-            )
-            cat_phrase = (
-                f" Key themes: {', '.join(catalysts[:3])}."
-                if catalysts
+            span_phrase = (
+                f" across ~{qi['span_years']:.1f} year(s)"
+                if qi["span_years"] >= 0.5
                 else ""
             )
-            earn_phrase = (
-                f" Next earnings expected {next_earnings}."
-                if next_earnings
-                else ""
-            )
-            span_months = max(1, round(oldest_age_days / 30.0)) if oldest_age_days >= 20 else 0
-            span_phrase = f" spanning ~{span_months} month(s)" if span_months >= 2 else ""
-            strat_phrase = (
-                f" including {strategic_count} strategic growth/catalyst item(s)"
-                if strategic_count > 0
-                else ""
+            gov_note = (
+                f" Governance/regulatory alert flagged ({len(gov_flags)} item(s))."
+                if gov_flags
+                else " No major regulatory or governance red flags detected."
             )
             return AgentReport(
                 agent=self.name,
                 role=self.role,
                 summary=(
-                    f"Reviewed {len(ctx.evidence)} verified item(s) across {source_breadth} source(s)"
-                    f"{span_phrase}{strat_phrase}. Overall tone is {tone} ({pos_n} positive, {neg_n} negative)."
-                    f"{cat_phrase}{earn_phrase}"
+                    f"Analyzed {canonical_n} novel primary-subject story(ies) from {source_breadth} source(s)"
+                    f"{span_phrase} (filtered out {dropped_n} passing mentions & {reprints_n} reprints). "
+                    f"Corporate narrative: {arc.replace('_', ' ').lower()}.{gov_note}"
                 ),
                 direction=direction,
-                confidence=round(min(0.86, conf + (0.04 if len(ctx.evidence) >= 15 else 0.0)), 3),
-                signals=signals[:6],
-                risks=risks,
+                confidence=conf,
+                signals=signals[:7],
+                risks=risks[:4],
                 supporting_data={
                     "evidence_count": len(ctx.evidence),
+                    "canonical_count": canonical_n,
+                    "passing_mentions_dropped": dropped_n,
+                    "reprints_collapsed": reprints_n,
                     "source_breadth": source_breadth,
-                    "strategic_count": strategic_count,
-                    "time_span_days": round(oldest_age_days, 1),
+                    "corporate_arc": arc,
+                    "horizon_buckets": qi["horizon_buckets"],
+                    "span_years": qi["span_years"],
                     "sentiment_score": avg_pol,
                     "positive": pos_n,
                     "neutral": neu_n,
                     "negative": neg_n,
-                    "catalysts": catalysts,
+                    "governance_gate_triggered": qi["governance_gate_triggered"],
+                    "governance_red_flags": gov_flags,
+                    "strategic_catalysts": strat_cats,
                     "next_earnings_date": next_earnings,
                     "days_until_earnings": days_to_earnings,
                 },
                 evidence_ids=[c.citation_id for c in ctx.citations[:6]],
             )
 
-        if not ctx.evidence:
+        if not ctx.evidence or canonical_n == 0:
             return fallback()
         headlines = "\n".join(
-            f"- [{item.source}] {item.title[:110]}" for item in ctx.evidence[:14]
+            f"- [{st['bucket'].replace('_', '-')}] [{st['source']}] {st['title'][:110]}"
+            for st in qi["curated_stories"][:14]
         )
         sentiment_meta = (
             f"total_articles={len(ctx.evidence)} across {source_breadth} sources; "
