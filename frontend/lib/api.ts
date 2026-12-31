@@ -847,6 +847,40 @@ export async function fetchProfile(): Promise<ProfileResponse> {
   );
 }
 
+export async function updateUserProfile(
+  fullName: string | null,
+): Promise<ProfileResponse> {
+  return apiFetch<ProfileResponse>("/api/v1/auth/profile", {
+    method: "PATCH",
+    body: JSON.stringify({ full_name: fullName }),
+  });
+}
+
+export async function changeUserPassword(
+  currentPassword: string,
+  newPassword: string,
+  newPasswordConfirm: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>("/api/v1/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+      new_password_confirm: newPasswordConfirm,
+    }),
+  });
+}
+
+export async function verifyDeveloperAccess(
+  username: string,
+  password: string,
+): Promise<{ authorized: boolean }> {
+  return apiFetch<{ authorized: boolean }>("/api/v1/auth/verify-developer-access", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
 export type PersistedWatchlists = {
   active_id: string;
   groups: { id: string; name: string; symbols: string[] }[];

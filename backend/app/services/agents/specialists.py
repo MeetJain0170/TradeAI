@@ -75,9 +75,11 @@ class MarketDataAgent(BaseAgent):
 
 class TechnicalAnalysisAgent(BaseAgent):
     name = "TechnicalAnalysisAgent"
-    role = "Technical indicators & F&O derivatives structure"
+    role = "Institutional market structure, MTF stage, volume & derivatives"
 
     async def _run(self, ctx: AgentExecutionContext) -> AgentReport:
+        from app.services.quant.technical_structure import analyze_technical_structure
+
         m = ctx.market_snapshot
         price = m.get("price")
         if price is None:
@@ -90,11 +92,112 @@ class TechnicalAnalysisAgent(BaseAgent):
                 limitations=["missing_ohlcv_features"],
             )
 
+        p = float(price)
+        ind = dict(m.get("indicators") or {})
+        deriv = ctx.derivatives or {}
+        ohlcv = m.get("_ohlcv") if isinstance(m.get("_ohlcv"), dict) else {}
+        closes = list(ohlcv.get("closes") or m.get("_closes") or [])
+        highs = list(ohlcv.get("highs") or closes)
+        lows = list(ohlcv.get("lows") or closes)
+        volumes = list(ohlcv.get("volumes") or [])
+
+        if len(closes) >= 15:
+            ts = analyze_technical_structure(
+                price=p,
+                highs=highs,
+                lows=lows,
+                closes=closes,
+                volumes=volumes,
+                indicators=ind,
+                derivatives=deriv,
+            )
+            score = float(ts["composite_score"])
+            direction = _direction_from_score(score, threshold=0.16)
+            confidence = round(min(0.90, max(0.42, 0.48 + abs(score) * 0.44)), 3)
+
+            stage_human = {
+                "STAGE_1_BASE": "Weekly Stage 1 (Basing)",
+                "STAGE_2_MARKUP": "Weekly Stage 2 (Advancing Uptrend)",
+                "STAGE_3_DISTRIBUTION": "Weekly Stage 3 (Topping/Distribution)",
+                "STAGE_4_MARKDOWN": "Weekly Stage 4 (Declining Downtrend)",
+            }.get(ts["weinstein_stage"], ts["weinstein_stage"])
+
+            struct_human = {
+                "UPTREND_HH_HL": "Higher Highs & Higher Lows",
+                "DOWNTREND_LH_LL": "Lower Highs & Lower Lows",
+                "BOS_BULLISH": "Bullish Break of Structure",
+                "BOS_BEARISH": "Bearish Break of Structure",
+                "RANGE_CONSOLIDATION": "Sideways Consolidation",
+            }.get(ts["market_structure"], ts["market_structure"])
+
+            sup_zones = ts.get("support_zones") or []
+            res_zones = ts.get("resistance_zones") or []
+            sup_text = (
+                f"{sup_zones[0]['low']:,.2f}-{sup_zones[0]['high']:,.2f}"
+                if sup_zones
+                else "N/A"
+            )
+            res_text = (
+                f"{res_zones[0]['low']:,.2f}-{res_zones[0]['high']:,.2f}"
+                if res_zones
+                else "N/A"
+            )
+            avwap_note = (
+                f" Anchored VWAP (52W low) sits at {ts['anchored_vwap_52w_low']:,.2f}."
+                if ts.get("anchored_vwap_52w_low") is not None
+                else ""
+            )
+            vcp_note = " Volatility Contraction (VCP) coil detected." if ts.get("vcp_coil") else ""
+
+            return AgentReport(
+                agent=self.name,
+                role=self.role,
+                summary=(
+                    f"{stage_human} with {struct_human} on the daily chart. "
+                    f"Demand zone near {sup_text}, supply zone near {res_text}, "
+                    f"and thesis invalidation below {ts['invalidation_price']:,.2f} "
+                    f"(Zone R:R {ts['zone_rr_ratio']:.2f}x).{avwap_note}{vcp_note}"
+                ),
+                direction=direction,
+                confidence=confidence,
+                signals=ts["signals"][:8],
+                risks=ts["risks"][:4],
+                supporting_data={
+                    "composite_score": ts["composite_score"],
+                    "pillar_scores": ts["pillar_scores"],
+                    "weinstein_stage": ts["weinstein_stage"],
+                    "market_structure": ts["market_structure"],
+                    "mtf_alignment": ts["mtf_alignment"],
+                    "sma_30w": ts["sma_30w"],
+                    "support_zones": sup_zones,
+                    "resistance_zones": res_zones,
+                    "clv_3d": ts["clv_3d"],
+                    "rvol": ts["rvol"],
+                    "obv_trend": ts["obv_trend"],
+                    "anchored_vwap_52w_high": ts["anchored_vwap_52w_high"],
+                    "anchored_vwap_52w_low": ts["anchored_vwap_52w_low"],
+                    "rsi": ts["rsi"],
+                    "rsi_regime_interpretation": ts["rsi_regime_interpretation"],
+                    "pct_from_52w_high": ts["pct_from_52w_high"],
+                    "kaufman_er": ts["kaufman_er"],
+                    "vcp_coil": ts["vcp_coil"],
+                    "invalidation_price": ts["invalidation_price"],
+                    "stop_distance_atr": ts["stop_distance_atr"],
+                    "zone_rr_ratio": ts["zone_rr_ratio"],
+                    "amihud_illiq_flag": ts["amihud_illiq_flag"],
+                    "ma20": m.get("ma20"),
+                    "ma50": m.get("ma50"),
+                    "ma200": m.get("ma200"),
+                    "support": [z["mid"] for z in sup_zones],
+                    "resistance": [z["mid"] for z in res_zones],
+                    "derivatives": deriv,
+                },
+            )
+
+        # Fallback if fewer than 15 bars exist
         votes = 0.0
         signals: list[str] = []
         risks: list[str] = []
-        p = float(price)
-        ind = dict(m.get("indicators") or {})
         for ma_key in ("ma20", "ma50", "ma200"):
             val = m.get(ma_key)
             if isinstance(val, (int, float)):
@@ -104,123 +207,17 @@ class TechnicalAnalysisAgent(BaseAgent):
                 else:
                     votes -= 0.24
                     signals.append(f"Price below {ma_key.upper()} ({float(val):.2f})")
-
-        # SuperTrend (10, 3x ATR) regime
-        st_dir = ind.get("SUPERTREND_DIR")
-        st_val = ind.get("SUPERTREND")
-        if isinstance(st_dir, (int, float)) and isinstance(st_val, (int, float)):
-            if float(st_dir) > 0:
-                votes += 0.20
-                signals.append(f"SuperTrend Bullish ({float(st_val):.2f})")
-            elif float(st_dir) < 0:
-                votes -= 0.20
-                signals.append(f"SuperTrend Bearish ({float(st_val):.2f})")
-
-        rsi = m.get("rsi")
-        if isinstance(rsi, (int, float)):
-            if rsi >= 70:
-                votes -= 0.15
-                signals.append(f"RSI overbought ({rsi:.1f})")
-                risks.append(f"Overbought RSI ({rsi:.1f}) - pullback risk")
-            elif rsi <= 30:
-                votes += 0.15
-                signals.append(f"RSI oversold ({rsi:.1f})")
-            else:
-                signals.append(f"RSI neutral ({rsi:.1f})")
-
-        # Wilder RSI Divergence detection across last 35 bars
-        closes = list(m.get("_closes") or [])
-        if len(closes) >= 35 and isinstance(rsi, (int, float)):
-            import numpy as np
-
-            c_arr = np.asarray(closes[-35:], dtype=float)
-            diffs = np.diff(c_arr)
-            prev_hi, curr_hi = float(np.max(c_arr[-25:-10])), float(np.max(c_arr[-10:]))
-            prev_lo, curr_lo = float(np.min(c_arr[-25:-10])), float(np.min(c_arr[-10:]))
-            g_old = float(np.mean(np.maximum(diffs[-26:-12], 0.0)))
-            l_old = float(np.mean(np.maximum(-diffs[-26:-12], 0.0)))
-            rsi_old = 100.0 if l_old <= 1e-9 else 100.0 - (100.0 / (1.0 + g_old / l_old))
-            if curr_hi > prev_hi * 1.015 and float(rsi) < rsi_old - 6.0 and float(rsi) >= 55.0:
-                votes -= 0.18
-                risks.append("Bearish RSI divergence (higher price high on fading momentum)")
-            elif curr_lo < prev_lo * 0.985 and float(rsi) > rsi_old + 6.0 and float(rsi) <= 45.0:
-                votes += 0.18
-                signals.append("Bullish RSI divergence (higher momentum low)")
-
-        # ADX-14 Trend Strength & +DI/-DI filter (Wilder)
-        adx = ind.get("ADX14")
-        adx_pos = ind.get("ADX_POSITIVE")
-        adx_neg = ind.get("ADX_NEGATIVE")
-        adx_mult = 1.0
-        if isinstance(adx, (int, float)):
-            adx_v = float(adx)
-            if adx_v >= 25.0:
-                adx_mult = 1.12
-                if isinstance(adx_pos, (int, float)) and isinstance(adx_neg, (int, float)):
-                    votes += 0.12 if float(adx_pos) > float(adx_neg) else -0.12
-                signals.append(f"Strong trend ADX {adx_v:.1f}")
-            elif adx_v < 18.0:
-                adx_mult = 0.80
-                risks.append(f"Choppy range regime (ADX {adx_v:.1f} < 18)")
-
-        deriv = ctx.derivatives or {}
-        if deriv.get("status") == "AVAILABLE" and deriv.get("bias"):
-            bias = str(deriv["bias"]).upper()
-            signals.append(f"Derivatives bias: {bias}")
-            if "BULL" in bias:
-                votes += 0.2
-            elif "BEAR" in bias:
-                votes -= 0.2
-        elif isinstance(deriv.get("pcr"), (int, float)):
-            pcr_val = float(deriv["pcr"])
-            signals.append(f"Options PCR: {pcr_val:.2f}")
-            if pcr_val < 0.65:
-                votes += 0.12
-            elif pcr_val > 1.35:
-                votes -= 0.12
-            if isinstance(deriv.get("atm_iv_pct"), (int, float)):
-                signals.append(f"ATM IV: {float(deriv['atm_iv_pct']):.1f}%")
-            if isinstance(deriv.get("call_wall"), (int, float)):
-                signals.append(f"Call OI Wall: {float(deriv['call_wall']):,.2f}")
-            if isinstance(deriv.get("put_wall"), (int, float)):
-                signals.append(f"Put OI Wall: {float(deriv['put_wall']):,.2f}")
-
-        scaled_votes = votes * adx_mult
-        direction = _direction_from_score(scaled_votes, threshold=0.2)
-        sup_vals = [
-            f"{float(x):,.2f}"
-            for x in (m.get("support") or [])
-            if isinstance(x, (int, float))
-        ]
-        res_vals = [
-            f"{float(x):,.2f}"
-            for x in (m.get("resistance") or [])
-            if isinstance(x, (int, float))
-        ]
-        sup_text = ", ".join(sup_vals[:2]) if sup_vals else "N/A"
-        res_text = ", ".join(res_vals[:2]) if res_vals else "N/A"
-        adx_note = (
-            f" ADX(14) at {float(adx):.1f} signals {'strong trend conviction' if float(adx) >= 25 else 'choppy/sideways conditions' if float(adx) < 18 else 'moderate trend'}."
-            if isinstance(adx, (int, float))
-            else ""
-        )
+        direction = _direction_from_score(votes, threshold=0.2)
         return AgentReport(
             agent=self.name,
             role=self.role,
-            summary=(
-                f"Price trend is {direction.lower()}, with key floor (support) near {sup_text} "
-                f"and ceiling (resistance) near {res_text}.{adx_note}"
-            ),
+            summary=f"Price trend is {direction.lower()} based on limited price history.",
             direction=direction,
-            confidence=round(min(0.88, max(0.40, 0.45 + abs(scaled_votes) * 0.35)), 3),
-            signals=signals[:8],
+            confidence=round(min(0.70, max(0.40, 0.45 + abs(votes) * 0.3)), 3),
+            signals=signals[:6],
             risks=risks[:3],
             supporting_data={
-                "rsi": rsi,
-                "adx14": adx,
-                "supertrend": st_val,
-                "supertrend_dir": st_dir,
-                "macd": m.get("macd"),
+                "rsi": m.get("rsi"),
                 "ma20": m.get("ma20"),
                 "ma50": m.get("ma50"),
                 "ma200": m.get("ma200"),

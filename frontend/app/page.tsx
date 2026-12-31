@@ -33,8 +33,16 @@ import {
   type QuoteResponse,
 } from "@/lib/api";
 import { useWatchlist } from "@/lib/useWatchlist";
-import { getUIMode, setUIMode, type UIMode } from "@/lib/uiMode";
-import { getTheme, setTheme } from "@/lib/theme";
+import {
+  getUIMode,
+  hasSeenTutorial,
+  isDevModeUnlocked,
+  markTutorialSeen,
+  setDevModeUnlocked,
+  setUIMode,
+  type UIMode,
+} from "@/lib/uiMode";
+import { getTheme, initSystemThemeListener, setTheme } from "@/lib/theme";
 import AuthScreen from "@/components/AuthScreen";
 import Sidebar, { type WorkspaceTab } from "@/components/Sidebar";
 import CommandHeader from "@/components/CommandHeader";
@@ -43,6 +51,8 @@ import { useToast } from "@/components/ToastProvider";
 import TradePlanCard from "@/components/TradePlanCard";
 import PanelErrorBoundary from "@/components/PanelErrorBoundary";
 import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
+import SettingsTab from "@/components/SettingsTab";
+import NewcomerTutorialModal from "@/components/NewcomerTutorialModal";
 import {
   downloadMarkdownTearsheet,
   printInstitutionalTearsheet,
@@ -104,12 +114,22 @@ export default function HomePage() {
   const [selectedSymbol, setSelectedSymbol] = useState<string>(DEFAULT_SYMBOL);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("decision");
   const [uiMode, setUiModeState] = useState<UIMode>("consumer");
+  const [devUnlocked, setDevUnlockedState] = useState<boolean>(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
   const [cmdOpen, setCmdOpen] = useState<boolean>(false);
   const { pushToast } = useToast();
 
   useEffect(() => {
+    setDevUnlockedState(isDevModeUnlocked());
     setUiModeState(getUIMode());
+    return initSystemThemeListener();
   }, []);
+
+  useEffect(() => {
+    if (authenticated && !hasSeenTutorial()) {
+      setTutorialOpen(true);
+    }
+  }, [authenticated]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -512,7 +532,15 @@ export default function HomePage() {
             Initializing TradeAI…
           </p>
         </div>
-      </main>
+        <NewcomerTutorialModal
+        open={tutorialOpen}
+        onClose={() => {
+          markTutorialSeen();
+          setTutorialOpen(false);
+        }}
+        onNavigateTab={(tab) => setActiveTab(tab)}
+      />
+    </main>
     );
   }
 
@@ -575,6 +603,7 @@ export default function HomePage() {
           onLogout={handleLogout}
           uiMode={uiMode}
           onUiModeChange={handleUiModeChange}
+          devUnlocked={devUnlocked}
           onOpenCommandPalette={() => setCmdOpen(true)}
         />
 
@@ -775,6 +804,25 @@ export default function HomePage() {
                 <ModelLabTab />
               </PanelErrorBoundary>
             )}
+
+            {activeTab === "settings" && (
+              <PanelErrorBoundary label="Settings">
+                <SettingsTab
+                  profile={profile}
+                  onProfileUpdated={setProfile}
+                  uiMode={uiMode}
+                  onUiModeChange={handleUiModeChange}
+                  devUnlocked={devUnlocked}
+                  onDevUnlockedChange={(unlocked) => {
+                    setDevModeUnlocked(unlocked);
+                    setDevUnlockedState(unlocked);
+                  }}
+                  onReplayTutorial={() => setTutorialOpen(true)}
+                  onLogout={handleLogout}
+                  pushToast={pushToast}
+                />
+              </PanelErrorBoundary>
+            )}
             </div>
 
             <footer
@@ -812,6 +860,14 @@ export default function HomePage() {
               }
             : undefined
         }
+      />
+      <NewcomerTutorialModal
+        open={tutorialOpen}
+        onClose={() => {
+          markTutorialSeen();
+          setTutorialOpen(false);
+        }}
+        onNavigateTab={(tab) => setActiveTab(tab)}
       />
     </main>
   );

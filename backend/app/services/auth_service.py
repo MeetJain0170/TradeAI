@@ -186,3 +186,51 @@ class AuthService:
         if user is None:
             raise AuthenticationError("User not found.")
         return UserResponse.model_validate(user)
+
+    async def update_profile(
+        self, user_id: UUID, full_name: str | None
+    ) -> UserResponse:
+        """Update authenticated user's display name / username."""
+        user = await self.user_repo.get_by_id(user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("User account not found or inactive.")
+        cleaned = (full_name or "").strip()
+        if cleaned and len(cleaned) > 120:
+            raise ValidationError(
+                "Display name must be 120 characters or fewer.",
+                details={"field": "full_name"},
+            )
+        user.full_name = cleaned or None
+        updated = await self.user_repo.update(user)
+        return UserResponse.model_validate(updated)
+
+    async def change_password(
+        self,
+        user_id: UUID,
+        current_password: str,
+        new_password: str,
+        new_password_confirm: str,
+    ) -> None:
+        """Verify current password, enforce strength policy, and update hash."""
+        user = await self.user_repo.get_by_id(user_id)
+        if user is None or not user.is_active:
+            raise AuthenticationError("User account not found or inactive.")
+
+        if not PasswordService.verify_password(current_password, user.hashed_password):
+            raise AuthenticationError("Current password is incorrect.")
+
+        if new_password != new_password_confirm:
+            raise ValidationError(
+                "New password confirmation does not match.",
+                details={"field": "new_password_confirm"},
+            )
+
+        if current_password == new_password:
+            raise ValidationError(
+                "New password must be different from your current password.",
+                details={"field": "new_password"},
+            )
+
+        PasswordService.validate_password_strength(new_password)
+        user.hashed_password = PasswordService.hash_password(new_password)
+        await self.user_repo.update(user)

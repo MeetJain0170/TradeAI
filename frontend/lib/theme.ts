@@ -1,27 +1,71 @@
 export type ThemeMode = "dark" | "light";
+export type ThemePreference = "system" | "dark" | "light";
 
 export const THEME_STORAGE_KEY = "tradeai-theme";
+
+export function resolveSystemTheme(): ThemeMode {
+  if (typeof window === "undefined") return "dark";
+  try {
+    return window.matchMedia("(prefers-color-scheme: light)").matches
+      ? "light"
+      : "dark";
+  } catch {
+    return "dark";
+  }
+}
+
+export function getThemePreference(): ThemePreference {
+  if (typeof window === "undefined") return "dark";
+  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (saved === "system" || saved === "light" || saved === "dark") return saved;
+  return "dark";
+}
 
 export function getTheme(): ThemeMode {
   if (typeof window === "undefined") return "dark";
   const attr = document.documentElement.getAttribute("data-theme");
   if (attr === "light" || attr === "dark") return attr;
-  const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return saved === "light" ? "light" : "dark";
+  const pref = getThemePreference();
+  return pref === "system" ? resolveSystemTheme() : pref;
+}
+
+function applyResolvedTheme(resolved: ThemeMode): void {
+  if (typeof window === "undefined") return;
+  const root = document.documentElement;
+  root.setAttribute("data-theme", resolved);
+  root.classList.remove("dark", "light");
+  root.classList.add(resolved);
+}
+
+export function setThemePreference(pref: ThemePreference): ThemeMode {
+  if (typeof window === "undefined") return "dark";
+  window.localStorage.setItem(THEME_STORAGE_KEY, pref);
+  const resolved = pref === "system" ? resolveSystemTheme() : pref;
+  applyResolvedTheme(resolved);
+  return resolved;
 }
 
 export function setTheme(mode: ThemeMode): void {
-  if (typeof window === "undefined") return;
-  const root = document.documentElement;
-  root.setAttribute("data-theme", mode);
-  root.classList.remove("dark", "light");
-  root.classList.add(mode);
-  window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+  setThemePreference(mode);
+}
+
+export function initSystemThemeListener(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const pref = getThemePreference();
+  applyResolvedTheme(pref === "system" ? resolveSystemTheme() : pref);
+  const mq = window.matchMedia("(prefers-color-scheme: light)");
+  const onChange = () => {
+    if (getThemePreference() === "system") {
+      applyResolvedTheme(mq.matches ? "light" : "dark");
+    }
+  };
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
 }
 
 export function toggleTheme(): ThemeMode {
   const next: ThemeMode = getTheme() === "dark" ? "light" : "dark";
-  setTheme(next);
+  setThemePreference(next);
   return next;
 }
 

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import hmac
+
+from config.settings import get_settings
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+
+from app.core.exceptions import AuthenticationError
 
 from app.api.dependencies import (
     AuthServiceDep,
@@ -110,6 +115,81 @@ async def get_profile(
     """Fetch user profile details for the
     currently authenticated Bearer token user."""
     return success_response(UserResponse.model_validate(current_user))
+
+
+class UpdateProfileRequest(BaseModel):
+    full_name: str | None = Field(default=None, max_length=120)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+    new_password_confirm: str = Field(min_length=8, max_length=128)
+
+
+@router.patch(
+    "/profile",
+    response_model=SuccessResponse[UserResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Update authenticated user's display name / username",
+    dependencies=[Depends(standard_rate_limiter)],
+)
+async def update_profile(
+    request: UpdateProfileRequest,
+    current_user: CurrentActiveUserDep,
+    auth_service: AuthServiceDep,
+) -> SuccessResponse[UserResponse]:
+    updated = await auth_service.update_profile(current_user.id, request.full_name)
+    return success_response(updated)
+
+
+@router.post(
+    "/change-password",
+    response_model=SuccessResponse[dict[str, str]],
+    status_code=status.HTTP_200_OK,
+    summary="Change password for authenticated user",
+    dependencies=[Depends(login_rate_limiter)],
+)
+async def change_password(
+    request: ChangePasswordRequest,
+    current_user: CurrentActiveUserDep,
+    auth_service: AuthServiceDep,
+) -> SuccessResponse[dict[str, str]]:
+    await auth_service.change_password(
+        user_id=current_user.id,
+        current_password=request.current_password,
+        new_password=request.new_password,
+        new_password_confirm=request.new_password_confirm,
+    )
+    return success_response({"message": "Password updated successfully."})
+
+
+class DeveloperAccessRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
+
+
+@router.post(
+    "/verify-developer-access",
+    response_model=SuccessResponse[dict[str, bool]],
+    status_code=status.HTTP_200_OK,
+    summary="Verify admin credentials to unlock Developer Mode",
+    dependencies=[Depends(login_rate_limiter)],
+)
+async def verify_developer_access(
+    request: DeveloperAccessRequest,
+    current_user: CurrentActiveUserDep,
+) -> SuccessResponse[dict[str, bool]]:
+    settings = get_settings()
+    expected_user = settings.DEVELOPER_MODE_USERNAME.strip()
+    expected_pw = settings.DEVELOPER_MODE_PASSWORD.get_secret_value()
+    if not expected_user or not expected_pw:
+        raise AuthenticationError("Developer Mode access is not configured on this server.")
+    user_ok = hmac.compare_digest(request.username.strip(), expected_user)
+    pw_ok = hmac.compare_digest(request.password, expected_pw)
+    if not (user_ok and pw_ok):
+        raise AuthenticationError("Invalid developer username or password.")
+    return success_response({"authorized": True})
 
 
 class WatchlistGroupPayload(BaseModel):
