@@ -8,6 +8,26 @@ import type {
 } from "@/lib/api";
 import type { UIMode } from "@/lib/uiMode";
 import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
+import PipelineFlowCanvas from "@/components/PipelineFlowCanvas";
+
+function formatHorizonLabel(h: string): string {
+  const low = (h || "").toLowerCase();
+  if (low === "short" || low === "swing") return "1-4W Swing";
+  if (low === "medium" || low === "positional") return "1-6M Positional";
+  if (low === "long" || low === "long_term") return "6-12M Long-Term";
+  return h || "Positional";
+}
+
+function formatRunDate(iso?: string | null): string {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-IN", { month: "short", day: "numeric" });
+  } catch {
+    return "";
+  }
+}
 
 const CONSUMER_AGENT_TITLES: Record<string, string> = {
   technical: "Technical Trend & Momentum",
@@ -310,22 +330,39 @@ export default function AgentsTab({
 
         {recentRuns.length > 0 && (
           <div
-            className="mt-6 flex flex-wrap justify-center gap-4 border-t pt-4 text-xs"
+            className="mt-6 space-y-2.5 border-t pt-4 text-xs"
             style={{ borderColor: "var(--glass-border)", color: "var(--text-secondary)" }}
           >
-            {recentRuns.map((run, idx) => (
-              <span
-                key={run.run_id}
-                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px]"
-                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--glass-tile)" }}
-              >
-                <span style={{ color: "var(--text-muted)" }}>#{idx + 1} · {run.horizon}</span>
-                <strong style={{ color: "var(--text-primary)" }}>
-                  {run.decision_after_risk}
-                </strong>
-                <span>{Math.round(run.decision_confidence * 100)}%</span>
-              </span>
-            ))}
+            <div className="tr-micro-label text-center" style={{ color: "var(--text-muted)" }}>
+              Recent Saved Analyses for {symbol}
+            </div>
+            <div className="flex flex-wrap justify-center gap-2.5">
+              {recentRuns.map((run, idx) => {
+                const rst = dirStyle(run.decision_after_risk);
+                const dt = formatRunDate(run.created_at);
+                return (
+                  <span
+                    key={run.run_id}
+                    className="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-[11px]"
+                    style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--glass-tile)" }}
+                    title={`Saved analysis #${idx + 1} (${formatHorizonLabel(run.horizon)})`}
+                  >
+                    <span style={{ color: "var(--text-muted)" }}>
+                      {dt ? `${dt} · ` : `#${idx + 1} · `}{formatHorizonLabel(run.horizon)}
+                    </span>
+                    <strong
+                      className="rounded px-1.5 py-0.5 text-[10px]"
+                      style={{ backgroundColor: rst.bg, color: rst.fg }}
+                    >
+                      {run.decision_after_risk}
+                    </strong>
+                    <span style={{ color: "var(--text-primary)" }}>
+                      {Math.round(run.decision_confidence * 100)}% conf
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
           </div>
         )}
       </section>
@@ -421,6 +458,170 @@ export default function AgentsTab({
           </button>
         </div>
       </div>
+
+      {/* Live "Flowy Currents" Parallel DAG Pipeline Flowchart (Visible to Both Consumer & Dev) */}
+      <PipelineFlowCanvas
+        result={result}
+        analyzing={analyzing}
+        progressPct={progressPct}
+        selectedAgent={expandedAgent}
+        onSelectAgent={(ag) => setExpandedAgent((prev) => (prev === ag ? null : ag))}
+      />
+
+      {/* Always-On 3-Column Bull vs. Bear Courtroom & Fact-Cancellation Ledger */}
+      {debate && (
+        <div
+          className="tr-glass-tile p-4 sm:p-5 space-y-4"
+          style={{ borderColor: "var(--accent-ring)" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                Bull vs. Bear Adversarial Courtroom ({debate.rounds_completed} Round{debate.rounds_completed > 1 ? "s" : ""})
+              </span>
+              <span
+                className="rounded px-2.5 py-0.5 font-mono text-[11px] font-bold"
+                style={{
+                  backgroundColor:
+                    debate.verdict === "BULL_PREVAILS"
+                      ? "var(--positive-soft)"
+                      : debate.verdict === "BEAR_PREVAILS"
+                        ? "var(--negative-soft)"
+                        : "var(--caution-soft)",
+                  color:
+                    debate.verdict === "BULL_PREVAILS"
+                      ? "var(--positive-ink)"
+                      : debate.verdict === "BEAR_PREVAILS"
+                        ? "var(--negative-ink)"
+                        : "var(--caution-ink)",
+                }}
+              >
+                {debate.verdict.replace(/_/g, " ")} · Size {debate.size_multiplier}x
+              </span>
+              {(debate.credibility_toll ?? 0) > 0 && (
+                <span
+                  className="rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                  style={{ backgroundColor: "var(--negative-soft)", color: "var(--negative-ink)" }}
+                >
+                  Credibility Toll -{Math.round((debate.credibility_toll ?? 0) * 100)} pts
+                </span>
+              )}
+            </div>
+            <span className="font-mono text-[11px] tr-tabular" style={{ color: "var(--text-muted)" }}>
+              Bull {debate.bull_strength_score.toFixed(2)} vs Bear {debate.bear_strength_score.toFixed(2)} · Net {(debate.net_judge_score ?? (debate.bull_strength_score - debate.bear_strength_score)).toFixed(2)}
+            </span>
+          </div>
+
+          <div className="grid gap-3.5 lg:grid-cols-3">
+            {/* LEFT: Bull Advocate */}
+            <div className="rounded-xl border p-3.5 space-y-2.5" style={{ borderColor: "rgba(34, 197, 94, 0.3)", backgroundColor: "var(--bg-elevated)" }}>
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] font-bold" style={{ color: "var(--positive-ink)" }}>
+                  BULL ADVOCATE ({debate.bull_claims.length})
+                </span>
+                <span className="font-mono text-[11px] font-semibold" style={{ color: "var(--positive-ink)" }}>
+                  {Math.round(debate.bull_strength_score * 100)}/100
+                </span>
+              </div>
+              {debate.bull_thesis && (
+                <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                  {debate.bull_thesis}
+                </p>
+              )}
+              <div className="space-y-1.5 border-t pt-2" style={{ borderColor: "var(--glass-border)" }}>
+                {debate.bull_claims.map((c) => (
+                  <div key={c.claim_id} className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    <strong className="font-mono" style={{ color: "var(--positive-ink)" }}>[{c.claim_id}·R{c.round_num}]</strong>{" "}
+                    {c.thesis}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* CENTER: Fact-Cancellation Ledger & Presiding Judge */}
+            <div className="rounded-xl border p-3.5 space-y-3" style={{ borderColor: "var(--accent-ring)", backgroundColor: "var(--bg-elevated)" }}>
+              <div>
+                <div className="font-mono text-[11px] font-bold" style={{ color: "var(--accent-primary)" }}>
+                  PRESIDING JUDGE RULING
+                </div>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                  {debate.judge_rationale}
+                </p>
+                {/* Bull vs. Bear Balance Bar */}
+                <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-canvas)" }}>
+                  <div
+                    style={{
+                      width: `${Math.round((debate.bull_strength_score / Math.max(0.01, debate.bull_strength_score + debate.bear_strength_score)) * 100)}%`,
+                      backgroundColor: "var(--bullish)",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: `${Math.round((debate.bear_strength_score / Math.max(0.01, debate.bull_strength_score + debate.bear_strength_score)) * 100)}%`,
+                      backgroundColor: "var(--bearish)",
+                    }}
+                  />
+                </div>
+              </div>
+
+              {(debate.cancelled_facts?.length ?? 0) > 0 && (
+                <div
+                  className="rounded-lg border p-2.5 space-y-2"
+                  style={{ borderColor: "var(--bearish)", backgroundColor: "var(--negative-soft)" }}
+                >
+                  <div className="font-mono text-[10px] font-bold uppercase" style={{ color: "var(--negative-ink)" }}>
+                    Cancelled / Contradictory Facts ({debate.cancelled_facts?.length})
+                  </div>
+                  {debate.cancelled_facts?.map((cf, i) => (
+                    <div key={`${cf.cancelled_fact_id}-${i}`} className="text-[11px] leading-snug space-y-0.5" style={{ color: "var(--text-primary)" }}>
+                      <div className="line-through opacity-75">{cf.cancelled_claim}</div>
+                      <div style={{ color: "var(--negative-ink)" }}>↳ Reversed: {cf.superseding_claim}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(debate.undercut_defeaters?.length ?? 0) > 0 && (
+                <div className="space-y-1 border-t pt-2" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="font-mono text-[10px] font-bold uppercase" style={{ color: "var(--caution-ink)" }}>
+                    Undercutting Defeaters ({debate.undercut_defeaters?.length})
+                  </div>
+                  {debate.undercut_defeaters?.map((u, i) => (
+                    <div key={i} className="text-[11px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                      • {u.reason} (-{u.haircut_pct}%)
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* RIGHT: Bear Red-Team */}
+            <div className="rounded-xl border p-3.5 space-y-2.5" style={{ borderColor: "rgba(239, 68, 68, 0.3)", backgroundColor: "var(--bg-elevated)" }}>
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] font-bold" style={{ color: "var(--negative-ink)" }}>
+                  BEAR RED-TEAM ({debate.bear_claims.length})
+                </span>
+                <span className="font-mono text-[11px] font-semibold" style={{ color: "var(--negative-ink)" }}>
+                  {Math.round(debate.bear_strength_score * 100)}/100
+                </span>
+              </div>
+              {debate.bear_thesis && (
+                <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
+                  {debate.bear_thesis}
+                </p>
+              )}
+              <div className="space-y-1.5 border-t pt-2" style={{ borderColor: "var(--glass-border)" }}>
+                {debate.bear_claims.map((c) => (
+                  <div key={c.claim_id} className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    <strong className="font-mono" style={{ color: "var(--negative-ink)" }}>[{c.claim_id}·R{c.round_num}]</strong>{" "}
+                    {c.thesis}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Proprietary Quant-ML Model Telemetry & Supervisor Health Banner (Developer Mode) */}
       {uiMode === "dev" && (
@@ -521,90 +722,6 @@ export default function AgentsTab({
               );
             })}
           </div>
-
-          {/* Adversarial Bull vs. Bear Multi-Round Debate Panel */}
-          {debate?.triggered && (
-            <div
-              className="rounded-xl border p-3.5 space-y-3"
-              style={{ borderColor: "var(--accent-ring)", backgroundColor: "var(--glass-bg)" }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                    Adversarial Bull vs. Bear Debate ({debate.rounds_completed} Round{debate.rounds_completed > 1 ? "s" : ""})
-                  </span>
-                  <span
-                    className="rounded px-2 py-0.5 font-mono text-[10.5px] font-bold"
-                    style={{
-                      backgroundColor:
-                        debate.verdict === "BULL_PREVAILS"
-                          ? "var(--positive-soft)"
-                          : debate.verdict === "BEAR_PREVAILS"
-                            ? "var(--negative-soft)"
-                            : "var(--caution-soft)",
-                      color:
-                        debate.verdict === "BULL_PREVAILS"
-                          ? "var(--positive-ink)"
-                          : debate.verdict === "BEAR_PREVAILS"
-                            ? "var(--negative-ink)"
-                            : "var(--caution-ink)",
-                    }}
-                  >
-                    {debate.verdict.replace(/_/g, " ")} · Size {debate.size_multiplier}x
-                  </span>
-                </div>
-                <span className="font-mono text-[10.5px]" style={{ color: "var(--text-muted)" }}>
-                  Bull {debate.bull_strength_score.toFixed(2)} vs Bear {debate.bear_strength_score.toFixed(2)} · {debate.latency_ms}ms
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-                {debate.judge_rationale}
-              </p>
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="rounded-lg border p-2.5 space-y-1.5" style={{ borderColor: "var(--glass-border)" }}>
-                  <div className="font-mono text-[10.5px] font-bold" style={{ color: "var(--positive-ink)" }}>
-                    BULL ADVOCATE ({debate.bull_claims.length} Grounded Claims)
-                  </div>
-                  {debate.bull_claims.map((c) => (
-                    <div key={c.claim_id} className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
-                      <strong className="font-mono" style={{ color: "var(--text-primary)" }}>[{c.claim_id}·R{c.round_num}]</strong> {c.thesis}
-                    </div>
-                  ))}
-                </div>
-                <div className="rounded-lg border p-2.5 space-y-1.5" style={{ borderColor: "var(--glass-border)" }}>
-                  <div className="font-mono text-[10.5px] font-bold" style={{ color: "var(--negative-ink)" }}>
-                    BEAR RED-TEAM ({debate.bear_claims.length} Grounded Attacks)
-                  </div>
-                  {debate.bear_claims.map((c) => (
-                    <div key={c.claim_id} className="text-[11.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
-                      <strong className="font-mono" style={{ color: "var(--text-primary)" }}>[{c.claim_id}·R{c.round_num}]</strong> {c.thesis}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Legacy Disagreement Telemetry fallback (only for cached runs without structured debate_result) */}
-          {!debate && (() => {
-            const bulls = specialistCards.filter((r) => r.direction === "BULLISH");
-            const bears = specialistCards.filter((r) => r.direction === "BEARISH");
-            const split = Math.min(bulls.length, bears.length) / Math.max(specialistCards.length, 1);
-            if (split < 0.25 && Math.abs(result.decision.score) > 0.2) return null;
-            return (
-              <div
-                className="rounded-lg border px-3 py-2 text-xs"
-                style={{ borderColor: "var(--caution)", backgroundColor: "var(--caution-soft)" }}
-              >
-                <span className="font-semibold" style={{ color: "var(--caution-ink)" }}>
-                  Bull vs. Bear Debate Active ({bulls.length} Bullish vs {bears.length} Bearish · Split {Math.round(split * 100)}%):
-                </span>{" "}
-                <span style={{ color: "var(--text-secondary)" }}>
-                  Borderline conviction detected - inspect individual agent cards below for full evidence citations &amp; fallback reasons.
-                </span>
-              </div>
-            );
-          })()}
         </div>
       )}
 

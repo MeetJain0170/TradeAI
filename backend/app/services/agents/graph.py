@@ -148,15 +148,48 @@ class MultiAgentGraphRunner:
         self._coordinator = CoordinatorAgent()
 
     def _build_graph(
-        self, *, preloaded_context: AgentExecutionContext | None = None
+        self,
+        *,
+        preloaded_context: AgentExecutionContext | None = None,
+        on_event: Any | None = None,
     ) -> Any:
+        def _emit(
+            node_id: str,
+            status: str,
+            *,
+            stage: str = "",
+            elapsed_ms: float | None = None,
+            direction: str | None = None,
+            confidence: float | None = None,
+            detail: str = "",
+        ) -> None:
+            if on_event is None:
+                return
+            with contextlib.suppress(Exception):
+                on_event(
+                    {
+                        "type": "node_update",
+                        "node_id": node_id,
+                        "stage": stage,
+                        "status": status,
+                        "elapsed_ms": round(float(elapsed_ms), 1) if elapsed_ms is not None else None,
+                        "direction": direction,
+                        "confidence": round(float(confidence), 3) if confidence is not None else None,
+                        "detail": detail,
+                        "ts_ms": round(time.time() * 1000.0, 1),
+                    }
+                )
+
         builder: StateGraph[MultiAgentGraphState] = StateGraph(MultiAgentGraphState)
 
         async def fetch_context_node(state: MultiAgentGraphState) -> dict[str, Any]:
             t0 = time.perf_counter()
             timings = dict(state.get("timings_ms") or {})
+            _emit("context_hub", "running", stage="context", detail="Fetching market data, fundamentals & 10Y news/filings")
             if preloaded_context is not None:
-                timings["fetch_context"] = round((time.perf_counter() - t0) * 1000, 2)
+                dt = round((time.perf_counter() - t0) * 1000, 2)
+                timings["fetch_context"] = dt
+                _emit("context_hub", "done", stage="context", elapsed_ms=dt, detail="Loaded preloaded context")
                 return {
                     "context": preloaded_context,
                     "timings_ms": timings,
@@ -174,7 +207,15 @@ class MultiAgentGraphRunner:
                 existing_position_pct=req.existing_position_pct,
                 portfolio_equity=req.portfolio_equity,
             )
-            timings["fetch_context"] = round((time.perf_counter() - t0) * 1000, 2)
+            dt = round((time.perf_counter() - t0) * 1000, 2)
+            timings["fetch_context"] = dt
+            _emit(
+                "context_hub",
+                "done",
+                stage="context",
+                elapsed_ms=dt,
+                detail=f"{len(ctx.evidence)} evidence item(s) · {len(ctx.market_snapshot.get('_closes') or [])} OHLCV bars",
+            )
             return {
                 "context": ctx,
                 "identity": identity,
@@ -202,10 +243,32 @@ class MultiAgentGraphRunner:
                 ]
             else:
                 active_specialists = list(self._specialists)
-            reports = list(
-                await asyncio.gather(
-                    *(agent.execute(ctx) for agent in active_specialists)
+
+            async def _run_one(agent: Any) -> AgentReport:
+                a_t0 = time.perf_counter()
+                _emit(agent.name, "running", stage="specialists", detail=agent.role)
+                rep = await agent.execute(ctx)
+                a_dt = (time.perf_counter() - a_t0) * 1000.0
+                st = (
+                    "error"
+                    if rep.direction == "UNAVAILABLE" and rep.error
+                    else "fallback"
+                    if rep.mode == "FALLBACK"
+                    else "done"
                 )
+                _emit(
+                    agent.name,
+                    st,
+                    stage="specialists",
+                    elapsed_ms=rep.latency_ms or a_dt,
+                    direction=rep.direction,
+                    confidence=rep.confidence,
+                    detail=rep.mode,
+                )
+                return rep
+
+            reports = list(
+                await asyncio.gather(*(_run_one(agent) for agent in active_specialists))
             )
             timings["run_specialists"] = round((time.perf_counter() - t0) * 1000, 2)
             return {
@@ -1131,8 +1194,12 @@ class MultiAgentGraphRunner:
         decision: DecisionEngineOutput,
         risk_validation: RiskEngineOutput,
         gate: EvidenceGateResult | None,
+        debate_result: dict[str, Any] | None = None,
+        system_health: dict[str, Any] | None = None,
     ) -> ConvictionSummary:
-        """Compute transparent 5-pillar conviction score (0-100) and grade."""
+        """Compute unified, regime-weighted X/100 Conviction Score across all 9 specialists,
+        the Bull vs. Bear Judge, Temporal Fact-Cancellation Toll, R:R, and Supervisor Health.
+        """
         by_name = {r.agent: r for r in specialist_reports}
         target_dir = (
             "BULLISH"
@@ -1157,12 +1224,14 @@ class MultiAgentGraphRunner:
                 if rep.direction == "BEARISH"
                 else "NEUTRAL"
             )
+            wt_pct = int(round(float((decision.applied_weights or {}).get(agent_key, 0.0)) * 100))
             aligned = st == target_dir and target_dir != "NEUTRAL"
+            wt_note = f" · {wt_pct}% wt" if wt_pct > 0 else ""
             return ConvictionPillar(
                 pillar=label,
                 status=st,
                 aligned=aligned,
-                detail=f"{st} ({int(round(rep.confidence * 100))}%)",
+                detail=f"{st} ({int(round(rep.confidence * 100))}%{wt_note})",
             )
 
         ev_count = gate.company_evidence_count if gate is not None else 0
@@ -1184,34 +1253,95 @@ class MultiAgentGraphRunner:
             detail=f"{rr:.2f}x R:R" if rr is not None else "No trade setup",
         )
 
+        db_verdict = str((debate_result or {}).get("verdict") or "SKIPPED")
+        db_net = float((debate_result or {}).get("net_judge_score") or 0.0)
+        cred_toll = float((debate_result or {}).get("credibility_toll") or 0.0)
+        cancelled_n = int(len((debate_result or {}).get("cancelled_facts") or []))
+        judge_pillar = ConvictionPillar(
+            pillar="Bull vs. Bear Judge",
+            status=(
+                "BULLISH"
+                if db_verdict == "BULL_PREVAILS"
+                else "BEARISH"
+                if db_verdict == "BEAR_PREVAILS"
+                else "NEUTRAL"
+            ),
+            aligned=(
+                (db_verdict == "BULL_PREVAILS" and target_dir == "BULLISH")
+                or (db_verdict == "BEAR_PREVAILS" and target_dir == "BEARISH")
+            ),
+            detail=(
+                f"{db_verdict.replace('_', ' ')} (net {db_net:+.2f}"
+                + (f", -{int(round(cred_toll * 100))}pt toll" if cred_toll > 0 else "")
+                + ")"
+            ),
+        )
+
+        # Unified 0-100 Score Allocation:
+        # 1) 9-Specialist Regime-Weighted Committee (up to 55 pts)
+        comm_pts = 55.0 * min(1.0, abs(float(decision.score)) * 1.15)
+        # 2) Bull vs. Bear Judge Alignment & Survival (up to 25 pts)
+        if db_verdict == "BULL_PREVAILS" and decision.score >= 0:
+            judge_pts = 20.0 + min(5.0, abs(db_net) * 10.0)
+        elif db_verdict == "BEAR_PREVAILS" and decision.score <= 0:
+            judge_pts = 20.0 + min(5.0, abs(db_net) * 10.0)
+        elif db_verdict == "DEADLOCK_REDUCE_SIZE":
+            judge_pts = 11.0
+        else:
+            judge_pts = 6.0
+        # 3) Risk/Reward & Evidence Quality (up to 12 pts)
+        rr_pts = 6.0 if (rr is not None and rr >= 2.0) else (4.0 if rr_ok else 1.5)
+        ev_pts = 6.0 if ev_count >= 5 else (4.5 if ev_ok else 2.0)
+        # 4) System Health Baseline (up to 8 pts) & Safety Dampener
+        sys_h = float((system_health or {}).get("system_health_score") or 90.0)
+        health_pts = 8.0 * max(0.25, min(1.0, sys_h / 100.0))
+        # 5) Asymmetric Credibility Toll Deduction for Cancelled Deals / Broken Commitments
+        toll_deduction = min(18.0, cred_toll * 36.0)
+
+        raw_total = comm_pts + judge_pts + rr_pts + ev_pts + health_pts - toll_deduction
+        if sys_h < 60.0:
+            raw_total *= 0.72
+        elif sys_h < 75.0:
+            raw_total *= 0.88
+        score = int(round(max(0.0, min(100.0, raw_total))))
+
         pillars = [
             _pillar_from_agent("Technicals", "TechnicalAnalysisAgent", "No technical data"),
+            _pillar_from_agent("Chartist", "ChartPatternAgent", "No patterns"),
             _pillar_from_agent("Fundamentals", "FundamentalAnalysisAgent", "No KPIs"),
-            _pillar_from_agent("Forecast 3/3", "ForecastAgent", "No forecast"),
+            _pillar_from_agent("News & Filings", "NewsAnalysisAgent", "No news"),
+            _pillar_from_agent("Forecast 4/4", "ForecastAgent", "No forecast"),
+            _pillar_from_agent("Macro & Sector", "MacroAnalysisAgent", "No macro data"),
+            _pillar_from_agent("Competitors", "CompetitorBenchmarkAgent", "No peer data"),
+            _pillar_from_agent("Backtester + DSR", "BacktestValidationAgent", "No backtest"),
+            _pillar_from_agent("Hedge Fund Quant", "QuantHedgeFundAgent", "No quant data"),
+            judge_pillar,
             ev_pillar,
             rr_pillar,
         ]
-        aligned_count = sum(1 for p in pillars if p.aligned)
-        score = min(100, max(0, int(round(aligned_count * 17 + abs(decision.score) * 15))))
-        if aligned_count == 5 and score >= 85:
+        # Keep top-5 core summary alignment count for compact ring while exposing all 12 factors
+        aligned_count = sum(1 for p in pillars[:9] if p.aligned)
+        if score >= 82 and db_verdict != "BEAR_PREVAILS":
             grade = "A+"
-        elif aligned_count >= 4:
+        elif score >= 70:
             grade = "A"
-        elif aligned_count == 3:
+        elif score >= 55:
             grade = "B"
-        elif aligned_count == 2:
+        elif score >= 40:
             grade = "C"
         else:
             grade = "NO-TRADE"
+
+        toll_phrase = f" ({cancelled_n} cancelled claim penalty applied)" if cancelled_n > 0 else ""
         headline = (
-            f"{aligned_count}/5 pillars aligned ({grade}) - "
-            f"{target_dir.title()} bias ({score}/100)"
+            f"{aligned_count}/9 specialists aligned · Judge: {db_verdict.replace('_', ' ')} "
+            f"({grade} · {score}/100){toll_phrase}"
         )
         return ConvictionSummary(
             score_0_100=score,
             grade=grade,
             aligned_count=aligned_count,
-            total_pillars=5,
+            total_pillars=9,
             headline=headline,
             pillars=pillars,
         )
@@ -1288,10 +1418,11 @@ class MultiAgentGraphRunner:
         *,
         preloaded_context: AgentExecutionContext | None = None,
         signal_result: SignalResult | None = None,
+        on_event: Any | None = None,
     ) -> MultiAgentAnalysisResponse:
         """Execute the compiled LangGraph workflow and return structured analysis."""
         run_start = time.perf_counter()
-        graph = self._build_graph(preloaded_context=preloaded_context)
+        graph = self._build_graph(preloaded_context=preloaded_context, on_event=on_event)
         initial_state: MultiAgentGraphState = {
             "request": request,
             "timings_ms": {},
@@ -1452,7 +1583,7 @@ class MultiAgentGraphRunner:
         except Exception:
             research_memory = None
 
-        # Phase 3 & 4: FinMem Retrieval + Adversarial Bull vs. Bear Debate + Meta-Evaluator Supervisor
+        # Phase 3 & 4: FinMem Retrieval + Always-On Bull/Bear Courtroom + Fact Cancellation + Supervisor
         debate_result: dict[str, Any] | None = None
         system_health: dict[str, Any] | None = None
         try:
@@ -1465,18 +1596,40 @@ class MultiAgentGraphRunner:
             prior_lessons = self._finmem_store.retrieve(ctx.symbol, limit=3)
 
             serialized_reports = [r.model_dump(mode="json") for r in specialist_reports]
+            evidence_dicts = [
+                e.model_dump(mode="json") if hasattr(e, "model_dump") else dict(e)
+                for e in (ctx.evidence or [])
+                if e is not None
+            ]
             allowed_cids = ctx.allowed_citation_ids()
             debate_result = run_adversarial_debate(
                 serialized_reports,
                 float(decision.score),
                 allowed_citation_ids=allowed_cids,
+                evidence_items=evidence_dicts,
                 finmem_lessons=prior_lessons,
                 max_rounds=2,
+                always_run=True,
             )
             system_health = evaluate_system_health(
                 serialized_reports,
                 allowed_citation_ids=allowed_cids,
                 debate_result=debate_result,
+            )
+            # Blend Judge net score + credibility toll directly into DecisionEngine score (25% judge weight)
+            net_judge = float(debate_result.get("net_judge_score") or 0.0)
+            cred_toll = float(debate_result.get("credibility_toll") or 0.0)
+            adj_score = max(-1.0, min(1.0, 0.75 * float(decision.score) + 0.25 * net_judge - cred_toll * 0.12))
+            if abs(adj_score - float(decision.score)) >= 0.01:
+                decision = decision.model_copy(update={"score": round(adj_score, 4)})
+            # Re-compute unified 12-factor X/100 conviction WITH Judge + Cancelled Fact Toll + Health
+            conviction = self._build_conviction(
+                specialist_reports=specialist_reports,
+                decision=decision,
+                risk_validation=risk_validation,
+                gate=gate,
+                debate_result=debate_result,
+                system_health=system_health,
             )
             # Apply Debate / Supervisor sizing haircut safely without overriding Risk Engine hard blocks
             comb_mult = min(

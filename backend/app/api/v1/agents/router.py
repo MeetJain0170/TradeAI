@@ -110,8 +110,9 @@ async def create_agent_job(
         "symbol": payload.symbol.strip().upper(),
         "status": "RUNNING",
         "stage": "fetching_market_and_evidence",
-        "progress_pct": 15,
+        "progress_pct": 12,
         "created_at": datetime.now(UTC).isoformat(),
+        "events": [],
         "result": None,
         "error": None,
     }
@@ -120,12 +121,35 @@ async def create_agent_job(
         oldest = next(iter(_AGENT_JOBS))
         _AGENT_JOBS.pop(oldest, None)
 
+    def _on_node_event(ev: dict[str, Any]) -> None:
+        job_ref = _AGENT_JOBS.get(job_id)
+        if job_ref is None:
+            return
+        evs = job_ref.setdefault("events", [])
+        evs.append(ev)
+        # Keep progress monotonic as real stages finish
+        nid = str(ev.get("node_id") or "")
+        st = str(ev.get("status") or "")
+        if nid == "context_hub" and st == "done":
+            job_ref["stage"] = "running_9_specialists_parallel"
+            job_ref["progress_pct"] = max(int(job_ref["progress_pct"]), 35)
+        elif ev.get("stage") == "specialists":
+            done_specs = len(
+                {
+                    e.get("node_id")
+                    for e in evs
+                    if e.get("stage") == "specialists" and e.get("status") in {"done", "fallback", "error"}
+                }
+            )
+            job_ref["progress_pct"] = max(int(job_ref["progress_pct"]), min(78, 35 + done_specs * 4))
+            job_ref["stage"] = f"specialists_{done_specs}_of_9"
+
     async def _run_job() -> None:
         try:
-            _AGENT_JOBS[job_id]["stage"] = "running_specialists_and_decision"
-            _AGENT_JOBS[job_id]["progress_pct"] = 45
             runner = MultiAgentGraphRunner(market_data=market_data)
-            res = await runner.run(payload)
+            res = await runner.run(payload, on_event=_on_node_event)
+            _AGENT_JOBS[job_id]["stage"] = "courtroom_and_judge"
+            _AGENT_JOBS[job_id]["progress_pct"] = 90
             serialized = res.model_dump(mode="json")
             _store_cached_analysis(payload, serialized)
             # Record live prediction into PostgreSQL Ground-Truth Ledger (non-blocking best-effort)
@@ -206,27 +230,32 @@ async def stream_agent_job(
 
     async def _event_gen():
         last_sent = ""
-        for _ in range(300):
+        last_ev_idx = 0
+        for _ in range(800):
             job = _AGENT_JOBS.get(job_id)
             if job is None:
                 yield f"data: {json.dumps({'status': 'FAILED', 'error': 'Job expired'})}\n\n"
                 return
+            evs = job.get("events") or []
+            new_events = evs[last_ev_idx:]
+            last_ev_idx = len(evs)
             snap = {
                 "job_id": job["job_id"],
                 "status": job["status"],
                 "stage": job["stage"],
                 "progress_pct": job["progress_pct"],
                 "error": job.get("error"),
+                "events": new_events,
             }
             if job["status"] == "COMPLETED":
                 snap["result"] = job["result"]
             payload = json.dumps(snap)
-            if payload != last_sent:
+            if new_events or payload != last_sent:
                 yield f"data: {payload}\n\n"
                 last_sent = payload
             if job["status"] in {"COMPLETED", "FAILED"}:
                 return
-            await asyncio.sleep(0.8)
+            await asyncio.sleep(0.18)
 
     return StreamingResponse(_event_gen(), media_type="text/event-stream")
 

@@ -1715,6 +1715,7 @@ export type MultiAgentAnalysisResponse = {
       evidence_refs: string[];
       target_claim_id?: string | null;
       invalidation_level?: string | null;
+      status?: string;
       grounding_verified: boolean;
     }[];
     bear_claims: {
@@ -1727,15 +1728,42 @@ export type MultiAgentAnalysisResponse = {
       evidence_refs: string[];
       target_claim_id?: string | null;
       invalidation_level?: string | null;
+      status?: string;
       grounding_verified: boolean;
     }[];
+    cancelled_facts?: {
+      cancelled_fact_id: string;
+      cancelled_date: string;
+      cancelled_claim: string;
+      superseding_fact_id: string;
+      superseding_date: string;
+      superseding_claim: string;
+      topic_category: string;
+      defeat_type: string;
+      shared_amount_tokens: string[];
+      credibility_toll: number;
+      explanation: string;
+    }[];
+    undercut_defeaters?: {
+      target_fact_id: string;
+      source_agent: string;
+      defeat_type: string;
+      reason: string;
+      haircut_pct: number;
+    }[];
+    credibility_toll?: number;
     rejected_ungrounded_count: number;
     bull_strength_score: number;
     bear_strength_score: number;
+    net_judge_score?: number;
     convergence_delta: number;
+    rubric?: Record<string, number>;
     verdict: string;
     size_multiplier: number;
     judge_rationale: string;
+    bull_thesis?: string | null;
+    bear_thesis?: string | null;
+    adjudication?: string | null;
     latency_ms: number;
   } | null;
   system_health?: {

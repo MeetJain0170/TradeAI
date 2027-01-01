@@ -950,3 +950,23 @@
 .ta-bull-logo:hover .ta-bull-smoke-r-delay2 {
   animation: ta-smoke-right 760ms ease-out 480ms infinite;
 }
+
+/* Flowy Currents DAG Pipeline Animation (LangGraph Studio / Dify style) */
+@keyframes trFlowCurrent {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.tr-flow-current {
+  animation: trFlowCurrent 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-flow-current {
+    animation: none;
+  }
+}

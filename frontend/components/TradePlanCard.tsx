@@ -1348,42 +1348,90 @@ export default function TradePlanCard({
                 })()
               }
             >
-              {selectedRep && (
-                <>
-                  <div className="tr-glass-tile p-4 space-y-2">
-                    <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
-                      Executive Analyst Conclusion
-                    </div>
-                    <p className="text-[14.5px] leading-relaxed" style={{ color: "var(--text-primary)" }}>
-                      {stripEmDashes(selectedRep.summary)}
-                    </p>
-                  </div>
+              {selectedRep && (() => {
+                const humanMetricLabel = (k: string): string => {
+                  const map: Record<string, string> = {
+                    deflated_sharpe_prob: "Overfitting Guard (DSR)",
+                    dalio_quadrant: "Dalio Macro Quadrant",
+                    rrg_quadrant: "Relative Rotation (RRG)",
+                    sector_cycle_fit: "Sector Cycle Fit",
+                    rs_ratio: "Relative Strength Ratio",
+                    rs_momentum: "RS Momentum",
+                    bullish_pods: "Bullish Quant Pods",
+                    carver_forecast: "Carver Forecast (-20..+20)",
+                    markov_consensus: "Regime Consensus",
+                    source_breadth: "Independent News Sources",
+                    canonical_count: "Novel Primary Stories",
+                    span_years: "History Span (Years)",
+                    quality_grade: "Fundamental Quality Grade",
+                    piotroski_score: "Piotroski F-Score",
+                  };
+                  return map[k] ?? k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+                };
+                const cleanSignals = (selectedRep.signals ?? []).map((s) => stripEmDashes(s)).filter(Boolean);
+                const cleanRisks = (selectedRep.risks ?? []).map((r) => stripEmDashes(r)).filter(Boolean);
+                const wPct = typeof appliedW[selectedRep.agent] === "number" ? Math.round(appliedW[selectedRep.agent] * 100) : null;
+                const evidencePara = cleanSignals.length > 0
+                  ? `Key evidence backing this ${selectedRep.direction.toLowerCase()} stance includes: ${cleanSignals.slice(0, 4).join(". ")}.`
+                  : "";
+                const riskPara = cleanRisks.length > 0
+                  ? `To stay objective, the main risks or conditions that would change this view are: ${cleanRisks.slice(0, 3).join(". ")}.`
+                  : `No severe red flags were raised by ${channelLabel(selectedRep.agent)} on the current dataset.`;
+                const scalarMetrics = Object.entries(selectedRep.supporting_data ?? {})
+                  .filter(([, val]) => typeof val === "string" || typeof val === "number" || typeof val === "boolean")
+                  .slice(0, 12);
 
-                  {selectedRep.supporting_data && Object.keys(selectedRep.supporting_data).length > 0 && (
-                    <div className="space-y-2">
-                      <div className="tr-micro-label">Key Quantitative Evidence</div>
-                      <div className="grid grid-cols-2 gap-2.5">
-                        {Object.entries(selectedRep.supporting_data)
-                          .filter(([, val]) => typeof val === "string" || typeof val === "number" || typeof val === "boolean")
-                          .slice(0, 12)
-                          .map(([k, val]) => (
+                return (
+                  <>
+                    <div className="tr-glass-tile p-5 space-y-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                          Analyst Brief · Plain-English Reading
+                        </div>
+                        {wPct != null && (
+                          <span className="rounded px-2 py-0.5 font-mono text-[10.5px]" style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-muted)" }}>
+                            {wPct}% Decision Weight
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[14.5px] leading-[1.7]" style={{ color: "var(--text-primary)" }}>
+                        {stripEmDashes(selectedRep.summary)}
+                      </p>
+                      {evidencePara && (
+                        <p className="text-[14px] leading-[1.7]" style={{ color: "var(--text-secondary)" }}>
+                          {evidencePara}
+                        </p>
+                      )}
+                      <p className="text-[14px] leading-[1.7]" style={{ color: "var(--text-secondary)" }}>
+                        {riskPara}
+                      </p>
+                    </div>
+
+                    {scalarMetrics.length > 0 && (
+                      <details open={uiMode === "dev"} className="rounded-xl border p-3.5" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-elevated)" }}>
+                        <summary className="cursor-pointer font-mono text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+                          Underlying Quantitative Metrics ({scalarMetrics.length})
+                        </summary>
+                        <div className="mt-3 grid grid-cols-2 gap-2.5">
+                          {scalarMetrics.map(([k, val]) => (
                             <div
                               key={k}
                               className="tr-glass-tile px-3 py-2.5"
                             >
-                              <div className="text-[10.5px] uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-                                {k.replace(/_/g, " ")}
+                              <div className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                                {humanMetricLabel(k)}
                               </div>
                               <div className="mt-0.5 truncate font-mono text-xs font-semibold tr-tabular" style={{ color: "var(--text-primary)" }}>
-                                {String(val)}
+                                {typeof val === "number" ? (Number.isInteger(val) ? val : val.toFixed(3)) : String(val)}
                               </div>
                             </div>
                           ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
+                        </div>
+                      </details>
+                    )}
+                  </>
+                );
+              })()}
             </ResearchDrawer>
           </section>
         );

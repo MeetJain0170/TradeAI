@@ -560,6 +560,18 @@ class NewsAnalysisAgent(BaseAgent):
                     "strategic_catalysts": strat_cats,
                     "next_earnings_date": next_earnings,
                     "days_until_earnings": days_to_earnings,
+                    "event_timeline": [
+                        {
+                            "headline": str(st.get("title") or "")[:180],
+                            "date": str(st.get("published_at") or st.get("date") or ""),
+                            "source": str(st.get("source") or "News"),
+                            "bucket": str(st.get("bucket") or ""),
+                            "polarity": str(st.get("polarity") or ""),
+                            "citation_id": str(st.get("citation_id") or ""),
+                        }
+                        for st in (qi.get("curated_stories") or [])[:30]
+                        if isinstance(st, dict) and st.get("title")
+                    ],
                 },
                 evidence_ids=[c.citation_id for c in ctx.citations[:6]],
             )
