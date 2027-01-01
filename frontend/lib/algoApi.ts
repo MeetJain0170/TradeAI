@@ -130,6 +130,20 @@ export type AlgoBotItem = {
   daily_pnl: number;
   strategy_ast: AlgoStrategyAST;
   positions: Record<string, { qty: number; entry_price: number; last_price: number; bars_held: number }>;
+  native_ledgers?: {
+    fx_rate_usd_inr: number;
+    has_usd_holdings: boolean;
+    has_mixed_currencies: boolean;
+    INR: { holdings_count: number; invested_native: number };
+    USD: { holdings_count: number; invested_native: number; invested_inr_equiv: number };
+    consolidated_invested_inr: number;
+    consolidated_equity_inr: number;
+    base_budget_inr: number;
+  };
+  rejection_counts?: Record<string, number>;
+  recent_rejections?: { code: string; symbol: string; reason: string; bar_ts: string }[];
+  orders_today?: number;
+  max_orders_per_day?: number;
   cusum_stat: number;
   drift_status: string;
   bars_processed: number;
@@ -393,6 +407,14 @@ export async function updateAlgoBotSettings(
 
 export async function deleteAlgoBot(botId: string): Promise<{ deleted: boolean }> {
   return apiFetch(`/api/v1/algo/bots/${botId}`, { method: "DELETE" });
+}
+
+export async function flattenAlgoBot(botId: string): Promise<{
+  bot: AlgoBotItem;
+  closed_symbols: string[];
+  realized_pnl_delta: number;
+}> {
+  return apiFetch(`/api/v1/algo/bots/${botId}/flatten`, { method: "POST" });
 }
 
 export async function tickAlgoFleet(replayBar = false): Promise<{

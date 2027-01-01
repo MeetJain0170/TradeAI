@@ -11,6 +11,7 @@ import {
   discoverAndBuildAlgo,
   emergencyStopAlgoFleet,
   fetchAlgoOverview,
+  flattenAlgoBot,
   rejectBrokerOrder,
   runAlgoBacktest,
   tickAlgoFleet,
@@ -448,6 +449,19 @@ export default function AlgoDeskTab({
       pushToast(`Removed ${bot.name}`, { tone: "info" });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete bot.");
+    }
+  };
+
+  const handleFlattenBot = async (bot: AlgoBotItem) => {
+    try {
+      const res = await flattenAlgoBot(bot.id);
+      await refreshAll(true);
+      pushToast(
+        `Flattened ${res.closed_symbols.length} position(s) in ${bot.name} (${res.closed_symbols.join(", ") || "none"})`,
+        { tone: "info" },
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not flatten bot positions.");
     }
   };
 
@@ -1448,6 +1462,34 @@ export default function AlgoDeskTab({
                     </div>
                   </div>
 
+                  {/* Phase 0 Safety Telemetry: High-Fee Warning, Native FX, Turnover Cap & Rejection Ledger */}
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    {bot.interval === "1m" && (
+                      <span className="rounded px-2 py-0.5 font-bold" style={{ backgroundColor: "var(--caution-soft)", color: "var(--caution-ink)" }}>
+                        1m High-Fee Guard Active
+                      </span>
+                    )}
+                    {bot.max_orders_per_day != null && (
+                      <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-secondary)" }}>
+                        Today {bot.orders_today ?? 0}/{bot.max_orders_per_day} orders
+                      </span>
+                    )}
+                    {bot.native_ledgers?.has_usd_holdings && (
+                      <span className="rounded px-2 py-0.5" style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-primary)" }}>
+                        USD ${bot.native_ledgers.USD.invested_native.toLocaleString("en-US", { maximumFractionDigits: 0 })} (@₹{bot.native_ledgers.fx_rate_usd_inr})
+                      </span>
+                    )}
+                    {bot.rejection_counts && Object.keys(bot.rejection_counts).length > 0 && (
+                      <span
+                        className="rounded px-2 py-0.5"
+                        style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-muted)" }}
+                        title={(bot.recent_rejections ?? []).map((r) => `${r.code} (${r.symbol}): ${r.reason}`).join("\n")}
+                      >
+                        Abstained: {Object.entries(bot.rejection_counts).map(([k, v]) => `${v} ${k.replace(/_ACTIVE|_REACHED/g, "").replace(/_/g, " ").toLowerCase()}`).slice(0, 2).join(" · ")}
+                      </span>
+                    )}
+                  </div>
+
                   {bot.last_message && (
                     <div className="rounded-lg px-3 py-2 text-xs" style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-secondary)" }}>
                       {bot.last_message}
@@ -1459,6 +1501,17 @@ export default function AlgoDeskTab({
                       {bot.bars_processed} bars · {bot.total_trades} orders
                     </span>
                     <div className="flex flex-wrap gap-2">
+                      {holdingEntries.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleFlattenBot(bot)}
+                          className="tr-btn-secondary px-2.5 py-1 text-xs font-semibold"
+                          style={{ color: "var(--caution-ink)" }}
+                          title="REDUCE_ONLY liquidate all open positions and pause this bot"
+                        >
+                          Flatten
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => openBotSettings(bot)}

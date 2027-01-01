@@ -39,34 +39,44 @@ def evaluate_pre_trade_firewall(
     fleet_total_capital: float,
     max_single_stock_pct: float,
     enforce_rate_guard: bool = True,
+    reduce_only: bool | None = None,
 ) -> dict[str, Any]:
-    """Run all institutional pre-trade risk checks before creating parent/child orders."""
+    """Run all institutional pre-trade risk checks before creating parent/child orders.
+
+    INVARIANT (Phase 0 Capital Protection): Risk-reducing SELL / REDUCE_ONLY exits
+    ALWAYS bypass DAILY_MAX_LOSS and exposure caps so a bot can NEVER be trapped
+    inside a losing position after a drawdown breach.
+    """
     checks: list[dict[str, Any]] = []
     notional = max(0.0, float(quantity) * float(price))
     clean_side = side.strip().upper()
+    is_reduce_only = (clean_side == "SELL") if reduce_only is None else bool(reduce_only)
 
-    # 1. Price sanity & +-20% circuit band guard
+    # 1. Price sanity & +-20% circuit band guard (skip band reject for emergency reduce-only exits)
     price_ok = math.isfinite(price) and price > 0
     band_reason = None
     if not price_ok:
         band_reason = "Price must be finite and positive."
-    elif prev_close is not None and prev_close > 0:
+    elif (not is_reduce_only) and prev_close is not None and prev_close > 0:
         dev = abs(price - prev_close) / prev_close
         if dev > 0.20:
             price_ok = False
             band_reason = f"Price deviates {dev * 100:.1f}% from previous close (exceeds 20% circuit band)."
     checks.append({"check": "PRICE_BAND_20PCT", "passed": price_ok, "detail": band_reason or "OK"})
 
-    # 2. Bot daily max-loss circuit breaker
-    daily_ok = bot_daily_pnl_pct > -abs(daily_max_loss_pct)
+    # 2. Bot daily max-loss circuit breaker (blocks NEW entries; ALWAYS allows REDUCE_ONLY exits!)
+    daily_breached = bot_daily_pnl_pct <= -abs(daily_max_loss_pct)
+    daily_ok = True if is_reduce_only else (not daily_breached)
     checks.append(
         {
             "check": "DAILY_MAX_LOSS",
             "passed": daily_ok,
             "detail": (
-                f"Daily P&L {bot_daily_pnl_pct:+.2f}% within -{daily_max_loss_pct:.1f}% limit."
+                "Risk-reducing exit allowed despite daily loss lock (never trap position)."
+                if (is_reduce_only and daily_breached)
+                else f"Daily P&L {bot_daily_pnl_pct:+.2f}% within -{daily_max_loss_pct:.1f}% limit."
                 if daily_ok
-                else f"Daily loss {bot_daily_pnl_pct:.2f}% breached -{daily_max_loss_pct:.1f}% limit (auto-pause)."
+                else f"Daily loss {bot_daily_pnl_pct:.2f}% breached -{daily_max_loss_pct:.1f}% limit (auto-pause new entries)."
             ),
         }
     )
@@ -105,7 +115,7 @@ def evaluate_pre_trade_firewall(
     )
 
     # 5. SEBI <10 OPS rate guard
-    if enforce_rate_guard:
+    if enforce_rate_guard and not is_reduce_only:
         rate_res = check_rate_guard()
         checks.append(
             {
@@ -116,11 +126,10 @@ def evaluate_pre_trade_firewall(
         )
 
     approved = all(c["passed"] for c in checks)
-    pause_reason = None
-    if not daily_ok:
-        pause_reason = "PAUSED_RISK"
+    pause_reason = "PAUSED_RISK" if daily_breached else None
     return {
         "approved": approved,
+        "reduce_only": is_reduce_only,
         "recommended_state": pause_reason,
         "checks": checks,
         "rejected_reasons": [c["detail"] for c in checks if not c["passed"]],

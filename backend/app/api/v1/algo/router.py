@@ -102,6 +102,61 @@ class ApprovalActionRequest(BaseModel):
     human_confirmed: bool = False
 
 
+@router.post("/bots/{bot_id}/flatten", response_model=SuccessResponse[dict[str, Any]])
+async def emergency_flatten_bot(
+    bot_id: str,
+    user: AutomationOrActiveUserDep,
+    session: DbSession,
+) -> SuccessResponse[dict[str, Any]]:
+    """Phase 0 Emergency Flatten-All: REDUCE_ONLY liquidate all open holdings & pause bot."""
+    await ensure_algo_tables(session)
+    uid = _resolve_user_id(user)
+    try:
+        bid = uuid.UUID(bot_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid bot id.") from exc
+    stmt = select(AlgoBot).where(AlgoBot.id == bid, AlgoBot.user_id == uid, AlgoBot.deleted_at.is_(None))
+    bot = (await session.execute(stmt)).scalar_one_or_none()
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Bot not found.")
+
+    positions = dict(bot.positions_json or {})
+    closed_symbols: list[str] = []
+    realized_delta = 0.0
+    for sym, pos in list(positions.items()):
+        qty = float(pos.get("qty", 0.0))
+        entry_px = float(pos.get("entry_price", 0.0))
+        exit_px = float(pos.get("last_price", entry_px))
+        if qty <= 0 or exit_px <= 0:
+            continue
+        fee_bps = 18.0 if sym.endswith((".NS", ".BO")) else 3.0
+        notional = qty * exit_px
+        fee_amt = notional * (fee_bps / 10_000.0)
+        proceeds = notional - fee_amt
+        pnl = proceeds - (qty * entry_px)
+        bot.cash_available = round(float(bot.cash_available) + proceeds, 2)
+        bot.realized_pnl = round(float(bot.realized_pnl) + pnl, 2)
+        bot.daily_pnl = round(float(bot.daily_pnl) + pnl, 2)
+        realized_delta += pnl
+        closed_symbols.append(sym)
+        positions.pop(sym, None)
+
+    bot.positions_json = positions
+    bot.status = "PAUSED_MANUAL"
+    bot.last_message = (
+        f"Emergency Flatten liquidated {len(closed_symbols)} position(s) ({', '.join(closed_symbols) or 'none'}) "
+        f"and paused bot."
+    )
+    await session.commit()
+    return success_response(
+        {
+            "bot": _serialize_bot(bot),
+            "closed_symbols": closed_symbols,
+            "realized_pnl_delta": round(realized_delta, 2),
+        }
+    )
+
+
 @router.get("/templates", response_model=SuccessResponse[dict[str, Any]])
 async def get_algo_templates() -> SuccessResponse[dict[str, Any]]:
     """Return prebuilt institutional bot templates & block metadata."""
