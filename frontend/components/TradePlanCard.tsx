@@ -1017,6 +1017,104 @@ export default function TradePlanCard({
         </div>
       )}
 
+      {/* Row 2.5: Consumer Adversarial Bull vs. Bear Debate & Committee Health Summary */}
+      {agentResult && (agentResult.debate_result?.triggered || agentResult.system_health) && (() => {
+        const debate = agentResult.debate_result;
+        const sysHealth = agentResult.system_health;
+        return (
+          <div className="tr-surface p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="tr-micro-label" style={{ color: "var(--accent-primary)" }}>
+                  {debate?.triggered ? "Bull vs. Bear Committee Debate" : "AI Committee Verification"}
+                </span>
+                {debate?.triggered && (
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-[11px] font-bold"
+                    style={{
+                      backgroundColor:
+                        debate.verdict === "BULL_PREVAILS"
+                          ? "var(--positive-soft)"
+                          : debate.verdict === "BEAR_PREVAILS"
+                            ? "var(--negative-soft)"
+                            : "var(--caution-soft)",
+                      color:
+                        debate.verdict === "BULL_PREVAILS"
+                          ? "var(--positive-ink)"
+                          : debate.verdict === "BEAR_PREVAILS"
+                            ? "var(--negative-ink)"
+                            : "var(--caution-ink)",
+                    }}
+                  >
+                    {debate.verdict.replace(/_/g, " ")} · Size {debate.size_multiplier}x
+                  </span>
+                )}
+              </div>
+              {sysHealth && (
+                <span
+                  className="rounded-md px-2.5 py-0.5 font-mono text-[11px] font-semibold tr-tabular"
+                  style={{
+                    backgroundColor:
+                      sysHealth.system_health_score >= 85
+                        ? "var(--positive-soft)"
+                        : sysHealth.system_health_score >= 65
+                          ? "var(--caution-soft)"
+                          : "var(--negative-soft)",
+                    color:
+                      sysHealth.system_health_score >= 85
+                        ? "var(--positive-ink)"
+                        : sysHealth.system_health_score >= 65
+                          ? "var(--caution-ink)"
+                          : "var(--negative-ink)",
+                  }}
+                >
+                  Committee Health {sysHealth.system_health_score}/100 ({sysHealth.monitored_agents - sysHealth.crashed_agents}/{sysHealth.monitored_agents} Active)
+                </span>
+              )}
+            </div>
+
+            {debate?.triggered && (
+              <details className="group">
+                <summary
+                  className="cursor-pointer list-none text-[13.5px] leading-relaxed flex items-start justify-between gap-3"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <span>{stripEmDashes(debate.judge_rationale)}</span>
+                  <span
+                    className="shrink-0 font-mono text-[11px] font-semibold"
+                    style={{ color: "var(--accent-primary)" }}
+                  >
+                    Inspect Debate ▾
+                  </span>
+                </summary>
+                <div className="mt-3 grid gap-3 border-t pt-3 md:grid-cols-2" style={{ borderColor: "var(--glass-border)" }}>
+                  <div className="tr-glass-tile p-3 space-y-1.5">
+                    <div className="font-mono text-[11px] font-bold" style={{ color: "var(--positive-ink)" }}>
+                      BULL CASE ({debate.bull_claims.length} Evidence-Grounded Points)
+                    </div>
+                    {debate.bull_claims.slice(0, 3).map((c) => (
+                      <p key={c.claim_id} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                        <strong className="font-mono" style={{ color: "var(--text-primary)" }}>[{c.claim_id}]</strong> {stripEmDashes(c.thesis)}
+                      </p>
+                    ))}
+                  </div>
+                  <div className="tr-glass-tile p-3 space-y-1.5">
+                    <div className="font-mono text-[11px] font-bold" style={{ color: "var(--negative-ink)" }}>
+                      BEAR RED-TEAM ({debate.bear_claims.length} Risk Counterpoints)
+                    </div>
+                    {debate.bear_claims.slice(0, 3).map((c) => (
+                      <p key={c.claim_id} className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                        <strong className="font-mono" style={{ color: "var(--text-primary)" }}>[{c.claim_id}]</strong> {stripEmDashes(c.thesis)}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Row 3: Progressive Disclosure 9-Spoke Analyst Consensus Strip + Slide-Over Evidence Drawer */}
       {agentResult && agentResult.agent_reports.length > 0 && (() => {
         const visibleReports = agentResult.agent_reports.filter(

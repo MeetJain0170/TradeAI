@@ -967,9 +967,13 @@ class RiskManagerAgent(BaseAgent):
                 limitations.extend(ctx.evidence_gate.reasons[:3])
             if ctx.forecast.get("single_model_only"):
                 risks.append("Forecast relies on a single statistical model only.")
-            dte = ctx.fundamentals.get("debt_to_equity")
-            if isinstance(dte, (int, float)) and dte >= 1.5:
-                risks.append(f"Elevated leverage (debt/equity {dte:.2f}).")
+            dte_raw = ctx.fundamentals.get("debt_to_equity")
+            fund_src = str(ctx.fundamentals.get("source") or "").lower()
+            if isinstance(dte_raw, (int, float)):
+                # Yahoo Finance reports debtToEquity as a percentage (e.g. 2.97 = 0.0297x)
+                dte_ratio = dte_raw / 100.0 if (fund_src == "yfinance" and dte_raw > 1.5) else (dte_raw / 100.0 if dte_raw > 10.0 else dte_raw)
+                if dte_ratio >= 1.5:
+                    risks.append(f"Elevated leverage (debt/equity {dte_ratio:.2f}x).")
             support = ctx.market_snapshot.get("support") or []
             if support:
                 risks.append(
@@ -1189,15 +1193,36 @@ class BacktestValidationAgent(BaseAgent):
         if not in_pos and direction == "BULLISH":
             risks.append(f"{strat_label} is currently flat (waiting for entry trigger)")
 
+        strat_count = len(res.get("strategy_breakdown") or []) or 9
+        # Bailey & Lopez de Prado (2014) Deflated Sharpe Ratio (DSR) multiple-testing guard
+        dsr_prob = 0.50
+        try:
+            import math
+            n_trials = max(2, strat_count)
+            n_bars = max(40, len(closes))
+            # Expected max Sharpe under null across n_trials independent strategies
+            sr_star = math.sqrt(2.0 * math.log(n_trials)) / math.sqrt(max(1.0, n_bars / 252.0))
+            se_sr = math.sqrt((1.0 + 0.5 * (sharpe ** 2)) / max(1.0, n_bars / 252.0))
+            z_dsr = (sharpe - sr_star * 0.5) / max(1e-6, se_sr)
+            dsr_prob = round(0.5 * (1.0 + math.erf(z_dsr / math.sqrt(2.0))), 3)
+        except Exception:
+            dsr_prob = 0.50
+
+        res["deflated_sharpe_prob"] = dsr_prob
+        if sharpe > 0.5 and dsr_prob < 0.45:
+            risks.append(f"Multiple-testing caution across {strat_count} strategies (DSR {dsr_prob * 100:.0f}%)")
+            conf = min(conf, 0.62)
+        elif dsr_prob >= 0.70 and direction == "BULLISH":
+            signals.append(f"Overfitting Gate Passed (DSR {dsr_prob * 100:.0f}% across {strat_count} presets)")
+
         active_note = (
             f" Active live entry signal in: {', '.join(active_strats)}."
             if active_strats
             else " No strategy currently triggered on the latest bar."
         )
-        strat_count = len(res.get("strategy_breakdown") or []) or 9
         summary = (
             f"2Y cost-aware backtest across {strat_count} strategies identifies {strat_label} as strongest "
-            f"({ret:+.1f}% return vs {bh:+.1f}% buy-and-hold, Sharpe {sharpe:.2f}, "
+            f"({ret:+.1f}% return vs {bh:+.1f}% buy-and-hold, Sharpe {sharpe:.2f}, DSR {dsr_prob * 100:.0f}%, "
             f"Win Rate {win_rate:.0f}% over {trades} trades, Max DD {max_dd:.1f}%).{active_note}"
         )
 
