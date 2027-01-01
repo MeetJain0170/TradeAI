@@ -406,8 +406,16 @@ def evaluate_institutional_pods(
 
     # Instrument Diversification Multiplier (IDM - Carver) from empirical pod correlation matrix
     ret_mat = np.vstack(pod_returns_matrix)
-    corr = np.corrcoef(ret_mat)
-    corr = np.nan_to_num(corr, nan=0.0)
+    stds = np.std(ret_mat, axis=1)
+    n_pods = ret_mat.shape[0]
+    corr = np.eye(n_pods, dtype=float)
+    active_idx = np.where(stds > 1e-12)[0]
+    if len(active_idx) >= 2:
+        sub_corr = np.corrcoef(ret_mat[active_idx])
+        sub_corr = np.nan_to_num(sub_corr, nan=0.0)
+        for ii, ri in enumerate(active_idx):
+            for jj, rj in enumerate(active_idx):
+                corr[ri, rj] = sub_corr[ii, jj]
     np.fill_diagonal(corr, 1.0)
     port_var_factor = float(weights @ corr @ weights)
     idm = float(np.clip(1.0 / math.sqrt(max(port_var_factor, 0.20)), 1.0, 2.0))
