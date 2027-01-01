@@ -63,12 +63,12 @@ class ConvictionPillar(BaseModel):
 
 
 class ConvictionSummary(BaseModel):
-    """Transparent 5-pillar conviction grade (A+..C / NO-TRADE)."""
+    """Transparent multi-factor conviction grade (A+..C / NO-TRADE)."""
 
     score_0_100: int = Field(ge=0, le=100)
     grade: Literal["A+", "A", "B", "C", "NO-TRADE"]
-    aligned_count: int = Field(ge=0, le=5)
-    total_pillars: int = 5
+    aligned_count: int = Field(ge=0, le=12)
+    total_pillars: int = 9
     headline: str
     pillars: list[ConvictionPillar] = Field(default_factory=list)
 
