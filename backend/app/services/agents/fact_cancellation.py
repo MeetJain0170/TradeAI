@@ -187,8 +187,9 @@ def extract_amount_tokens(text: str) -> list[str]:
             .replace("lakhs", "l")
             .replace("lakh", "l")
         )
-        # Strip leading currency codes so 'rs5000cr' and '5000cr' match
-        norm = re.sub(r"^(?:rs|inr|usd|eur)", "", norm)
+        # Strip leading currency codes & punctuation so 'Rs. 5,000 crore' and '5000 Cr' both normalize to '5000cr'
+        norm = re.sub(r"^(?:rs|inr|usd|eur)\.?|\.", "", norm) if norm.startswith(("rs.", "inr.", "usd.", "eur.")) else re.sub(r"^(?:rs|inr|usd|eur)", "", norm)
+        norm = norm.lstrip(".")
         if norm:
             out.append(norm)
     return list(dict.fromkeys(out))
