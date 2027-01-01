@@ -1161,7 +1161,10 @@ class MultiAgentGraphRunner:
         from app.services.agents.llm_router import select_llm_route
 
         route = select_llm_route("coordinator")
-        llm_sem_size = 3 if route.tier == "cloud_burst" else 2
+        # Serialize local Ollama (sem=1) with fail-fast timeout so two agents never stall
+        # each other on a single CPU/GPU model; allow sem=3 when cloud LLM burst is configured.
+        llm_sem_size = 3 if route.tier == "cloud_burst" else 1
+        llm_timeout = route.timeout_seconds if route.tier == "cloud_burst" else min(float(route.timeout_seconds), 6.0)
         ctx = AgentExecutionContext(
             symbol=symbol,
             canonical_name=identity.canonical_name,
@@ -1182,7 +1185,7 @@ class MultiAgentGraphRunner:
             use_llm=use_llm,
             llm=llm,
             prompt_service=self._prompt_service,
-            llm_timeout_seconds=route.timeout_seconds,
+            llm_timeout_seconds=llm_timeout,
             llm_semaphore=asyncio.Semaphore(llm_sem_size),
         )
         return ctx, signal_result, rag_trace
