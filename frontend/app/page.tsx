@@ -27,6 +27,7 @@ import {
   type HistoryResponse,
   type MultiAgentAnalysisResponse,
   type PaperAccountSummary,
+  type PipelineNodeEvent,
   type ProfileResponse,
   type QuickBriefNewsItem,
   type QuickBriefResponse,
@@ -196,6 +197,7 @@ export default function HomePage() {
   const [lastAnalysisDurationSec, setLastAnalysisDurationSec] = useState<number | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [stageText, setStageText] = useState<string>("");
+  const [liveNodeEvents, setLiveNodeEvents] = useState<Record<string, PipelineNodeEvent>>({});
   const [agentResult, setAgentResult] = useState<MultiAgentAnalysisResponse | null>(null);
   const [quickBrief, setQuickBrief] = useState<QuickBriefResponse | null>(null);
   const [streamedNews, setStreamedNews] = useState<QuickBriefNewsItem[]>([]);
@@ -426,6 +428,7 @@ export default function HomePage() {
     setLastAnalysisDurationSec(null);
     setAnalysisError(null);
     setProgressPct(15);
+    setLiveNodeEvents({});
     setStageText(forceRefresh ? "Forcing fresh filings, news & market signals…" : "Checking cache & fetching signals…");
 
     try {
@@ -450,6 +453,15 @@ export default function HomePage() {
             (state) => {
               setStageText(state.stage.replace(/_/g, " "));
               setProgressPct(state.progress_pct);
+              if (state.events && state.events.length > 0) {
+                setLiveNodeEvents((prev) => {
+                  const next = { ...prev };
+                  for (const ev of state.events ?? []) {
+                    if (ev.node_id) next[ev.node_id] = ev;
+                  }
+                  return next;
+                });
+              }
             },
             controller.signal,
           );
@@ -713,6 +725,7 @@ export default function HomePage() {
                   analyzing={analyzing}
                   progressPct={progressPct}
                   stageText={stageText}
+                  liveNodeEvents={liveNodeEvents}
                   enabledAgents={enabledAgents}
                   onToggleAgent={handleToggleAgent}
                   onRunDeepAnalysis={() => void handleRunDeepAnalysis(true)}

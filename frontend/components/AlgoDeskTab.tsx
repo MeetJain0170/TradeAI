@@ -1479,15 +1479,25 @@ export default function AlgoDeskTab({
                         USD ${bot.native_ledgers.USD.invested_native.toLocaleString("en-US", { maximumFractionDigits: 0 })} (@₹{bot.native_ledgers.fx_rate_usd_inr})
                       </span>
                     )}
-                    {bot.rejection_counts && Object.keys(bot.rejection_counts).length > 0 && (
-                      <span
-                        className="rounded px-2 py-0.5"
-                        style={{ backgroundColor: "var(--glass-tile)", color: "var(--text-muted)" }}
-                        title={(bot.recent_rejections ?? []).map((r) => `${r.code} (${r.symbol}): ${r.reason}`).join("\n")}
-                      >
-                        Abstained: {Object.entries(bot.rejection_counts).map(([k, v]) => `${v} ${k.replace(/_ACTIVE|_REACHED/g, "").replace(/_/g, " ").toLowerCase()}`).slice(0, 2).join(" · ")}
-                      </span>
-                    )}
+                  {bot.rejection_counts && Object.keys(bot.rejection_counts).length > 0 && (
+                    <details className="rounded-lg border px-2.5 py-1.5" style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-canvas)" }}>
+                      <summary className="cursor-pointer font-mono text-[10px] font-semibold" style={{ color: "var(--text-secondary)" }}>
+                        Rejection Ledger ({Object.values(bot.rejection_counts).reduce((a, b) => a + b, 0)} abstained) ·{" "}
+                        {Object.entries(bot.rejection_counts)
+                          .map(([k, v]) => `${v} ${k.replace(/_ACTIVE|_REACHED/g, "").replace(/_/g, " ").toLowerCase()}`)
+                          .slice(0, 2)
+                          .join(" · ")}
+                      </summary>
+                      <div className="mt-2 space-y-1 border-t pt-2" style={{ borderColor: "var(--glass-border)" }}>
+                        {(bot.recent_rejections ?? []).slice(-6).reverse().map((rej, ri) => (
+                          <div key={`${rej.code}-${rej.symbol}-${ri}`} className="text-[10.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                            <strong className="font-mono" style={{ color: "var(--caution-ink)" }}>[{rej.code}]</strong>{" "}
+                            <strong className="font-mono" style={{ color: "var(--text-primary)" }}>{rej.symbol}</strong>: {rej.reason}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
                   </div>
 
                   {bot.last_message && (

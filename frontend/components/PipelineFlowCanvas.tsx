@@ -1,6 +1,6 @@
 "use client";
 
-import type { MultiAgentAnalysisResponse } from "@/lib/api";
+import type { MultiAgentAnalysisResponse, PipelineNodeEvent } from "@/lib/api";
 
 type FlowNodeStatus = "idle" | "running" | "done" | "fallback" | "error";
 
@@ -140,12 +140,14 @@ export default function PipelineFlowCanvas({
   result,
   analyzing,
   progressPct,
+  liveNodeEvents,
   selectedAgent,
   onSelectAgent,
 }: {
   result: MultiAgentAnalysisResponse | null;
   analyzing: boolean;
   progressPct: number;
+  liveNodeEvents?: Record<string, PipelineNodeEvent>;
   selectedAgent?: string | null;
   onSelectAgent?: (agentName: string) => void;
 }) {
@@ -155,39 +157,47 @@ export default function PipelineFlowCanvas({
   const debate = result?.debate_result;
   const sysHealth = result?.system_health;
 
-  const isContextRunning = analyzing && progressPct < 35;
+  const ctxEv = liveNodeEvents?.context_hub;
+  const isContextRunning = ctxEv ? ctxEv.status === "running" : analyzing && progressPct < 35;
   const isSpecRunning = analyzing && progressPct >= 35 && progressPct < 82;
   const isCourtRunning = analyzing && progressPct >= 82 && progressPct < 96;
 
   const contextNode: FlowNode = {
     id: "context_hub",
     label: "Data & Evidence Hub",
-    sublabel: result ? `${result.evidence?.length ?? 0} docs · Qdrant RAG` : "OHLCV, KPIs & 10Y News",
-    status: isContextRunning ? "running" : result ? "done" : "idle",
-    latencyMs: timings.fetch_context,
-    direction: result ? "OK" : undefined,
+    sublabel:
+      ctxEv?.detail ||
+      (result ? `${result.evidence?.length ?? 0} docs · Qdrant RAG` : "OHLCV, KPIs & 10Y News"),
+    status: ctxEv ? (ctxEv.status === "queued" ? "idle" : ctxEv.status) : isContextRunning ? "running" : result ? "done" : "idle",
+    latencyMs: ctxEv?.elapsed_ms ?? timings.fetch_context,
+    direction: ctxEv?.status === "done" || result ? "OK" : undefined,
   };
 
   const specialistNodes: FlowNode[] = SPECIALIST_META.map((meta) => {
     const rep = repByName.get(meta.id);
     const agH = healthByName.get(meta.id);
-    const st: FlowNodeStatus = isSpecRunning
-      ? "running"
-      : !rep
+    const ev = analyzing ? liveNodeEvents?.[meta.id] : undefined;
+    const st: FlowNodeStatus = ev
+      ? ev.status === "queued"
         ? "idle"
-        : rep.direction === "UNAVAILABLE" && rep.error
-          ? "error"
-          : rep.mode === "FALLBACK"
-            ? "fallback"
-            : "done";
+        : ev.status
+      : isSpecRunning
+        ? "running"
+        : !rep
+          ? "idle"
+          : rep.direction === "UNAVAILABLE" && rep.error
+            ? "error"
+            : rep.mode === "FALLBACK"
+              ? "fallback"
+              : "done";
     return {
       id: meta.id,
       label: meta.label,
       sublabel: meta.sublabel,
       status: st,
-      direction: rep?.direction,
-      latencyMs: rep?.latency_ms,
-      health: agH?.health_score,
+      direction: ev?.direction ?? rep?.direction,
+      latencyMs: ev?.elapsed_ms ?? rep?.latency_ms,
+      health: ev ? undefined : agH?.health_score,
       inspectKey: meta.id,
     };
   });

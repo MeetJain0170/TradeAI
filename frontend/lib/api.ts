@@ -1797,6 +1797,18 @@ export type MultiAgentAnalysisResponse = {
   generated_at: string;
 };
 
+export type PipelineNodeEvent = {
+  type?: string;
+  node_id: string;
+  stage?: string;
+  status: "queued" | "running" | "done" | "fallback" | "error";
+  elapsed_ms?: number | null;
+  direction?: string | null;
+  confidence?: number | null;
+  detail?: string;
+  ts_ms?: number;
+};
+
 export type AgentJobState = {
   job_id: string;
   symbol?: string;
@@ -1804,6 +1816,7 @@ export type AgentJobState = {
   stage: string;
   progress_pct: number;
   created_at?: string;
+  events?: PipelineNodeEvent[];
   result?: MultiAgentAnalysisResponse | null;
   error?: string | null;
 };

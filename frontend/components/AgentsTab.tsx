@@ -5,6 +5,7 @@ import type {
   AgentReport,
   AgentRunSummary,
   MultiAgentAnalysisResponse,
+  PipelineNodeEvent,
 } from "@/lib/api";
 import type { UIMode } from "@/lib/uiMode";
 import AnalysisWaitTheater from "@/components/AnalysisWaitTheater";
@@ -214,6 +215,7 @@ export default function AgentsTab({
   analyzing,
   progressPct = 0,
   stageText = "",
+  liveNodeEvents,
   enabledAgents,
   onToggleAgent,
   onRunDeepAnalysis,
@@ -227,6 +229,7 @@ export default function AgentsTab({
   analyzing: boolean;
   progressPct?: number;
   stageText?: string;
+  liveNodeEvents?: Record<string, PipelineNodeEvent>;
   enabledAgents: string[];
   onToggleAgent: (id: string) => void;
   onRunDeepAnalysis: () => void;
@@ -464,6 +467,7 @@ export default function AgentsTab({
         result={result}
         analyzing={analyzing}
         progressPct={progressPct}
+        liveNodeEvents={liveNodeEvents}
         selectedAgent={expandedAgent}
         onSelectAgent={(ag) => setExpandedAgent((prev) => (prev === ag ? null : ag))}
       />
