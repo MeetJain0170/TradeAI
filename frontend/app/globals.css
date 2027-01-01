@@ -965,8 +965,101 @@
   animation: trFlowCurrent 0.9s linear infinite;
 }
 
+/* Smooth Spring Toast Notifications (enter, exit, progress bar, dot pop) */
+@keyframes trToastEnter {
+  0% {
+    opacity: 0;
+    transform: translate3d(16px, 18px, 0) scale(0.94);
+    filter: blur(4px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes trToastExit {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(20px, 6px, 0) scale(0.94);
+    filter: blur(3px);
+  }
+}
+
+@keyframes trToastDotIn {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes trToastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.tr-toast {
+  will-change: transform, opacity;
+  transition:
+    transform 220ms var(--ease-out-expo),
+    box-shadow 220ms var(--ease-tactile),
+    border-color 200ms ease;
+}
+
+.tr-toast:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.tr-toast-enter {
+  animation: trToastEnter 420ms var(--ease-out-expo) both;
+}
+
+.tr-toast-exit {
+  animation: trToastExit 260ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+.tr-toast-dot {
+  animation: trToastDotIn 380ms var(--ease-out-expo) 90ms both;
+}
+
+.tr-toast-progress {
+  transform-origin: left center;
+  animation: trToastProgress linear both;
+}
+
+.tr-toast:hover .tr-toast-progress {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .tr-flow-current {
+  .tr-flow-current,
+  .tr-toast-enter,
+  .tr-toast-exit,
+  .tr-toast-dot,
+  .tr-toast-progress {
     animation: none;
   }
 }
